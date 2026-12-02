@@ -1,0 +1,102 @@
+# SunuStock — Matrice des permissions (RBAC)
+
+> **Références** : [ADR-0003 (Auth JWT & RBAC)](adr/0003-auth-jwt-rbac.md) · [domain-model.md](domain-model.md) (`RG-11`, `RG-13`, `RG-14`, `RG-20`, `RG-23`, `RG-24`)
+
+## Légende
+
+| Symbole | Signification |
+| :---: | :--- |
+| ✅ | **Autorisé** sans restriction supplémentaire |
+| ⚠️ | **Autorisé sous condition** (règle métier précisée dans la colonne *Condition / Règle*) |
+| ❌ | **Interdit** (`403 Forbidden` retourné par `sunustock-api`) |
+
+> **Principe de sécurité (Défense en profondeur)** : Toutes les permissions ci-dessous sont systématiquement vérifiées côté serveur dans la couche `sunustock-application` (`AuthorizationService`). Le masquage d'éléments dans l'interface Leptos n'est qu'un confort UX et ne constitue jamais un contrôle de sécurité.
+
+---
+
+## Matrice Rôle × Action
+
+### 1. Catalogue (`EP-01`)
+
+| Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
+| :--- | :---: | :---: | :---: | :--- |
+| Rechercher / consulter les produits actifs & scanner EAN-13 | ✅ | ✅ | ✅ | Vendeur voit le stock de ses dépôts affectés (`RG-23`) |
+| Consulter le coût d'achat / CUMP d'un produit | ✅ | ✅ | ❌ | Donnée financière sensible (marge) |
+| Créer / modifier des catégories (Famille / Sous-famille) | ✅ | ✅ | ❌ | Profondeur max 2 niveaux (`RG-04`) |
+| Créer / modifier une fiche produit (dont prix TTC & TVA) | ✅ | ✅ | ❌ | Tracé dans `audit_logs` (`RG-11`, `RG-24`) |
+| Téléverser / remplacer la photo d'un produit | ✅ | ✅ | ❌ | Formats JPEG/PNG/WebP ≤ 2 Mo |
+| Archiver (soft delete) un produit ou une catégorie | ✅ | ✅ | ❌ | Bloqué si catégorie contient des produits actifs (`RG-25`) |
+| Importer un catalogue initial (CSV/XLSX) | ✅ | ✅ | ❌ | Prévisualisation & validation stricte préalable |
+
+### 2. Approvisionnement (`EP-02`)
+
+| Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
+| :--- | :---: | :---: | :---: | :--- |
+| Consulter les fournisseurs | ✅ | ✅ | ❌ | — |
+| Créer / modifier / archiver un fournisseur | ✅ | ✅ | ❌ | Archivage uniquement si historique présent (`RG-25`) |
+| Consulter les bons de commande | ✅ | ✅ | ❌ | — |
+| Créer / éditer un bon de commande (`brouillon`) | ✅ | ✅ | ❌ | Édition impossible après validation (`RG-14`) |
+| Valider un bon de commande (`brouillon → validé`) | ✅ | ✅ | ❌ | ≥ 1 ligne valide ; audité (`RG-14`, `RG-24`) |
+| Annuler un bon de commande (`brouillon`/`validé → annulé`) | ✅ | ✅ | ❌ | Uniquement si `received_qty == 0` + motif (`RG-14`) |
+| Enregistrer une réception (totale ou partielle) & clôturer reliquat | ✅ | ✅ | ❌ | Lot + péremption obligatoires si périssable (`RG-08`, `RG-15`) |
+| Exporter un bon de commande en PDF | ✅ | ✅ | ❌ | — |
+
+### 3. Stock, Multi-dépôts & Ventes comptoir (`EP-03`)
+
+| Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
+| :--- | :---: | :---: | :---: | :--- |
+| Consulter l'état du stock par produit / lot | ✅ | ✅ | ⚠️ | Vendeur limité à ses dépôts affectés (`RG-23`) |
+| Consulter le grand livre des mouvements de stock | ✅ | ✅ | ❌ | — |
+| Enregistrer une vente comptoir (en ligne ou hors-ligne PWA) | ✅ | ✅ | ⚠️ | Vendeur limité à ses dépôts affectés (`RG-23`), comptant uniquement (`RG-12`) |
+| Modifier le prix unitaire d'un produit au comptoir | ❌ | ❌ | ❌ | Prix fixe catalogue (`RG-11`) ; passer par la fiche produit |
+| Appliquer une remise au comptoir ≤ 10 % | ✅ | ✅ | ✅ | Plafond Vendeur = 10 % (`RG-11`) |
+| Appliquer une remise au comptoir > 10 % | ✅ | ⚠️ | ❌ | Gestionnaire/Admin autorisé ; alerte & audit si net < CUMP (`RG-11`) |
+| Enregistrer un retour client / annulation compensatoire | ✅ | ✅ | ❌ | Motif obligatoire ; mouvement `CustomerReturn` (`RG-13`) |
+| Déclarer une casse, un vol ou une destruction de périmé | ✅ | ✅ | ❌ | Motif ≥ 5 car. + audit obligatoire (`RG-17`, `RG-24`) |
+| Réaliser un ajustement d'inventaire physique | ✅ | ✅ | ❌ | Motif obligatoire + audit obligatoire (`RG-17`, `RG-24`) |
+| Transférer du stock entre deux dépôts | ✅ | ✅ | ❌ | Source ≠ destination, atomique (`RG-16`) |
+| Arbitrer un conflit de synchronisation hors-ligne | ✅ | ✅ | ❌ | Ajustement ou annulation tracée (`RG-22`, `RG-24`) |
+
+### 4. Alertes (`EP-04`)
+
+| Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
+| :--- | :---: | :---: | :---: | :--- |
+| Configurer les seuils d'alerte (min, J-30, J-7, canaux Email/SMS) | ✅ | ✅ | ❌ | Par produit × dépôt (`RG-18`, `RG-19`) |
+| Consulter et acquitter les alertes (stock bas, péremption) | ✅ | ✅ | ❌ | Acquittement tracé (`acknowledged_by`) |
+| Voir un avertissement de stock bas / lot expiré à l'écran de vente | ✅ | ✅ | ✅ | Lecture seule au moment du scan caisse |
+
+### 5. Analytique & Exports (`EP-05`)
+
+| Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
+| :--- | :---: | :---: | :---: | :--- |
+| Consulter le tableau de bord complet (CUMP, CA, Top 10, tendances) | ✅ | ✅ | ❌ | Filtrable par dépôt et période |
+| Consulter l'analyse de démarque (casse, vol, périmés) | ✅ | ✅ | ❌ | Valorisée au CUMP |
+| Consulter son propre récapitulatif de caisse du jour | ✅ | ✅ | ⚠️ | Uniquement ses propres ventes du jour, sans CUMP/marge |
+| Exporter les rapports en PDF et Excel (`.xlsx`) | ✅ | ✅ | ❌ | Stock valorisé, mouvements, ventes |
+
+### 6. Paiements fournisseurs — Wave Sandbox (`EP-06`)
+
+| Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
+| :--- | :---: | :---: | :---: | :--- |
+| Consulter l'historique des règlements fournisseurs | ✅ | ✅ | ❌ | Lecture seule pour le Gestionnaire |
+| Initier un règlement fournisseur Wave sandbox | ✅ | ❌ | ❌ | BC doit être `reçu` ; clé d'idempotence (`RG-20`, `RG-21`) |
+| Déclarer un litige ou régulariser un paiement (`litige → payé`) | ✅ | ❌ | ❌ | Motif obligatoire ; solde atomiquement le BC (`RG-20`, `RG-24`) |
+| Endpoint Webhook Wave (`POST /api/v1/webhooks/wave`) | — | — | — | Authentifié par signature **HMAC-SHA256** (pas de JWT utilisateur) |
+
+### 7. Administration, Sécurité & Traçabilité (`EP-07`)
+
+| Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
+| :--- | :---: | :---: | :---: | :--- |
+| S'authentifier, rafraîchir son token, se déconnecter, changer son mot de passe | ✅ | ✅ | ✅ | Propre compte uniquement |
+| Créer / modifier / désactiver un utilisateur & changer son rôle | ✅ | ❌ | ❌ | Interdiction de désactiver le dernier Administrateur actif |
+| Affecter un utilisateur à un ou plusieurs dépôts | ✅ | ❌ | ❌ | Détermine le périmètre `RG-23` |
+| Créer / modifier / archiver un dépôt | ✅ | ❌ | ❌ | Archivage bloqué si stock dépôt > 0 (`RG-25`) |
+| Consulter la piste d'audit complète (`audit_logs`) | ✅ | ❌ | ❌ | Lecture seule (table immuable `RG-24`) |
+| Accéder à `/health`, `/ready` et `/api-docs/openapi.json` | ✅ | ✅ | ✅ | Probes publiques techniques ; Swagger désactivable en prod |
+
+---
+
+## Synthèse des garde-fous de séparation des tâches (SoD)
+1. **Un Vendeur** encaisse au comptoir (y compris hors-ligne) uniquement sur ses dépôts affectés, ne peut ni modifier les prix, ni dépasser `10 %` de remise, ni supprimer ou annuler une vente passée, ni voir les marges/CUMP.
+2. **Un Gestionnaire de stock** pilote les opérations quotidiennes (catalogue, achats, réceptions, stock, transferts, inventaires, casse/vol, retours, alertes, rapports), mais ne peut ni décaisser les paiements fournisseurs Wave, ni gérer les comptes utilisateurs, ni consulter/altérer le journal d'audit global.
+3. **Un Administrateur** dispose de la gouvernance complète (utilisateurs, rôles, dépôts, décaissements Wave, arbitrage de litiges, audit immuable).
