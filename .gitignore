@@ -1,0 +1,32 @@
+# Rust / Cargo
+/target
+**/*.rs.bk
+*.pdb
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Coverage artifacts
+*.profraw
+*.profdata
+lcov.info
+coverage/
+
+# Frontend WASM build artifacts
+frontend/dist/
+frontend/target/
+
+# SQLx temporary files (note: .sqlx/ offline cache is tracked when prepared)
+*.sqlite
+*.db
+
+# Editors & OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

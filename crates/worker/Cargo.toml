@@ -1,0 +1,24 @@
+[package]
+name = "sunustock-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "sunustock-worker"
+path = "src/main.rs"
+
+[dependencies]
+sunustock-application.workspace = true
+sunustock-infrastructure.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+sunustock-domain.workspace = true
+
+[lints]
+workspace = true

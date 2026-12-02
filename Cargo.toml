@@ -1,0 +1,77 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/domain",
+    "crates/application",
+    "crates/infrastructure",
+    "crates/shared",
+    "crates/api",
+    "crates/worker",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+authors = ["SunuStock Team"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Mahou-Dev/SunuStock"
+
+[workspace.dependencies]
+# Internal crates
+sunustock-domain = { version = "0.1.0", path = "crates/domain" }
+sunustock-application = { version = "0.1.0", path = "crates/application" }
+sunustock-infrastructure = { version = "0.1.0", path = "crates/infrastructure" }
+sunustock-shared = { version = "0.1.0", path = "crates/shared" }
+
+# Web & async runtime
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "util"] }
+http = "1"
+http-body-util = "0.1"
+
+# Database (PostgreSQL + rustls)
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls-ring",
+    "postgres",
+    "macros",
+    "migrate",
+    "uuid",
+    "chrono",
+] }
+
+# Serialization & OpenAPI
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+utoipa = { version = "5", features = ["axum_extras"] }
+
+# Observability & errors
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+thiserror = "2"
+
+# Configuration
+dotenvy = "0.15"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
