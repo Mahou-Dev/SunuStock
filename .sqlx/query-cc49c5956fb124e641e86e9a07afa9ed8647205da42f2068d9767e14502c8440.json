@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE users\n                SET failed_login_attempts = $2,\n                    locked_until = $3,\n                    last_login_at = COALESCE($4, last_login_at)\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc49c5956fb124e641e86e9a07afa9ed8647205da42f2068d9767e14502c8440"
+}

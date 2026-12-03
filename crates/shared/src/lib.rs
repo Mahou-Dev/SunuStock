@@ -1,5 +1,15 @@
 //! Contrats DTO partagés entre le backend `SunuStock` et le futur frontend WASM (Leptos).
 
+pub mod auth;
+pub mod problem;
+
+pub use auth::{
+    AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, LoginRequest, LogoutRequest,
+    MeResponse, RefreshRequest, ResetPasswordRequest, UpdateUserRoleRequest,
+    UpdateUserStatusRequest, UserDto, UserListResponse,
+};
+pub use problem::{FieldValidationError, ProblemDetails};
+
 use serde::{Deserialize, Serialize};
 
 /// Réponse de la sonde de vivacité (`GET /health`).

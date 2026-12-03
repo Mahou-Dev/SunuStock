@@ -100,6 +100,12 @@ pub struct AppConfig {
     pub sms_provider: String,
     /// URL de base de l'API Wave Sandbox.
     pub wave_base_url: String,
+    /// Origines CORS explicitement autorisées (séparées par virgules dans `CORS_ALLOWED_ORIGINS`).
+    pub cors_allowed_origins: Vec<String>,
+    /// Cadence de rechargement du rate-limiter `/auth/*` (requêtes/seconde).
+    pub auth_rate_limit_per_second: u64,
+    /// Rafale maximale autorisée par IP sur `/auth/*`.
+    pub auth_rate_limit_burst: u32,
 }
 
 impl AppConfig {
@@ -178,6 +184,24 @@ impl AppConfig {
             .unwrap_or("https://sandbox.wave.com")
             .to_owned();
 
+        let cors_allowed_origins: Vec<String> = get_opt(vars, "CORS_ALLOWED_ORIGINS")
+            .unwrap_or("http://localhost:8081")
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+
+        let auth_rate_limit_per_second =
+            parse_or_default::<u64>(vars, "AUTH_RATE_LIMIT_PER_SECOND", 6)?;
+        let auth_rate_limit_burst = parse_or_default::<u32>(vars, "AUTH_RATE_LIMIT_BURST", 10)?;
+        if auth_rate_limit_per_second == 0 || auth_rate_limit_burst == 0 {
+            return Err(ConfigError::InvalidValue {
+                var: "AUTH_RATE_LIMIT_BURST",
+                reason: "le débit et la rafale doivent être >= 1".to_owned(),
+            });
+        }
+
         Ok(Self {
             app_env,
             app_host,
@@ -193,6 +217,9 @@ impl AppConfig {
             smtp_port,
             sms_provider,
             wave_base_url,
+            cors_allowed_origins,
+            auth_rate_limit_per_second,
+            auth_rate_limit_burst,
         })
     }
 

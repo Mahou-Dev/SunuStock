@@ -1,18 +1,44 @@
-//! Adaptateur HTTP entrant (`Axum`) et contrat `OpenAPI` (`utoipa`) de `SunuStock`.
+//! Adaptateur HTTP entrant (`Axum`), sécurité RBAC, rate-limiting et contrat `OpenAPI` (`utoipa`) de `SunuStock`.
 
+pub mod error;
+pub mod extractors;
+pub mod handlers;
+
+pub use error::ApiError;
+pub use extractors::{
+    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermUsersManage, PermissionRequirement,
+    RequirePermission, RequireRole, RoleRequirement,
+};
+
+use axum::extract::ConnectInfo;
 use axum::extract::State;
-use axum::http::{HeaderName, StatusCode};
-use axum::routing::get;
+use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, header};
+use axum::response::IntoResponse;
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::Arc;
 use std::time::Duration;
-use sunustock_application::HealthService;
-use sunustock_shared::{DependencyCheck, HealthResponse, ReadinessResponse};
+use sunustock_application::{AuthService, HealthService};
+use sunustock_infrastructure::{AppConfig, AppEnv};
+use sunustock_shared::{
+    AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, DependencyCheck,
+    FieldValidationError, HealthResponse, LoginRequest, LogoutRequest, MeResponse, ProblemDetails,
+    ReadinessResponse, RefreshRequest, ResetPasswordRequest, UpdateUserRoleRequest,
+    UpdateUserStatusRequest, UserDto, UserListResponse,
+};
+use tower_governor::GovernorLayer;
+use tower_governor::errors::GovernorError;
+use tower_governor::governor::GovernorConfigBuilder;
+use tower_governor::key_extractor::KeyExtractor;
 use tower_http::cors::CorsLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
-use utoipa::OpenApi;
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+use utoipa_swagger_ui::SwaggerUi;
 
 /// Nom du service exposé sur les endpoints de santé et dans `OpenAPI`.
 pub const SERVICE_NAME: &str = "sunustock-api";
@@ -20,7 +46,27 @@ pub const SERVICE_NAME: &str = "sunustock-api";
 /// Version issue de `Cargo.toml`.
 pub const SERVICE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Spécification `OpenAPI` générée automatiquement via `utoipa`.
+/// Enregistre le schéma `BearerAuth` JWT dans la spécification `OpenAPI`.
+struct SecurityAddon;
+
+impl Modify for SecurityAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        if let Some(components) = openapi.components.as_mut() {
+            components.add_security_scheme(
+                "bearer_auth",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .bearer_format("JWT")
+                        .description(Some("Jeton d'accès JWT obtenu via POST /api/v1/auth/login"))
+                        .build(),
+                ),
+            );
+        }
+    }
+}
+
+/// Spécification `OpenAPI` générée automatiquement via `utoipa` et servie sur `/swagger-ui`.
 #[derive(OpenApi)]
 #[openapi(
     info(
@@ -28,41 +74,262 @@ pub const SERVICE_VERSION: &str = env!("CARGO_PKG_VERSION");
         version = "0.1.0",
         description = "API de gestion intelligente des stocks SunuStock (quincailleries, pharmacies et épiceries de Ziguinchor)."
     ),
-    paths(health_handler, ready_handler),
-    components(schemas(HealthResponse, ReadinessResponse, DependencyCheck)),
+    modifiers(&SecurityAddon),
+    paths(
+        health_handler,
+        ready_handler,
+        handlers::login_handler,
+        handlers::refresh_handler,
+        handlers::logout_handler,
+        handlers::me_handler,
+        handlers::change_password_handler,
+        handlers::list_users_handler,
+        handlers::create_user_handler,
+        handlers::get_user_handler,
+        handlers::update_user_role_handler,
+        handlers::update_user_status_handler,
+        handlers::reset_user_password_handler,
+    ),
+    components(schemas(
+        HealthResponse,
+        ReadinessResponse,
+        DependencyCheck,
+        ProblemDetails,
+        FieldValidationError,
+        LoginRequest,
+        AuthTokensResponse,
+        RefreshRequest,
+        LogoutRequest,
+        ChangePasswordRequest,
+        MeResponse,
+        UserDto,
+        UserListResponse,
+        CreateUserRequest,
+        UpdateUserRoleRequest,
+        UpdateUserStatusRequest,
+        ResetPasswordRequest,
+    )),
     tags(
-        (name = "health", description = "Sondes de vivacité et de disponibilité")
+        (name = "health", description = "Sondes de vivacité et de disponibilité"),
+        (name = "auth", description = "Authentification JWT, rotation de refresh tokens et gestion de session"),
+        (name = "users", description = "Administration des comptes utilisateurs et rôles RBAC (Administrateur uniquement)")
     )
 )]
 pub struct ApiDoc;
 
-/// État applicatif partagé par les handlers Axum.
-#[derive(Clone)]
-pub struct AppState {
-    health: HealthService,
+/// Paramètres HTTP de sécurité injectés dans le routeur Axum.
+#[derive(Debug, Clone)]
+pub struct SecurityHttpConfig {
+    /// Origines CORS explicitement autorisées.
+    pub cors_allowed_origins: Vec<String>,
+    /// Cadence de recharge du rate-limiter `/api/v1/auth/*` (secondes par jeton ou requêtes/sec).
+    pub auth_rate_limit_per_second: u64,
+    /// Rafale maximale autorisée par IP sur `/api/v1/auth/*`.
+    pub auth_rate_limit_burst: u32,
+    /// Durée du cookie refresh token en secondes.
+    pub refresh_ttl_seconds: u64,
+    /// Active l'attribut `Secure` sur le cookie `HttpOnly` (vrai en production).
+    pub secure_cookies: bool,
 }
 
-impl AppState {
-    /// Construit l'état HTTP à partir du service applicatif de santé.
+impl SecurityHttpConfig {
+    /// Dérive la configuration HTTP de sécurité depuis `AppConfig`.
     #[must_use]
-    pub const fn new(health: HealthService) -> Self {
-        Self { health }
+    pub fn from_app_config(config: &AppConfig) -> Self {
+        Self {
+            cors_allowed_origins: config.cors_allowed_origins.clone(),
+            auth_rate_limit_per_second: config.auth_rate_limit_per_second,
+            auth_rate_limit_burst: config.auth_rate_limit_burst,
+            refresh_ttl_seconds: config.jwt_refresh_ttl_seconds,
+            secure_cookies: config.app_env == AppEnv::Production,
+        }
     }
 }
 
-/// Construit le routeur Axum complet avec middlewares d'observabilité et `OpenAPI`.
+impl Default for SecurityHttpConfig {
+    fn default() -> Self {
+        Self {
+            cors_allowed_origins: vec!["http://localhost:8081".to_owned()],
+            auth_rate_limit_per_second: 2,
+            auth_rate_limit_burst: 10,
+            refresh_ttl_seconds: 604_800,
+            secure_cookies: false,
+        }
+    }
+}
+
+/// État applicatif partagé par tous les handlers Axum.
+#[derive(Clone)]
+pub struct AppState {
+    health: HealthService,
+    auth: AuthService,
+    security: SecurityHttpConfig,
+}
+
+impl AppState {
+    /// Construit l'état HTTP complet.
+    #[must_use]
+    pub const fn new(
+        health: HealthService,
+        auth: AuthService,
+        security: SecurityHttpConfig,
+    ) -> Self {
+        Self {
+            health,
+            auth,
+            security,
+        }
+    }
+
+    /// Accès au service d'authentification et de gestion utilisateurs.
+    #[must_use]
+    pub const fn auth(&self) -> &AuthService {
+        &self.auth
+    }
+
+    /// Durée de vie du refresh token en secondes.
+    #[must_use]
+    pub const fn refresh_ttl_seconds(&self) -> u64 {
+        self.security.refresh_ttl_seconds
+    }
+
+    /// Indique si les cookies doivent porter l'attribut `Secure`.
+    #[must_use]
+    pub const fn secure_cookies(&self) -> bool {
+        self.security.secure_cookies
+    }
+}
+
+/// Extracteur d'IP client pour `tower_governor` (compatible TCP réel, reverse-proxy et `oneshot`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ClientIpKeyExtractor;
+
+impl KeyExtractor for ClientIpKeyExtractor {
+    type Key = IpAddr;
+
+    fn extract<T>(&self, req: &Request<T>) -> Result<Self::Key, GovernorError> {
+        if let Some(xff) = req
+            .headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            && let Some(first) = xff.split(',').next().map(str::trim)
+            && let Ok(ip) = first.parse::<IpAddr>()
+        {
+            return Ok(ip);
+        }
+
+        if let Some(real_ip) = req
+            .headers()
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            && let Ok(ip) = real_ip.parse::<IpAddr>()
+        {
+            return Ok(ip);
+        }
+
+        if let Some(ConnectInfo(addr)) = req.extensions().get::<ConnectInfo<SocketAddr>>() {
+            return Ok(addr.ip());
+        }
+
+        Ok(IpAddr::V4(Ipv4Addr::LOCALHOST))
+    }
+}
+
+fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
+    let origins: Vec<HeaderValue> = allowed_origins
+        .iter()
+        .filter_map(|origin| HeaderValue::from_str(origin).ok())
+        .collect();
+
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PATCH,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT])
+        .allow_credentials(true)
+}
+
+/// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
+/// en-têtes de sécurité et `/swagger-ui`.
 pub fn build_router(state: AppState) -> Router {
     let request_id_header = HeaderName::from_static("x-request-id");
+    let cors_layer = build_cors_layer(&state.security.cors_allowed_origins);
+
+    // Rate limiting par IP appliqué spécifiquement sur `/api/v1/auth/*`
+    let per_second = state.security.auth_rate_limit_per_second.max(1);
+    let burst_size = state.security.auth_rate_limit_burst.max(1);
+    let mut auth_routes = Router::new()
+        .route("/login", post(handlers::login_handler))
+        .route("/refresh", post(handlers::refresh_handler))
+        .route("/logout", post(handlers::logout_handler))
+        .route("/me", get(handlers::me_handler))
+        .route("/change-password", post(handlers::change_password_handler));
+
+    if let Some(governor_conf) = GovernorConfigBuilder::default()
+        .key_extractor(ClientIpKeyExtractor)
+        .per_second(per_second)
+        .burst_size(burst_size)
+        .finish()
+    {
+        let governor_layer = GovernorLayer::new(Arc::new(governor_conf)).error_handler(|err| {
+            let mut resp = ApiError::too_many_requests().into_response();
+            if let GovernorError::TooManyRequests { wait_time, .. } = err
+                && let Ok(val) = HeaderValue::from_str(&wait_time.to_string())
+            {
+                resp.headers_mut().insert(header::RETRY_AFTER, val);
+            }
+            resp
+        });
+        auth_routes = auth_routes.layer(governor_layer);
+    }
+
+    let user_routes = Router::new()
+        .route(
+            "/",
+            get(handlers::list_users_handler).post(handlers::create_user_handler),
+        )
+        .route("/{id}", get(handlers::get_user_handler))
+        .route("/{id}/role", patch(handlers::update_user_role_handler))
+        .route("/{id}/status", patch(handlers::update_user_status_handler))
+        .route(
+            "/{id}/reset-password",
+            post(handlers::reset_user_password_handler),
+        );
 
     Router::new()
         .route("/health", get(health_handler))
         .route("/ready", get(ready_handler))
-        .route("/api-docs/openapi.json", get(openapi_handler))
+        .nest("/api/v1/auth", auth_routes)
+        .nest("/api/v1/users", user_routes)
+        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .with_state(state)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("permissions-policy"),
+            HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+        ))
         .layer(PropagateRequestIdLayer::new(request_id_header.clone()))
         .layer(SetRequestIdLayer::new(request_id_header, MakeRequestUuid))
         .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
+        .layer(cors_layer)
 }
 
 /// Sonde de vivacité (`GET /health`).
@@ -97,11 +364,6 @@ async fn ready_handler(State(state): State<AppState>) -> (StatusCode, Json<Readi
         StatusCode::SERVICE_UNAVAILABLE
     };
     (status, Json(report))
-}
-
-#[allow(clippy::unused_async)]
-async fn openapi_handler() -> Json<utoipa::openapi::OpenApi> {
-    Json(ApiDoc::openapi())
 }
 
 /// Exécute une sonde HTTP légère sur `127.0.0.1:<port>/health` pour le `HEALTHCHECK` Docker

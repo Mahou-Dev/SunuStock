@@ -1,0 +1,44 @@
+//! Erreurs applicatives traduites en réponses RFC 7807 par la couche API.
+
+use chrono::{DateTime, Utc};
+use thiserror::Error;
+
+/// Erreurs des cas d'usage `SunuStock`.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum AppError {
+    /// Identifiants invalides (401 uniforme, sans révéler si l'email existe).
+    #[error("identifiants invalides")]
+    InvalidCredentials,
+    /// Jeton d'accès ou de rafraîchissement invalide, expiré ou révoqué (401).
+    #[error("jeton invalide ou expiré")]
+    InvalidToken,
+    /// Compte verrouillé temporairement après trop d'échecs consécutifs (423).
+    #[error("compte temporairement verrouillé jusqu'à {locked_until}")]
+    AccountLocked {
+        /// Date UTC de déverrouillage automatique.
+        locked_until: DateTime<Utc>,
+    },
+    /// Droits insuffisants (403).
+    #[error("accès refusé: droits insuffisants")]
+    Forbidden,
+    /// Ressource introuvable (404).
+    #[error("{resource} introuvable")]
+    NotFound {
+        /// Type de ressource concernée.
+        resource: &'static str,
+    },
+    /// Conflit métier (email déjà utilisé, dernier Admin, etc.) (409).
+    #[error("{0}")]
+    Conflict(String),
+    /// Erreur de validation d'un champ d'entrée (422).
+    #[error("validation échouée sur '{field}': {message}")]
+    Validation {
+        /// Nom du champ concerné.
+        field: &'static str,
+        /// Motif explicite.
+        message: String,
+    },
+    /// Erreur technique interne (500 — détail jamais exposé tel quel au client).
+    #[error("erreur interne: {0}")]
+    Internal(String),
+}
