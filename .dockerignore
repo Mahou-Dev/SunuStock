@@ -1,0 +1,31 @@
+# Build artifacts & VCS
+target/
+.git/
+.github/
+.gitignore
+.dockerignore
+
+# Secrets & local env
+.env
+.env.*
+
+# Documentation, frontend & tooling non requis pour compiler l'API
+docs/
+frontend/
+docker/
+docker-compose.yml
+justfile
+README.md
+CONTRIBUTING.md
+rust-toolchain.toml
+rustfmt.toml
+deny.toml
+
+# Coverage & temp files
+*.profraw
+*.profdata
+lcov.info
+coverage/
+*.log
+*.swp
+.DS_Store
