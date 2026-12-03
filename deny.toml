@@ -10,7 +10,10 @@ no-default-features = false
 feature-depth = 1
 
 [advisories]
-ignore = []
+ignore = [
+    # Avis 'unmaintained' (non vulnérabilité) sur chrono 0.4 ; migration vers `jiff`/`time` planifiée post-MVP
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained advisory only (no CVE); chrono used by sqlx/utoipa in MVP" },
+]
 
 [licenses]
 unused-allowed-license = "allow"
