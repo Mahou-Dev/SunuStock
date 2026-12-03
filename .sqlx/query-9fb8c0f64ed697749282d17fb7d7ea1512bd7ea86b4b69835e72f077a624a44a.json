@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO products (\n            sku, barcode, name, category_id, unit,\n            avg_purchase_price_centimes, sale_price_centimes, is_perishable\n        )\n        VALUES (\n            'SKU-COL-001', '5901234123457', 'Colle Carrelage 25kg', $1, 'bag',\n            250000, 340000, TRUE\n        )\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9fb8c0f64ed697749282d17fb7d7ea1512bd7ea86b4b69835e72f077a624a44a"
+}

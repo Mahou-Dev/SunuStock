@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT seq, prev_hash, current_hash\n        FROM audit_log\n        ORDER BY seq ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "prev_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "prev_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "current_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "current_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1fba7d7d45690d8896de8c92652544f2a739e45e68b23a21607ee135e83d0259"
+}

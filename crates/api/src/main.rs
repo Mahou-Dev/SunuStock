@@ -1,0 +1,160 @@
+//! Point d'entrée binaire du serveur API `SunuStock` et commande CLI `create-admin`.
+
+use std::net::SocketAddr;
+use std::process::ExitCode;
+use std::sync::Arc;
+use sunustock_api::{
+    AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
+};
+use sunustock_application::{AuthService, HealthService};
+use sunustock_infrastructure::{
+    AppConfig, Argon2PasswordHasher, JwtTokenService, PgAuditLogRepository, PgPool,
+    PgRefreshTokenRepository, PgUserRepository, PostgresReadinessProbe, SystemClock,
+    create_pool_lazy, init_tracing,
+};
+use tokio::net::TcpListener;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+
+    if args.iter().any(|arg| arg == "--healthcheck") {
+        let port = std::env::var("APP_PORT")
+            .ok()
+            .and_then(|v| v.parse::<u16>().ok())
+            .unwrap_or(8080);
+
+        return match run_healthcheck(port) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("healthcheck failed: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    if args.get(1).is_some_and(|cmd| cmd == "create-admin") {
+        return match run_create_admin(&args[2..]).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("create-admin error: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    match run_server().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("sunustock-api startup error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn build_auth_service(
+    pool: &PgPool,
+    config: &AppConfig,
+) -> Result<AuthService, Box<dyn std::error::Error>> {
+    let tokens = JwtTokenService::new(
+        &config.jwt_secret,
+        config.jwt_access_ttl_seconds,
+        config.jwt_refresh_ttl_seconds,
+    )?;
+
+    Ok(AuthService::new(
+        Arc::new(PgUserRepository::new(pool.clone())),
+        Arc::new(PgRefreshTokenRepository::new(pool.clone())),
+        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        Arc::new(Argon2PasswordHasher::owasp_default()),
+        Arc::new(tokens),
+        Arc::new(SystemClock),
+    ))
+}
+
+async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let config = AppConfig::from_env()?;
+    let pool = create_pool_lazy(&config)?;
+    let auth = build_auth_service(&pool, &config)?;
+
+    let email = parse_flag(cli_args, "--email")
+        .or_else(|| std::env::var("ADMIN_EMAIL").ok())
+        .ok_or("email requis (--email <addr> ou ADMIN_EMAIL)")?;
+    let name = parse_flag(cli_args, "--name")
+        .or_else(|| std::env::var("ADMIN_NAME").ok())
+        .unwrap_or_else(|| "Administrateur SunuStock".to_owned());
+    let password = parse_flag(cli_args, "--password")
+        .or_else(|| std::env::var("ADMIN_PASSWORD").ok())
+        .ok_or("mot de passe requis (--password <pwd> ou ADMIN_PASSWORD)")?;
+
+    let created = auth.create_initial_admin(&name, &email, &password).await?;
+    println!(
+        "Administrateur créé avec succès : id={} email={} role={}",
+        created.id, created.email, created.role
+    );
+    Ok(())
+}
+
+fn parse_flag(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == flag)
+        .map(|pair| pair[1].clone())
+}
+
+async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
+    let config = AppConfig::from_env()?;
+    init_tracing(&config);
+
+    let pool = create_pool_lazy(&config)?;
+    let auth_service = build_auth_service(&pool, &config)?;
+    let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
+    let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
+    let security_cfg = SecurityHttpConfig::from_app_config(&config);
+
+    let router = build_router(AppState::new(health_service, auth_service, security_cfg));
+
+    let addr = config.socket_addr();
+    let listener = TcpListener::bind(addr).await?;
+    tracing::info!(
+        service = SERVICE_NAME,
+        version = SERVICE_VERSION,
+        %addr,
+        "Serveur SunuStock API démarré"
+    );
+
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
+
+    tracing::info!(
+        service = SERVICE_NAME,
+        "Arrêt propre du serveur SunuStock API"
+    );
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sigterm) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sigterm.recv().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+}

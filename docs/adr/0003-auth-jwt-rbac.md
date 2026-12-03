@@ -1,51 +1,58 @@
 # ADR-0003 : Authentification JWT (Access/Refresh) et autorisation RBAC multi-dépôts
 
-- **Statut** : Accepté
-- **Date** : 2026-12-02
-- **Décideurs** : Architecte, Product Owner (SunuStock)
+- **Statut** : Accepté (mis à jour en P5 — `feature/auth-rbac`)
+- **Date** : 2026-12-03 *(version initiale : 2026-12-02)*
+- **Décideurs** : Architecte, Sécurité, Product Owner (SunuStock)
 
 ---
 
 ## Contexte
 
 SunuStock manipule des données financières sensibles (CUMP, chiffre d'affaires, règlements Wave, déclarations de vol/casse) et doit lutter contre la fraude interne dans des commerces à plusieurs vendeurs et plusieurs dépôts. Les exigences clés sont :
-- Trois rôles distincts : **Administrateur**, **Gestionnaire de stock**, **Vendeur**.
-- **Cloisonnement par dépôt** pour les vendeurs (`RG-23`).
-- **Traçabilité irréfutable** (qui, quoi, quand — `RG-24`).
-- Compatibilité avec une **PWA Leptos/WASM** soumise à des coupures réseau intermittentes.
+- Trois rôles distincts : **Administrateur**, **Gestionnaire de stock**, **Vendeur** (`docs/permissions-matrix.md`).
+- **Cloisonnement par dépôt** pour les vendeurs (`RG-23`, table `user_warehouses`).
+- **Traçabilité irréfutable** (qui, quoi, quand — `RG-24`, `audit_log` chaînée SHA-256).
+- **Conformité OWASP ASVS Niveau 1** (politique mot de passe, anti-énumération, verrouillage, rotation de session, rate-limiting).
+- Compatibilité avec une **PWA Leptos/WASM** soumise à des coupures réseau intermittentes ainsi qu'avec les clients API / Swagger UI.
 
 ## Décision
 
-1. **Hachage des mots de passe** : `Argon2id` (paramètres recommandés OWASP, sel aléatoire par utilisateur). Aucun mot de passe en clair ni hash faible (MD5/SHA/bcrypt legacy).
+1. **Hachage des mots de passe** : `Argon2id` v19 (`m = 19 456 KiB`, `t = 2`, `p = 1`, sel CSPRNG 16 octets, `zeroize` en mémoire). Politique `PasswordPolicy` : longueur 10..128 car., rejet des mots de passe triviaux/répétés/contenant l'email, diversité de classes.
 2. **Couple Access Token + Refresh Token** :
-   - **Access Token (JWT signé HS256 ou EdDSA/RS256 via `jsonwebtoken`)** : durée de vie courte (**15 minutes** en production), contenant uniquement des claims minimaux : `sub` (`user_id`), `role`, `warehouses` (`Vec<WarehouseId>`), `jti`, `iat`, `exp`.
-   - **Refresh Token (opaque aléatoire 256 bits, hashé SHA-256 en base `refresh_tokens`)** : durée de vie **7 jours**, transmis en cookie `HttpOnly; Secure; SameSite=Strict` (avec rotation systématique à chaque rafraîchissement et détection de réutilisation entraînant la révocation de toute la famille de tokens).
-   - *Adaptation hors-ligne PWA* : tant que l'appareil est hors-ligne, l'utilisateur déjà authentifié peut poursuivre la saisie en file locale ; à la reconnexion, la PWA rafraîchit d'abord l'access token via le refresh token avant de synchroniser les ventes en attente.
-3. **RBAC centralisé côté serveur (Défense en profondeur)** :
-   - Un extracteur Axum `AuthenticatedUser` valide la signature et l'expiration du JWT à chaque requête protégée.
-   - Les autorisations fines (rôle + dépôt affecté + plafond de remise `10 %` pour Vendeur) sont évaluées dans une politique dédiée en couche **Application** (`AuthorizationService`), indépendamment du masquage UI côté Leptos.
-   - Pour les actions ultra-sensibles (désactivation utilisateur, changement de rôle, initiation Wave), l'état actif de l'utilisateur (`is_active`) est revérifié en base (évite la fenêtre de grâce de 15 min après révocation d'un employé).
-4. **Sécurité complémentaire** :
-   - Rate-limiting sur `POST /api/v1/auth/login` (protection anti brute-force).
-   - Vérification de signature **HMAC-SHA256** sur l'endpoint public `POST /api/v1/webhooks/wave`.
+   - **Access Token (JWT signé `HS256` figé via `jsonwebtoken`)** : durée de vie courte (**15 minutes**), claims strictement minimaux : `sub` (`user_id`), `role`, `iat`, `exp`, `jti`. L'algorithme `HS256` est imposé explicitement à la validation (`alg: none` rejeté). Secret `JWT_SECRET` ≥ 32 octets vérifié au démarrage (refus de démarrer sinon).
+     - *Évolution P5* : les dépôts affectés (`warehouses`) ne sont pas embarqués dans les claims JWT afin de garder le jeton minimaliste et d'éviter toute désynchronisation lors d'une réaffectation de dépôt ; ils sont résolus en base via `user_warehouses` lorsque les routes Stock/Ventes l'exigent.
+   - **Refresh Token (opaque aléatoire 256 bits CSPRNG, stocké en base uniquement sous forme de digest SHA-256 dans `refresh_tokens`)** : durée de vie **7 jours**, rotation atomique à chaque usage au sein d'une `family_id`. La réutilisation d'un refresh token déjà révoqué ou remplacé déclenche la **révocation immédiate de toute la famille** et de tous les jetons actifs de l'utilisateur + une alerte `AUTH_REFRESH_REUSE_DETECTED` dans `audit_log`.
+   - *Transport hybride documenté (évolution P5)* : `POST /api/v1/auth/login` et `POST /api/v1/auth/refresh` posent le cookie `sunustock_refresh_token` (`HttpOnly; SameSite=Strict; Path=/api/v1/auth`, `Secure` en production) **et** retournent `refresh_token` dans la réponse JSON pour l'outillage API/Swagger/tests ; `refresh` et `logout` acceptent le cookie en priorité ou le champ JSON. La PWA Leptos utilisera exclusivement le cookie `HttpOnly` (jamais `localStorage`).
+3. **RBAC centralisé côté serveur & révocation immédiate (Défense en profondeur)** :
+   - L'extracteur Axum `AuthUser` valide la signature/expiration JWT **et** vérifie en base l'état courant (`is_active`, `locked_until`, `role` live) par PK `users.id` (< 1 ms) : une désactivation ou rétrogradation prend effet **immédiatement (0 s de grâce)**.
+   - Les gardes réutilisables `RequireRole<R>` et `RequirePermission<P>` protègent déclarativement les routes Axum, doublés par `ensure_permission` en couche `sunustock-application`.
+   - Le premier Administrateur est créé exclusivement via la commande CLI `cargo run -p sunustock-api -- create-admin` (aucune route publique).
+4. **Anti brute-force, anti-énumération & erreurs RFC 7807** :
+   - **Verrouillage** : 5 échecs consécutifs verrouillent le compte **15 minutes** (`423 Locked`).
+   - **Anti-énumération** : pour un email inconnu ou un compte désactivé, un hash Argon2id factice (`verify_dummy`) est vérifié afin d'égaliser le temps de réponse, et la réponse `401 Unauthorized` RFC 7807 est strictement identique.
+   - **Rate-limiting** : middleware `tower_governor` par IP sur `/api/v1/auth/*` retournant `429 Too Many Requests` (RFC 7807 + `Retry-After`).
+   - **CORS strict & en-têtes** : `CORS_ALLOWED_ORIGINS` (zéro wildcard `*`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` sur `/api/v1/auth/*`.
 
 ## Alternatives écartées
 
 1. **JWT unique longue durée (30 jours) stocké dans `localStorage`** :
-   - *Écartée* : vulnérable aux attaques XSS (vol de token durable) et impossible à révoquer proprement lors du départ ou de la révocation d'un vendeur.
+   - *Écartée* : vulnérable aux attaques XSS et impossible à révoquer proprement lors du départ d'un employé.
 2. **Sessions serveur stateful uniquement (Redis obligatoire)** :
-   - *Écartée* : ajoute une dépendance opérationnelle Redis non indispensable pour un déploiement local/VPS léger et ne répond pas au critère P0 imposant JWT.
+   - *Écartée* : ajoute une dépendance Redis superflue pour un déploiement léger à Ziguinchor et ne répond pas au critère P0 imposant JWT.
 3. **OAuth2 / OIDC externe (Keycloak, Auth0)** :
-   - *Écartée* : surdimensionné et problématique en cas d'instabilité internet locale à Ziguinchor (dépendance à un fournisseur d'identité cloud).
+   - *Écartée* : surdimensionné et risqué en cas d'instabilité internet locale.
+4. **Validation JWT 100 % stateless sans vérification `is_active` en base** :
+   - *Écartée en P5* : laissait une fenêtre de 15 min après la désactivation d'un employé ; une lecture PK `users(id)` coûte < 1 ms et supprime totalement cette fenêtre.
 
 ## Conséquences
 
 ### Positives
-- **Authentification stateless rapide** pour la majorité des requêtes de lecture/vente.
-- **Révocation fiable** grâce aux refresh tokens persistés en PostgreSQL et à la rotation stricte.
-- **Zéro dépendance infrastructure supplémentaire** (pas besoin de Redis en MVP).
-- **Traçabilité directe** : chaque requête porte l'identité cryptographiquement vérifiée `actor_id` propagée jusqu'à `stock_movements` et `audit_logs`.
+- **Conformité OWASP ASVS Niveau 1** vérifiée et documentée ([security-review.md](../security-review.md)).
+- **Révocation immédiate** des comptes désactivés/verrouillés et détection automatique du vol de refresh token par famille.
+- **Zéro dépendance infrastructure supplémentaire** (PostgreSQL 16 suffit).
+- **Traçabilité cryptographiquement chaînée** : chaque événement d'authentification/RBAC alimente `audit_log` (SHA-256).
 
 ### Négatives et mitigations
-- **Fenêtre de validité résiduelle** de l'access token (max 15 min) si un compte est désactivé → *Mitigation* : durée courte (15 min) + révocation immédiate des refresh tokens + revérification `is_active` en base sur les actions sensibles (ou cache court d'invalidation en mémoire).
-- **Complexité de la rotation des refresh tokens lors de requêtes concurrentes** depuis plusieurs onglets → *Mitigation* : sérialisation du rafraîchissement côté client Leptos (verrou/promesse partagée) et grâce technique de quelques secondes côté serveur.
+- **1 lecture PK `users(id)` par requête protégée** → *Mitigation* : index primaire UUID en mémoire partagée PostgreSQL (< 1 ms), totalement négligeable à l'échelle d'un commerce.
+- **Coexistence cookie `HttpOnly` + champ JSON pour `refresh_token`** → *Mitigation* : discipline côté frontend Leptos (ne jamais persister le refresh token en JS/`localStorage`) et option de désactivation du champ JSON en production stricte.
+- **Rotation concurrente multi-onglets** → *Mitigation* : sérialisation des appels `/api/v1/auth/refresh` côté client Leptos.

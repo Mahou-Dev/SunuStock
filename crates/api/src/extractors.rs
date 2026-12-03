@@ -1,0 +1,177 @@
+//! Extracteurs Axum (`AuthUser`, `RequireRole`, `RequirePermission`) et extraction IP client.
+
+use crate::AppState;
+use crate::error::ApiError;
+use axum::extract::{ConnectInfo, FromRequestParts};
+use axum::http::header;
+use axum::http::request::Parts;
+use std::marker::PhantomData;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use sunustock_application::{AuthenticatedPrincipal, RequestContext};
+use sunustock_domain::{Permission, Role};
+
+/// Nom du cookie `HttpOnly` transportant le refresh token.
+pub const REFRESH_COOKIE_NAME: &str = "sunustock_refresh_token";
+
+/// Extrait l'adresse IP client depuis `X-Forwarded-For`, `X-Real-IP` ou `ConnectInfo<SocketAddr>`.
+#[must_use]
+pub fn extract_client_ip(parts: &Parts) -> Option<String> {
+    if let Some(xff) = parts
+        .headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        && let Some(first) = xff.split(',').next().map(str::trim)
+        && first.parse::<IpAddr>().is_ok()
+    {
+        return Some(first.to_owned());
+    }
+
+    if let Some(real_ip) = parts
+        .headers
+        .get("x-real-ip")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        && real_ip.parse::<IpAddr>().is_ok()
+    {
+        return Some(real_ip.to_owned());
+    }
+
+    if let Some(ConnectInfo(addr)) = parts.extensions.get::<ConnectInfo<SocketAddr>>() {
+        return Some(addr.ip().to_string());
+    }
+
+    Some(IpAddr::V4(Ipv4Addr::LOCALHOST).to_string())
+}
+
+/// Extrait le jeton Bearer depuis l'en-tête `Authorization`.
+#[must_use]
+pub fn extract_bearer_token(parts: &Parts) -> Option<&str> {
+    let raw = parts.headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = raw.split_once(' ')?;
+    if scheme.eq_ignore_ascii_case("bearer") && !token.trim().is_empty() {
+        Some(token.trim())
+    } else {
+        None
+    }
+}
+
+/// Extrait la valeur du cookie `sunustock_refresh_token` s'il est présent dans `Cookie`.
+#[must_use]
+pub fn extract_refresh_cookie(parts: &Parts) -> Option<String> {
+    let raw = parts.headers.get(header::COOKIE)?.to_str().ok()?;
+    for pair in raw.split(';') {
+        let Some((name, value)) = pair.trim().split_once('=') else {
+            continue;
+        };
+        if name.trim() == REFRESH_COOKIE_NAME && !value.trim().is_empty() {
+            return Some(value.trim().to_owned());
+        }
+    }
+    None
+}
+
+/// Extracteur du contexte de requête (IP client pour l'audit).
+pub struct ClientContext(pub RequestContext);
+
+impl FromRequestParts<AppState> for ClientContext {
+    type Rejection = ApiError;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &AppState,
+    ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
+        std::future::ready(Ok(Self(RequestContext {
+            actor_ip: extract_client_ip(parts),
+        })))
+    }
+}
+
+/// Extracteur Axum validant le jeton `Authorization: Bearer <jwt>` et l'état actif du compte.
+pub struct AuthUser(pub AuthenticatedPrincipal);
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let token = extract_bearer_token(parts)
+            .ok_or_else(|| ApiError::unauthorized("En-tête Authorization Bearer manquant."))?;
+        let principal = state.auth().authenticate_bearer(token).await?;
+        Ok(Self(principal))
+    }
+}
+
+/// Marqueur statique d'un ensemble de rôles requis pour `RequireRole<R>`.
+pub trait RoleRequirement: Send + Sync + 'static {
+    /// Retourne `true` si le rôle est autorisé.
+    fn allows(role: Role) -> bool;
+}
+
+/// Exige strictement le rôle `Admin`.
+pub struct AdminOnly;
+impl RoleRequirement for AdminOnly {
+    fn allows(role: Role) -> bool {
+        role == Role::Admin
+    }
+}
+
+/// Exige `Admin` ou `StockManager`.
+pub struct ManagerOrAdmin;
+impl RoleRequirement for ManagerOrAdmin {
+    fn allows(role: Role) -> bool {
+        matches!(role, Role::Admin | Role::StockManager)
+    }
+}
+
+/// Garde déclaratif Axum vérifiant l'authentification puis le rôle requis (`403` si insuffisant).
+pub struct RequireRole<R: RoleRequirement>(pub AuthenticatedPrincipal, pub PhantomData<R>);
+
+impl<R: RoleRequirement> FromRequestParts<AppState> for RequireRole<R> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let AuthUser(principal) = AuthUser::from_request_parts(parts, state).await?;
+        if !R::allows(principal.role) {
+            return Err(ApiError::forbidden());
+        }
+        Ok(Self(principal, PhantomData))
+    }
+}
+
+/// Marqueur statique d'une permission RBAC requise pour `RequirePermission<P>`.
+pub trait PermissionRequirement: Send + Sync + 'static {
+    /// Permission requise.
+    const REQUIRED: Permission;
+}
+
+/// Exige la permission `Permission::UsersManage`.
+pub struct PermUsersManage;
+impl PermissionRequirement for PermUsersManage {
+    const REQUIRED: Permission = Permission::UsersManage;
+}
+
+/// Garde déclaratif Axum vérifiant l'authentification puis une permission de `docs/permissions-matrix.md`.
+pub struct RequirePermission<P: PermissionRequirement>(
+    pub AuthenticatedPrincipal,
+    pub PhantomData<P>,
+);
+
+impl<P: PermissionRequirement> FromRequestParts<AppState> for RequirePermission<P> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let AuthUser(principal) = AuthUser::from_request_parts(parts, state).await?;
+        if !principal.has_permission(P::REQUIRED) {
+            return Err(ApiError::forbidden());
+        }
+        Ok(Self(principal, PhantomData))
+    }
+}
