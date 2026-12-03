@@ -2001,6 +2001,7 @@ dependencies = [
  "chrono",
  "http",
  "http-body-util",
+ "image",
  "serde",
  "serde_json",
  "sqlx",

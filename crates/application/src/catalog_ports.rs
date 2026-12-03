@@ -375,3 +375,104 @@ pub trait PhotoProcessor: Send + Sync {
     /// Valide les octets bruts (taille, magic bytes, limites dimensions/RAM) et ré-encode l'image.
     fn process(&self, raw_bytes: &[u8]) -> Result<ProcessedPhoto, AppError>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+    use sunustock_domain::{Money, ProductName, Sku, UnitOfMeasure, VatRate};
+
+    fn sample_product() -> Result<Product, Box<dyn std::error::Error>> {
+        let now = Utc
+            .with_ymd_and_hms(2026, 12, 3, 12, 0, 0)
+            .single()
+            .unwrap_or_else(Utc::now);
+        Ok(Product {
+            id: ProductId::new(),
+            sku: Sku::parse("SUNU-01-001")?,
+            barcode: None,
+            name: ProductName::parse("Ciment Portland")?,
+            description: None,
+            category_id: CategoryId::new(),
+            unit: UnitOfMeasure::Bag,
+            allow_fractional: false,
+            purchase_packaging: None,
+            avg_purchase_price: Money::from_fcfa(4_000)?,
+            sale_price: Money::from_fcfa(4_650)?,
+            vat_rate: VatRate::Standard,
+            min_stock_threshold: Quantity::from_units(10)?,
+            is_perishable: false,
+            photo_key: None,
+            is_archived: false,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+        })
+    }
+
+    #[test]
+    fn parses_sort_order_archived_and_roundtrips_keyset_cursors()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (raw, expected) in [
+            ("name", ProductSortField::Name),
+            ("price", ProductSortField::Price),
+            ("created_at", ProductSortField::CreatedAt),
+        ] {
+            let parsed = ProductSortField::from_str(raw)?;
+            assert_eq!(parsed, expected);
+            assert_eq!(parsed.as_str(), raw);
+        }
+        assert!(ProductSortField::from_str("invalid").is_err());
+
+        assert_eq!(SortOrder::from_str("asc")?.as_str(), "asc");
+        assert_eq!(SortOrder::from_str("DESC")?.as_str(), "desc");
+        assert!(SortOrder::from_str("sideways").is_err());
+
+        assert_eq!(
+            ArchivedFilter::from_str("false")?,
+            ArchivedFilter::ActiveOnly
+        );
+        assert_eq!(
+            ArchivedFilter::from_str("true")?,
+            ArchivedFilter::ArchivedOnly
+        );
+        assert_eq!(ArchivedFilter::from_str("all")?, ArchivedFilter::All);
+        assert!(ArchivedFilter::from_str("maybe").is_err());
+
+        let prod = sample_product()?;
+        for sort in [
+            ProductSortField::Name,
+            ProductSortField::Price,
+            ProductSortField::CreatedAt,
+        ] {
+            let cur = ProductCursor::from_product(sort, SortOrder::Desc, &prod);
+            let encoded = cur.encode()?;
+            let decoded = ProductCursor::decode(&encoded, sort, SortOrder::Desc)?;
+            assert_eq!(decoded, cur);
+
+            // Désaccord sort/order -> 422
+            assert!(ProductCursor::decode(&encoded, sort, SortOrder::Asc).is_err());
+        }
+
+        // Curseur corrompu ou clé manquante -> 422
+        assert!(
+            ProductCursor::decode("!!!not-base64!!!", ProductSortField::Name, SortOrder::Asc)
+                .is_err()
+        );
+        let bad_json = URL_SAFE_NO_PAD.encode(b"{invalid");
+        assert!(ProductCursor::decode(&bad_json, ProductSortField::Name, SortOrder::Asc).is_err());
+        let missing_key = ProductCursor {
+            sort: ProductSortField::Price,
+            order: SortOrder::Asc,
+            id: Uuid::now_v7(),
+            name: None,
+            price: None,
+            created_at: None,
+        }
+        .encode()?;
+        assert!(
+            ProductCursor::decode(&missing_key, ProductSortField::Price, SortOrder::Asc).is_err()
+        );
+        Ok(())
+    }
+}
