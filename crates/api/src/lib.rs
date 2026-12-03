@@ -1,32 +1,36 @@
 //! Adaptateur HTTP entrant (`Axum`), sécurité RBAC, rate-limiting et contrat `OpenAPI` (`utoipa`) de `SunuStock`.
 
+pub mod catalog_handlers;
 pub mod error;
 pub mod extractors;
 pub mod handlers;
 
 pub use error::ApiError;
 pub use extractors::{
-    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermUsersManage, PermissionRequirement,
-    RequirePermission, RequireRole, RoleRequirement,
+    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermCatalogArchive, PermCatalogRead,
+    PermCatalogWrite, PermUsersManage, PermissionRequirement, RequirePermission, RequireRole,
+    RoleRequirement,
 };
 
-use axum::extract::ConnectInfo;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
 use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, header};
 use axum::response::IntoResponse;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
-use sunustock_application::{AuthService, HealthService};
+use sunustock_application::{AuthService, CatalogService, HealthService};
 use sunustock_infrastructure::{AppConfig, AppEnv};
 use sunustock_shared::{
-    AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, DependencyCheck,
-    FieldValidationError, HealthResponse, LoginRequest, LogoutRequest, MeResponse, ProblemDetails,
-    ReadinessResponse, RefreshRequest, ResetPasswordRequest, UpdateUserRoleRequest,
-    UpdateUserStatusRequest, UserDto, UserListResponse,
+    AuthTokensResponse, CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto,
+    CategoryTreeResponse, ChangePasswordRequest, CreateCategoryRequest, CreateProductRequest,
+    CreateUserRequest, DependencyCheck, FieldValidationError, HealthResponse, LoginRequest,
+    LogoutRequest, MeResponse, ProblemDetails, ProductDto, ProductListResponse,
+    ProductPhotoResponse, ReadinessResponse, RefreshRequest, ResetPasswordRequest,
+    UpdateCategoryRequest, UpdateProductRequest, UpdateUserRoleRequest, UpdateUserStatusRequest,
+    UserDto, UserListResponse,
 };
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
@@ -89,6 +93,21 @@ impl Modify for SecurityAddon {
         handlers::update_user_role_handler,
         handlers::update_user_status_handler,
         handlers::reset_user_password_handler,
+        catalog_handlers::list_categories_handler,
+        catalog_handlers::create_category_handler,
+        catalog_handlers::get_category_handler,
+        catalog_handlers::update_category_handler,
+        catalog_handlers::delete_category_handler,
+        catalog_handlers::list_products_handler,
+        catalog_handlers::create_product_handler,
+        catalog_handlers::get_product_handler,
+        catalog_handlers::get_product_by_barcode_handler,
+        catalog_handlers::update_product_handler,
+        catalog_handlers::archive_product_handler,
+        catalog_handlers::restore_product_handler,
+        catalog_handlers::upload_product_photo_handler,
+        catalog_handlers::get_product_photo_handler,
+        catalog_handlers::delete_product_photo_handler,
     ),
     components(schemas(
         HealthResponse,
@@ -108,11 +127,25 @@ impl Modify for SecurityAddon {
         UpdateUserRoleRequest,
         UpdateUserStatusRequest,
         ResetPasswordRequest,
+        CategoryDto,
+        CategoryTreeNodeDto,
+        CategoryTreeResponse,
+        CreateCategoryRequest,
+        UpdateCategoryRequest,
+        CategoryDeletionResponse,
+        ProductDto,
+        CreateProductRequest,
+        UpdateProductRequest,
+        ProductListResponse,
+        ProductPhotoResponse,
+        catalog_handlers::PhotoUploadForm,
     )),
     tags(
         (name = "health", description = "Sondes de vivacité et de disponibilité"),
         (name = "auth", description = "Authentification JWT, rotation de refresh tokens et gestion de session"),
-        (name = "users", description = "Administration des comptes utilisateurs et rôles RBAC (Administrateur uniquement)")
+        (name = "users", description = "Administration des comptes utilisateurs et rôles RBAC (Administrateur uniquement)"),
+        (name = "categories", description = "Hiérarchie Familles / Sous-familles du catalogue (profondeur max 2 niveaux)"),
+        (name = "products", description = "Catalogue produits, recherche plein texte pg_trgm/unaccent, pagination keyset et photos")
     )
 )]
 pub struct ApiDoc;
@@ -163,6 +196,7 @@ impl Default for SecurityHttpConfig {
 pub struct AppState {
     health: HealthService,
     auth: AuthService,
+    catalog: CatalogService,
     security: SecurityHttpConfig,
 }
 
@@ -172,11 +206,13 @@ impl AppState {
     pub const fn new(
         health: HealthService,
         auth: AuthService,
+        catalog: CatalogService,
         security: SecurityHttpConfig,
     ) -> Self {
         Self {
             health,
             auth,
+            catalog,
             security,
         }
     }
@@ -185,6 +221,12 @@ impl AppState {
     #[must_use]
     pub const fn auth(&self) -> &AuthService {
         &self.auth
+    }
+
+    /// Accès au service métier Catalogue (catégories, produits, photos).
+    #[must_use]
+    pub const fn catalog(&self) -> &CatalogService {
+        &self.catalog
     }
 
     /// Durée de vie du refresh token en secondes.
@@ -256,6 +298,59 @@ fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
         .allow_credentials(true)
 }
 
+fn build_catalog_routes() -> (Router<AppState>, Router<AppState>) {
+    let category_routes = Router::new()
+        .route(
+            "/",
+            get(catalog_handlers::list_categories_handler)
+                .post(catalog_handlers::create_category_handler),
+        )
+        .route(
+            "/{id}",
+            get(catalog_handlers::get_category_handler)
+                .patch(catalog_handlers::update_category_handler)
+                .delete(catalog_handlers::delete_category_handler),
+        );
+
+    // Plafond HTTP 8 Mio sur l'upload photo afin que notre handler multipart streaming renvoie
+    // un 413 RFC 7807 précis dès que le fichier dépasse 2 Mio tout en bloquant les corps abusifs.
+    let product_photo_upload_route = Router::new()
+        .route(
+            "/{id}/photo",
+            put(catalog_handlers::upload_product_photo_handler)
+                .get(catalog_handlers::get_product_photo_handler)
+                .delete(catalog_handlers::delete_product_photo_handler),
+        )
+        .layer(DefaultBodyLimit::max(8 * 1024 * 1024));
+
+    let product_routes = Router::new()
+        .route(
+            "/",
+            get(catalog_handlers::list_products_handler)
+                .post(catalog_handlers::create_product_handler),
+        )
+        .route(
+            "/by-barcode/{code}",
+            get(catalog_handlers::get_product_by_barcode_handler),
+        )
+        .route(
+            "/{id}",
+            get(catalog_handlers::get_product_handler)
+                .patch(catalog_handlers::update_product_handler),
+        )
+        .route(
+            "/{id}/archive",
+            post(catalog_handlers::archive_product_handler),
+        )
+        .route(
+            "/{id}/restore",
+            post(catalog_handlers::restore_product_handler),
+        )
+        .merge(product_photo_upload_route);
+
+    (category_routes, product_routes)
+}
+
 /// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
 /// en-têtes de sécurité et `/swagger-ui`.
 pub fn build_router(state: AppState) -> Router {
@@ -303,11 +398,15 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::reset_user_password_handler),
         );
 
+    let (category_routes, product_routes) = build_catalog_routes();
+
     Router::new()
         .route("/health", get(health_handler))
         .route("/ready", get(ready_handler))
         .nest("/api/v1/auth", auth_routes)
         .nest("/api/v1/users", user_routes)
+        .nest("/api/v1/categories", category_routes)
+        .nest("/api/v1/products", product_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .with_state(state)
         .layer(SetResponseHeaderLayer::overriding(
