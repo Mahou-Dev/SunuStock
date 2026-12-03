@@ -1861,7 +1861,9 @@ dependencies = [
 name = "sunustock-application"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
+ "serde",
  "serde_json",
  "sunustock-domain",
  "sunustock-shared",
