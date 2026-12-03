@@ -480,6 +480,13 @@ fn is_exact_ean13_candidate(raw: &str) -> bool {
     raw.len() == 13 && raw.bytes().all(|b| b.is_ascii_digit())
 }
 
+fn is_exact_sku_candidate(raw: &str) -> bool {
+    (2..=64).contains(&raw.len())
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 fn build_product_page(
     rows: Vec<ProductDbRow>,
     query: &ProductListQuery,
@@ -655,7 +662,33 @@ impl ProductRepository for PgProductRepository {
                     .await
                     .map_err(|err| map_catalog_sqlx_error(&err))?;
 
-                let fetched = if is_exact_ean13_candidate(search_text) {
+                let exact_barcode_exists = if is_exact_ean13_candidate(search_text) {
+                    sqlx::query_scalar!(
+                        r#"SELECT EXISTS(SELECT 1 FROM products WHERE barcode = $1) AS "exists!""#,
+                        search_text
+                    )
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(|err| map_catalog_sqlx_error(&err))?
+                } else {
+                    false
+                };
+
+                let exact_sku_exists =
+                    if !exact_barcode_exists && is_exact_sku_candidate(search_text) {
+                        let upper_sku = search_text.to_ascii_uppercase();
+                        sqlx::query_scalar!(
+                            r#"SELECT EXISTS(SELECT 1 FROM products WHERE sku = $1) AS "exists!""#,
+                            upper_sku
+                        )
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(|err| map_catalog_sqlx_error(&err))?
+                    } else {
+                        false
+                    };
+
+                let fetched = if exact_barcode_exists {
                     sqlx::query_as!(
                         ProductDbRow,
                         r#"
@@ -693,10 +726,7 @@ impl ProductRepository for PgProductRepository {
                                   AND ($3::UUID[] IS NULL OR sl.warehouse_id = ANY($3))
                                   AND (pb.expiry_date IS NULL OR pb.expiry_date >= CURRENT_DATE)
                             ) stk ON TRUE
-                            WHERE (
-                                p.barcode = $1
-                                OR immutable_unaccent(lower($1)) <% immutable_unaccent(lower(p.name || ' ' || p.sku))
-                            )
+                            WHERE p.barcode = $1
                               AND ($2::UUID IS NULL OR p.category_id = $2 OR c.parent_id = $2)
                               AND ($4::BOOL IS NULL OR p.is_perishable = $4)
                               AND (
@@ -756,6 +786,120 @@ impl ProductRepository for PgProductRepository {
                         LIMIT $12
                         "#,
                         search_text,
+                        category_id,
+                        wh_ids.as_deref(),
+                        q.is_perishable,
+                        archived_key,
+                        stock_status,
+                        sort_mode,
+                        cursor_id,
+                        cursor_name,
+                        cursor_price,
+                        cursor_ts,
+                        limit_plus_one
+                    )
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(|err| map_catalog_sqlx_error(&err))?
+                } else if exact_sku_exists {
+                    let upper_sku = search_text.to_ascii_uppercase();
+                    sqlx::query_as!(
+                        ProductDbRow,
+                        r#"
+                        WITH matched AS (
+                            SELECT
+                                p.id,
+                                p.sku,
+                                p.barcode,
+                                p.name,
+                                p.description,
+                                p.category_id,
+                                c.name AS category_name,
+                                p.unit::TEXT AS unit,
+                                p.allow_fractional,
+                                p.purchase_pack_label,
+                                (p.purchase_pack_factor * 1000)::BIGINT AS purchase_pack_factor_millis,
+                                p.avg_purchase_price_centimes,
+                                p.sale_price_centimes,
+                                p.vat_rate_bps,
+                                (p.min_stock_threshold * 1000)::BIGINT AS min_stock_threshold_millis,
+                                p.is_perishable,
+                                p.photo_url,
+                                p.is_archived,
+                                p.created_at,
+                                p.updated_at,
+                                p.deleted_at,
+                                stk.stock_quantity_millis
+                            FROM products p
+                            INNER JOIN categories c ON c.id = p.category_id
+                            LEFT JOIN LATERAL (
+                                SELECT COALESCE(SUM(sl.quantity * 1000), 0)::BIGINT AS stock_quantity_millis
+                                FROM stock_levels sl
+                                LEFT JOIN product_batches pb ON pb.id = sl.batch_id
+                                WHERE sl.product_id = p.id
+                                  AND ($3::UUID[] IS NULL OR sl.warehouse_id = ANY($3))
+                                  AND (pb.expiry_date IS NULL OR pb.expiry_date >= CURRENT_DATE)
+                            ) stk ON TRUE
+                            WHERE p.sku = $1
+                              AND ($2::UUID IS NULL OR p.category_id = $2 OR c.parent_id = $2)
+                              AND ($4::BOOL IS NULL OR p.is_perishable = $4)
+                              AND (
+                                  $5::TEXT = 'all'
+                                  OR ($5::TEXT = 'active' AND p.is_archived = FALSE)
+                                  OR ($5::TEXT = 'archived' AND p.is_archived = TRUE)
+                              )
+                        )
+                        SELECT
+                            id AS "id!",
+                            sku AS "sku!",
+                            barcode,
+                            name AS "name!",
+                            description,
+                            category_id AS "category_id!",
+                            category_name AS "category_name!",
+                            unit AS "unit!",
+                            allow_fractional AS "allow_fractional!",
+                            purchase_pack_label,
+                            purchase_pack_factor_millis,
+                            avg_purchase_price_centimes AS "avg_purchase_price_centimes!",
+                            sale_price_centimes AS "sale_price_centimes!",
+                            vat_rate_bps AS "vat_rate_bps!",
+                            min_stock_threshold_millis AS "min_stock_threshold_millis!",
+                            is_perishable AS "is_perishable!",
+                            photo_url,
+                            is_archived AS "is_archived!",
+                            created_at AS "created_at!",
+                            updated_at AS "updated_at!",
+                            deleted_at,
+                            stock_quantity_millis AS "stock_quantity_millis!"
+                        FROM matched
+                        WHERE (
+                            $6::TEXT IS NULL
+                            OR ($6::TEXT = 'out_of_stock' AND stock_quantity_millis <= 0)
+                            OR ($6::TEXT = 'low' AND stock_quantity_millis > 0 AND min_stock_threshold_millis > 0 AND stock_quantity_millis <= min_stock_threshold_millis)
+                            OR ($6::TEXT = 'ok' AND stock_quantity_millis > 0 AND (min_stock_threshold_millis = 0 OR stock_quantity_millis > min_stock_threshold_millis))
+                        )
+                          AND (
+                            $8::UUID IS NULL
+                            OR ($7::TEXT = 'name_asc' AND (name, id) > ($9::TEXT, $8::UUID))
+                            OR ($7::TEXT = 'name_desc' AND (name, id) < ($9::TEXT, $8::UUID))
+                            OR ($7::TEXT = 'price_asc' AND (sale_price_centimes, id) > ($10::BIGINT, $8::UUID))
+                            OR ($7::TEXT = 'price_desc' AND (sale_price_centimes, id) < ($10::BIGINT, $8::UUID))
+                            OR ($7::TEXT = 'created_at_asc' AND (created_at, id) > ($11::TIMESTAMPTZ, $8::UUID))
+                            OR ($7::TEXT = 'created_at_desc' AND (created_at, id) < ($11::TIMESTAMPTZ, $8::UUID))
+                        )
+                        ORDER BY
+                            CASE WHEN $7::TEXT = 'name_asc' THEN name END ASC,
+                            CASE WHEN $7::TEXT = 'name_desc' THEN name END DESC,
+                            CASE WHEN $7::TEXT = 'price_asc' THEN sale_price_centimes END ASC,
+                            CASE WHEN $7::TEXT = 'price_desc' THEN sale_price_centimes END DESC,
+                            CASE WHEN $7::TEXT = 'created_at_asc' THEN created_at END ASC,
+                            CASE WHEN $7::TEXT = 'created_at_desc' THEN created_at END DESC,
+                            CASE WHEN $7::TEXT IN ('name_asc', 'price_asc', 'created_at_asc') THEN id END ASC,
+                            CASE WHEN $7::TEXT IN ('name_desc', 'price_desc', 'created_at_desc') THEN id END DESC
+                        LIMIT $12
+                        "#,
+                        upper_sku,
                         category_id,
                         wh_ids.as_deref(),
                         q.is_perishable,
