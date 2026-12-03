@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO products (\n            sku, barcode, name, category_id, unit,\n            avg_purchase_price_centimes, sale_price_centimes, is_perishable\n        )\n        VALUES (\n            'SKU-CIM-001', '4006381333931', 'Ciment 32.5 50kg', $1, 'bag',\n            410000, 465000, FALSE\n        )\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f77610b08acafd0c3535367e1a8dc644279fcec8e7c5a9753ef10938ab65e744"
+}

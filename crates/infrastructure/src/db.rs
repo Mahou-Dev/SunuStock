@@ -36,7 +36,7 @@ impl ReadinessProbe for PostgresReadinessProbe {
 
     fn check(&self) -> BoxFuture<'_, Result<(), DomainError>> {
         Box::pin(async move {
-            sqlx::query_scalar::<_, i32>("SELECT 1")
+            sqlx::query_scalar!("SELECT 1 AS \"ok!\"")
                 .fetch_one(&self.pool)
                 .await
                 .map(|_| ())

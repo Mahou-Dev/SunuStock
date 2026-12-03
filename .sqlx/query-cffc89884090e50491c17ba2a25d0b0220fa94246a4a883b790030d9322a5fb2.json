@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO users (full_name, email, password_hash, role)\n        VALUES ('Admin Test', 'admin-test@sunustock.sn', '$argon2id$v=19$m=19456,t=2,p=1$7XPHVDPOdkNJAcZyTjdUHQ$gh/sLFZgRaOXrcBFGquwEaNmpeDSQPXFQcj1A8lD6PY', 'admin')\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cffc89884090e50491c17ba2a25d0b0220fa94246a4a883b790030d9322a5fb2"
+}

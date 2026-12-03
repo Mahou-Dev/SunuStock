@@ -12,6 +12,7 @@ stateDiagram-v2
 
     state "Brouillon (Draft)" as Brouillon
     state "Validé (Validated)" as Valide
+    state "Partiellement reçu (PartiallyReceived)" as Partiel
     state "Reçu (Received)" as Recu
     state "Soldé (Settled)" as Solde
     state "Annulé (Cancelled)" as Annule
@@ -20,8 +21,10 @@ stateDiagram-v2
     Brouillon --> Valide : Valider [lignes >= 1, qté > 0]
     Brouillon --> Annule : Annuler [motif obligatoire]
 
-    Valide --> Valide : Réception partielle [reliquat > 0] (stock + CUMP)
-    Valide --> Recu : Réception complète [reliquat == 0] ou clôture reliquat
+    Valide --> Partiel : Réception partielle [reliquat > 0] (stock + CUMP)
+    Partiel --> Partiel : Réception partielle suivante [reliquat > 0]
+    Valide --> Recu : Réception complète en 1 fois [reliquat == 0]
+    Partiel --> Recu : Réception finale [reliquat == 0] ou clôture reliquat
     Valide --> Annule : Annuler [0 réception + motif obligatoire]
 
     Recu --> Solde : Paiement fournisseur passé à payé (atomique RG-20)

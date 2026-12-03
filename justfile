@@ -32,6 +32,10 @@ db-reset:
 migrate:
     sqlx migrate run
 
+# Injecte le jeu de données déterministe Quincaillerie SunuStock Ziguinchor
+seed:
+    docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < scripts/seed.sql
+
 # Génère le cache hors-ligne `.sqlx/` pour les vérifications compile-time en CI
 sqlx-prepare:
     cargo sqlx prepare --workspace -- --all-targets

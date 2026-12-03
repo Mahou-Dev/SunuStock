@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO stock_movements (\n            movement_type, quantity, unit_cost_centimes, balance_after,\n            product_id, warehouse_id, user_id\n        )\n        VALUES ('reception', 10.000, 410000, 10.000, $1, $2, $3)\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "21735392e0b376c801e0136d162d74d228661c5fa58a80703704c23493b6d8d3"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO purchase_orders (\n                    order_number, supplier_id, warehouse_id, created_by,\n                    subtotal_centimes, vat_centimes, total_centimes\n                )\n                VALUES ('', $1, $2, $3, 100000, 18000, 118000)\n                RETURNING order_number\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "order_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "order_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "95a48c13387a10aa02452ec4df0d7c696eb726d28b8ab21218045740f326d16a"
+}

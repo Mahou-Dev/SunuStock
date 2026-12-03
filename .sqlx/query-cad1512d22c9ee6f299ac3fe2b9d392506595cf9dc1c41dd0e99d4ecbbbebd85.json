@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO warehouses (code, name, warehouse_type)\n        VALUES ('WH-TEST-1', 'Magasin Test Boucotte', 'main_store')\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cad1512d22c9ee6f299ac3fe2b9d392506595cf9dc1c41dd0e99d4ecbbbebd85"
+}
