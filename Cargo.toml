@@ -57,7 +57,7 @@ zeroize = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
-utoipa-swagger-ui = { version = "10", features = ["axum"] }
+utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 
 # Observability & errors
 tracing = "0.1"
