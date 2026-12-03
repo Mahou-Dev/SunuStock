@@ -25,8 +25,8 @@ sunustock-infrastructure = { version = "0.1.0", path = "crates/infrastructure" }
 sunustock-shared = { version = "0.1.0", path = "crates/shared" }
 
 # Web & async runtime
-axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "fs"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "set-header", "util"] }
 tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
@@ -66,6 +66,7 @@ thiserror = "2"
 
 # Configuration & domain utilities
 dotenvy = "0.15"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 uuid = { version = "1", features = ["v7", "v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 

@@ -1,0 +1,261 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT\n                    p.id,\n                    p.sku,\n                    p.barcode,\n                    p.name,\n                    p.description,\n                    p.category_id,\n                    c.name AS \"category_name!\",\n                    p.unit::TEXT AS \"unit!\",\n                    p.allow_fractional,\n                    p.purchase_pack_label,\n                    (p.purchase_pack_factor * 1000)::BIGINT AS purchase_pack_factor_millis,\n                    p.avg_purchase_price_centimes,\n                    p.sale_price_centimes,\n                    p.vat_rate_bps,\n                    (p.min_stock_threshold * 1000)::BIGINT AS \"min_stock_threshold_millis!\",\n                    p.is_perishable,\n                    p.photo_url,\n                    p.is_archived,\n                    p.created_at,\n                    p.updated_at,\n                    p.deleted_at,\n                    stk.stock_quantity_millis AS \"stock_quantity_millis!\"\n                FROM products p\n                INNER JOIN categories c ON c.id = p.category_id\n                LEFT JOIN LATERAL (\n                    SELECT COALESCE(SUM(sl.quantity * 1000), 0)::BIGINT AS stock_quantity_millis\n                    FROM stock_levels sl\n                    LEFT JOIN product_batches pb ON pb.id = sl.batch_id\n                    WHERE sl.product_id = p.id\n                      AND ($2::UUID[] IS NULL OR sl.warehouse_id = ANY($2))\n                      AND (pb.expiry_date IS NULL OR pb.expiry_date >= CURRENT_DATE)\n                ) stk ON TRUE\n                WHERE p.barcode = $1 AND p.is_archived = FALSE\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sku",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "barcode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "barcode"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "category_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "category_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "unit!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "allow_fractional",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "allow_fractional"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "purchase_pack_label",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "purchase_pack_label"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "purchase_pack_factor_millis",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "avg_purchase_price_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "avg_purchase_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "sale_price_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sale_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "vat_rate_bps",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "vat_rate_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "min_stock_threshold_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "is_perishable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "is_perishable"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "photo_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "photo_url"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "is_archived",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "is_archived"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "deleted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "stock_quantity_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      null,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "93f41223413903ce2518abfbdadca5577dffeb58512056b0e4ef09ee2a3d0bb6"
+}
