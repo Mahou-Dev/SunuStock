@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use thiserror::Error;
 
 /// Erreurs de chargement et validation de la configuration.
@@ -106,6 +107,8 @@ pub struct AppConfig {
     pub auth_rate_limit_per_second: u64,
     /// Rafale maximale autorisée par IP sur `/auth/*`.
     pub auth_rate_limit_burst: u32,
+    /// Répertoire racine du stockage média local (`MEDIA_ROOT`, défaut `./storage/media`).
+    pub media_root: PathBuf,
 }
 
 impl AppConfig {
@@ -202,6 +205,8 @@ impl AppConfig {
             });
         }
 
+        let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
+
         Ok(Self {
             app_env,
             app_host,
@@ -220,6 +225,7 @@ impl AppConfig {
             cors_allowed_origins,
             auth_rate_limit_per_second,
             auth_rate_limit_burst,
+            media_root,
         })
     }
 

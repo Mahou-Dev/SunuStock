@@ -126,6 +126,24 @@ impl From<AppError> for ApiError {
                     msg,
                 ),
             ),
+            AppError::PayloadTooLarge(msg) => Self::boxed(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                ProblemDetails::new(
+                    "https://sunustock.sn/problems/payload-too-large",
+                    "Payload Too Large",
+                    StatusCode::PAYLOAD_TOO_LARGE.as_u16(),
+                    msg,
+                ),
+            ),
+            AppError::UnsupportedMediaType(msg) => Self::boxed(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                ProblemDetails::new(
+                    "https://sunustock.sn/problems/unsupported-media-type",
+                    "Unsupported Media Type",
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE.as_u16(),
+                    msg,
+                ),
+            ),
             AppError::Validation { field, message } => Self::validation(field, message),
             AppError::Internal(internal_detail) => {
                 tracing::error!(error = %internal_detail, "Erreur interne API SunuStock");

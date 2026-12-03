@@ -6,11 +6,12 @@ use std::sync::Arc;
 use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
-use sunustock_application::{AuthService, HealthService};
+use sunustock_application::{AuthService, CatalogService, HealthService};
 use sunustock_infrastructure::{
-    AppConfig, Argon2PasswordHasher, JwtTokenService, PgAuditLogRepository, PgPool,
-    PgRefreshTokenRepository, PgUserRepository, PostgresReadinessProbe, SystemClock,
-    create_pool_lazy, init_tracing,
+    AppConfig, Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
+    PgAuditLogRepository, PgCategoryRepository, PgPool, PgProductRepository,
+    PgRefreshTokenRepository, PgUserRepository, PgWarehouseAccessRepository,
+    PostgresReadinessProbe, SystemClock, create_pool_lazy, init_tracing,
 };
 use tokio::net::TcpListener;
 
@@ -72,6 +73,18 @@ fn build_auth_service(
     ))
 }
 
+fn build_catalog_service(pool: &PgPool, config: &AppConfig) -> CatalogService {
+    CatalogService::new(
+        Arc::new(PgCategoryRepository::new(pool.clone())),
+        Arc::new(PgProductRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(LocalDiskFileStorage::new(&config.media_root)),
+        Arc::new(ImagePhotoProcessor),
+        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    )
+}
+
 async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::from_env()?;
     let pool = create_pool_lazy(&config)?;
@@ -107,11 +120,17 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
 
     let pool = create_pool_lazy(&config)?;
     let auth_service = build_auth_service(&pool, &config)?;
+    let catalog_service = build_catalog_service(&pool, &config);
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
 
-    let router = build_router(AppState::new(health_service, auth_service, security_cfg));
+    let router = build_router(AppState::new(
+        health_service,
+        auth_service,
+        catalog_service,
+        security_cfg,
+    ));
 
     let addr = config.socket_addr();
     let listener = TcpListener::bind(addr).await?;

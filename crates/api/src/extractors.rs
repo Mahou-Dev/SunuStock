@@ -155,6 +155,24 @@ impl PermissionRequirement for PermUsersManage {
     const REQUIRED: Permission = Permission::UsersManage;
 }
 
+/// Exige la permission `Permission::CatalogRead`.
+pub struct PermCatalogRead;
+impl PermissionRequirement for PermCatalogRead {
+    const REQUIRED: Permission = Permission::CatalogRead;
+}
+
+/// Exige la permission `Permission::CatalogWrite`.
+pub struct PermCatalogWrite;
+impl PermissionRequirement for PermCatalogWrite {
+    const REQUIRED: Permission = Permission::CatalogWrite;
+}
+
+/// Exige la permission `Permission::CatalogArchive`.
+pub struct PermCatalogArchive;
+impl PermissionRequirement for PermCatalogArchive {
+    const REQUIRED: Permission = Permission::CatalogArchive;
+}
+
 /// Garde déclaratif Axum vérifiant l'authentification puis une permission de `docs/permissions-matrix.md`.
 pub struct RequirePermission<P: PermissionRequirement>(
     pub AuthenticatedPrincipal,

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT uw.warehouse_id\n                FROM user_warehouses uw\n                INNER JOIN warehouses w ON w.id = uw.warehouse_id\n                WHERE uw.user_id = $1\n                  AND w.is_active = TRUE\n                  AND w.deleted_at IS NULL\n                ORDER BY w.code ASC\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "user_warehouses",
+            "name": "warehouse_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1c7744c7e90755dfd9a30bca4bf68fdf9fe2b20bab05a054c15e9e515f62ee43"
+}

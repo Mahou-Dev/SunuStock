@@ -1,14 +1,23 @@
 //! Couche applicative (cas d'usage et ports hexagonaux) de `SunuStock`.
 
 pub mod auth_service;
+pub mod catalog_ports;
+pub mod catalog_service;
 pub mod error;
 pub mod ports;
 
 pub use auth_service::{AuthService, AuthenticatedPrincipal, RequestContext, to_user_dto};
+pub use catalog_service::{
+    CatalogService, ListProductsParams, ProductPhotoDownload, to_category_dto, to_product_dto,
+};
 pub use error::AppError;
 pub use ports::{
-    AccessTokenClaims, AuditLogRepository, Clock, IssuedAccessToken, IssuedRefreshToken,
-    NewUserRecord, PasswordHasher, RefreshTokenRepository, TokenService, UserRepository,
+    AccessTokenClaims, ArchivedFilter, AuditLogRepository, CategoryRepository, Clock,
+    DEFAULT_PRODUCTS_LIMIT, FileStorage, IssuedAccessToken, IssuedRefreshToken, LoadedFile,
+    MAX_PRODUCTS_LIMIT, NewUserRecord, PasswordHasher, PhotoProcessor, ProcessedPhoto,
+    ProductCursor, ProductListQuery, ProductPage, ProductRepository, ProductSortField,
+    ProductWithStock, RefreshTokenRepository, SortOrder, StockScope, TokenService, UserRepository,
+    WarehouseAccessRepository,
 };
 
 use std::sync::Arc;

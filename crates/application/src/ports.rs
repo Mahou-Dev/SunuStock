@@ -7,6 +7,13 @@ use sunustock_domain::{
 };
 use uuid::Uuid;
 
+pub use crate::catalog_ports::{
+    ArchivedFilter, CategoryRepository, DEFAULT_PRODUCTS_LIMIT, FileStorage, LoadedFile,
+    MAX_PRODUCTS_LIMIT, PhotoProcessor, ProcessedPhoto, ProductCursor, ProductListQuery,
+    ProductPage, ProductRepository, ProductSortField, ProductWithStock, SortOrder, StockScope,
+    WarehouseAccessRepository,
+};
+
 /// Horloge injectable pour tester le verrouillage et l'expiration de manière déterministe.
 pub trait Clock: Send + Sync {
     /// Retourne l'instant UTC courant.

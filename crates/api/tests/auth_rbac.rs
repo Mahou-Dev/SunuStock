@@ -10,10 +10,11 @@ use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
-use sunustock_application::{AuthService, Clock, HealthService};
+use sunustock_application::{AuthService, CatalogService, Clock, HealthService};
 use sunustock_infrastructure::{
-    Argon2PasswordHasher, JwtTokenService, PgAuditLogRepository, PgRefreshTokenRepository,
-    PgUserRepository, PostgresReadinessProbe,
+    Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
+    PgAuditLogRepository, PgCategoryRepository, PgProductRepository, PgRefreshTokenRepository,
+    PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
 };
 use sunustock_shared::{AuthTokensResponse, MeResponse, UserDto, UserListResponse};
 use tower::ServiceExt;
@@ -46,6 +47,17 @@ fn build_test_app(
     rate_limit_burst: u32,
 ) -> Result<(Router, AuthService), Box<dyn std::error::Error>> {
     let tokens = JwtTokenService::new(TEST_SECRET, 900, 604_800)?;
+    let catalog = CatalogService::new(
+        Arc::new(PgCategoryRepository::new(pool.clone())),
+        Arc::new(PgProductRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(LocalDiskFileStorage::new(
+            std::env::temp_dir().join("sunustock-auth-test-media"),
+        )),
+        Arc::new(ImagePhotoProcessor),
+        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        clock.clone(),
+    );
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
@@ -66,7 +78,7 @@ fn build_test_app(
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
     };
-    let router = build_router(AppState::new(health, auth.clone(), security));
+    let router = build_router(AppState::new(health, auth.clone(), catalog, security));
     Ok((router, auth))
 }
 

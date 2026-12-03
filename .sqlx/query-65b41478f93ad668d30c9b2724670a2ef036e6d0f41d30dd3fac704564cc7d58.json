@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SET LOCAL pg_trgm.word_similarity_threshold = 0.30",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "65b41478f93ad668d30c9b2724670a2ef036e6d0f41d30dd3fac704564cc7d58"
+}

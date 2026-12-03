@@ -4,10 +4,16 @@
 //! ou un runtime asynchrone particulier (architecture hexagonale stricte).
 
 pub mod auth;
+pub mod catalog;
 
 pub use auth::{
     AuditEntry, Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy,
     Permission, RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
+};
+pub use catalog::{
+    Category, CategoryCode, CategoryDeletionMode, CategoryId, CategoryName, CategoryUsageCounts,
+    MAX_CATEGORY_DEPTH, PackagingConversion, Product, ProductId, ProductName, Sku, StockStatus,
+    UnitOfMeasure, VatRate, WarehouseId, evaluate_stock_status,
 };
 
 use std::future::Future;
@@ -26,9 +32,54 @@ pub enum DomainError {
     /// Quantité négative interdite (invariant RG-06).
     #[error("le stock ne peut jamais être négatif: {0}")]
     NegativeQuantity(i64),
+    /// Quantité strictement positive requise (ex. facteur de conditionnement, mouvement).
+    #[error("une quantité strictement positive est requise: {0}")]
+    NonPositiveQuantity(i64),
     /// Code-barres EAN-13 invalide (invariant RG-03).
     #[error("code-barres EAN-13 invalide: {0}")]
     InvalidBarcode(String),
+    /// SKU produit invalide.
+    #[error("SKU produit invalide: {0}")]
+    InvalidSku(String),
+    /// Nom produit invalide.
+    #[error("nom de produit invalide: {0}")]
+    InvalidProductName(String),
+    /// Code catégorie invalide.
+    #[error("code catégorie invalide: {0}")]
+    InvalidCategoryCode(String),
+    /// Nom catégorie invalide.
+    #[error("nom de catégorie invalide: {0}")]
+    InvalidCategoryName(String),
+    /// Unité de mesure inconnue (`RG-05`).
+    #[error("unité de mesure invalide: {0}")]
+    InvalidUnitOfMeasure(String),
+    /// Taux de TVA non supporté (`RG-02` : 0 ou 1800 bps).
+    #[error("taux de TVA invalide (attendu 0 ou 1800 bps): {0}")]
+    InvalidVatRate(i16),
+    /// Conditionnement fournisseur invalide.
+    #[error("conditionnement fournisseur invalide: {0}")]
+    InvalidPackaging(String),
+    /// Statut de stock inconnu (`ok`, `low`, `out_of_stock`).
+    #[error("statut de stock invalide: {0}")]
+    InvalidStockStatus(String),
+    /// Cycle détecté dans la hiérarchie des catégories (`RG-04`).
+    #[error("cycle détecté dans la hiérarchie des catégories")]
+    CategoryCycle,
+    /// Profondeur de catégorie supérieure à 2 niveaux (`RG-04`).
+    #[error("profondeur maximale de catégorie dépassée (2 niveaux : Famille -> Sous-famille)")]
+    CategoryMaxDepthExceeded,
+    /// Rattachement à une catégorie archivée interdit.
+    #[error("impossible de rattacher un élément à une catégorie archivée")]
+    ArchivedCategory,
+    /// Suppression de catégorie refusée car elle contient des sous-catégories actives.
+    #[error("impossible de supprimer une catégorie qui contient des sous-catégories actives")]
+    CategoryHasChildren,
+    /// Suppression de catégorie refusée car elle contient des produits actifs.
+    #[error("impossible de supprimer une catégorie qui contient des produits actifs")]
+    CategoryHasProducts,
+    /// Mouvement de stock interdit sur un produit archivé (`RG-25`).
+    #[error("un produit archivé ({0}) ne peut plus recevoir de mouvements de stock")]
+    ArchivedProductMovementForbidden(ProductId),
     /// Adresse email invalide.
     #[error("adresse email invalide: {0}")]
     InvalidEmail(String),
@@ -97,23 +148,72 @@ impl Money {
     }
 }
 
-/// Quantité physique en millièmes d'unité de base (précision 3 décimales — RG-05).
+/// Quantité physique en millièmes d'unité de base (précision 3 décimales — `RG-05`).
+///
+/// Plafonnée à [`Quantity::MAX_MILLIS`] (`99_999_999_999.999`) pour rester strictement
+/// isomorphe aux colonnes PostgreSQL `NUMERIC(14, 3)` des migrations P4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Quantity(i64);
 
 impl Quantity {
+    /// Quantité nulle (`0.000`).
+    pub const ZERO: Self = Self(0);
+
+    /// Valeur maximale en millièmes compatible avec PostgreSQL `NUMERIC(14, 3)` (`99_999_999_999.999`).
+    pub const MAX_MILLIS: i64 = 99_999_999_999_999;
+
     /// Construit une quantité non négative en millièmes (ex. `1500` = `1.500`).
     pub fn from_millis(millis: i64) -> Result<Self, DomainError> {
         if millis < 0 {
             return Err(DomainError::NegativeQuantity(millis));
         }
+        if millis > Self::MAX_MILLIS {
+            return Err(DomainError::ArithmeticOverflow);
+        }
         Ok(Self(millis))
+    }
+
+    /// Construit une quantité strictement positive en millièmes (`> 0`).
+    pub fn from_positive_millis(millis: i64) -> Result<Self, DomainError> {
+        if millis <= 0 {
+            return Err(DomainError::NonPositiveQuantity(millis));
+        }
+        Self::from_millis(millis)
+    }
+
+    /// Construit une quantité à partir d'un nombre entier d'unités (`units * 1000` millièmes).
+    pub fn from_units(units: i64) -> Result<Self, DomainError> {
+        let millis = units
+            .checked_mul(1_000)
+            .ok_or(DomainError::ArithmeticOverflow)?;
+        Self::from_millis(millis)
     }
 
     /// Retourne la valeur interne en millièmes.
     #[must_use]
     pub const fn millis(self) -> i64 {
         self.0
+    }
+
+    /// Indique si la quantité vaut zéro.
+    #[must_use]
+    pub const fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Indique si la quantité est entière (sans fraction de millième).
+    #[must_use]
+    pub const fn is_whole(self) -> bool {
+        self.0 % 1_000 == 0
+    }
+
+    /// Additionne deux quantités en vérifiant la borne `NUMERIC(14, 3)`.
+    pub fn checked_add(self, rhs: Self) -> Result<Self, DomainError> {
+        let next = self
+            .0
+            .checked_add(rhs.0)
+            .ok_or(DomainError::ArithmeticOverflow)?;
+        Self::from_millis(next)
     }
 
     /// Décrémente la quantité en garantissant l'invariant `stock >= 0` (RG-06).
