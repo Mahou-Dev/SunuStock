@@ -12,8 +12,10 @@ default = []
 openapi = ["dep:utoipa"]
 
 [dependencies]
+chrono.workspace = true
 serde.workspace = true
 utoipa = { workspace = true, optional = true }
+uuid.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

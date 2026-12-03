@@ -10,6 +10,10 @@ repository.workspace = true
 [dependencies]
 sunustock-domain.workspace = true
 sunustock-shared.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

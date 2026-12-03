@@ -28,7 +28,8 @@ sunustock-shared = { version = "0.1.0", path = "crates/shared" }
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "util"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "set-header", "util"] }
+tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
 http = "1"
 http-body-util = "0.1"
 
@@ -41,21 +42,31 @@ sqlx = { version = "0.9", default-features = false, features = [
     "migrate",
     "uuid",
     "chrono",
+    "ipnetwork",
 ] }
+
+# Auth & Cryptography
+argon2 = { version = "0.5", features = ["std", "zeroize"] }
+jsonwebtoken = { version = "9.3", default-features = false }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+zeroize = "1"
 
 # Serialization & OpenAPI
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-utoipa = { version = "5", features = ["axum_extras"] }
+utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-swagger-ui = { version = "10", features = ["axum"] }
 
 # Observability & errors
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
 thiserror = "2"
 
-# Configuration & identifiants
+# Configuration & domain utilities
 dotenvy = "0.15"
-uuid = { version = "1", features = ["v7", "serde"] }
+uuid = { version = "1", features = ["v7", "v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 [workspace.lints.rust]

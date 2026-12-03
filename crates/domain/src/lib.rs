@@ -3,6 +3,13 @@
 //! Ce crate ne possède aucune dépendance vers un framework HTTP, une base de données
 //! ou un runtime asynchrone particulier (architecture hexagonale stricte).
 
+pub mod auth;
+
+pub use auth::{
+    AuditEntry, Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy,
+    Permission, RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
+};
+
 use std::future::Future;
 use std::pin::Pin;
 use thiserror::Error;
@@ -22,6 +29,15 @@ pub enum DomainError {
     /// Code-barres EAN-13 invalide (invariant RG-03).
     #[error("code-barres EAN-13 invalide: {0}")]
     InvalidBarcode(String),
+    /// Adresse email invalide.
+    #[error("adresse email invalide: {0}")]
+    InvalidEmail(String),
+    /// Rôle RBAC inconnu.
+    #[error("rôle utilisateur invalide: {0}")]
+    InvalidRole(String),
+    /// Mot de passe non conforme à `PasswordPolicy`.
+    #[error("mot de passe non conforme: {0}")]
+    WeakPassword(String),
     /// Dépendance technique indisponible vue au travers d'un port.
     #[error("dépendance indisponible ({dependency}): {reason}")]
     DependencyUnavailable {
