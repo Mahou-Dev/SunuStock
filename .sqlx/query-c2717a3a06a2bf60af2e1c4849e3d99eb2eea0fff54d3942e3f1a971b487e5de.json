@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id,\n            source_warehouse_id,\n            destination_warehouse_id,\n            status::TEXT AS \"status!\",\n            version\n        FROM transfers\n        WHERE id = $1\n        FOR NO KEY UPDATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "source_warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "destination_warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "destination_warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "c2717a3a06a2bf60af2e1c4849e3d99eb2eea0fff54d3942e3f1a971b487e5de"
+}

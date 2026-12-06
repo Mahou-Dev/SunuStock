@@ -25,15 +25,16 @@ use std::sync::Arc;
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PurchasingService, RequestContext,
+    AuthService, CatalogService, HealthService, PurchasingService, RequestContext, StockService,
     UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
     MAX_PHOTO_UPLOAD_BYTES, MAX_STORED_DIMENSION, PgAuditLogRepository, PgCategoryRepository,
-    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork,
-    PgRefreshTokenRepository, PgSupplierRepository, PgUserRepository, PgWarehouseAccessRepository,
-    PostgresReadinessProbe, SystemClock,
+    PgInventoryRepository, PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork,
+    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
+    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
+    SystemClock,
 };
 use sunustock_shared::{
     AuthTokensResponse, CategoryDeletionResponse, CategoryDto, CategoryTreeResponse,
@@ -101,6 +102,14 @@ fn build_catalog_test_router(
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
         Arc::new(PgAuditLogRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let stock = StockService::new(
+        Arc::new(PgStockRepository::new(pool.clone())),
+        Arc::new(PgTransferRepository::new(pool.clone())),
+        Arc::new(PgInventoryRepository::new(pool.clone())),
+        Arc::new(PgStockUnitOfWork::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock,
     );
     let health = HealthService::new(
@@ -120,6 +129,7 @@ fn build_catalog_test_router(
         auth.clone(),
         catalog,
         purchasing,
+        stock,
         security,
     ));
     Ok((router, auth))

@@ -24,13 +24,14 @@ use std::sync::Arc;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
     AppError, AuthService, CatalogService, HealthService, PaymentStatusProvider, PurchasingService,
-    RequestContext, UnavailablePaymentStatusProvider,
+    RequestContext, StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_domain::{BoxFuture, PurchaseOrderId};
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgProductRepository, PgPurchaseOrderRepository,
-    PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgSupplierRepository, PgUserRepository,
+    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgProductRepository,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
+    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
     PgWarehouseAccessRepository, PostgresReadinessProbe, ReceiveMidTxHook, SystemClock,
 };
 use sunustock_shared::{
@@ -99,6 +100,14 @@ fn build_purchasing_router(
         Arc::new(uow),
         payment_provider,
         Arc::new(PgAuditLogRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let stock = StockService::new(
+        Arc::new(PgStockRepository::new(pool.clone())),
+        Arc::new(PgTransferRepository::new(pool.clone())),
+        Arc::new(PgInventoryRepository::new(pool.clone())),
+        Arc::new(PgStockUnitOfWork::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock,
     );
     let health = HealthService::new(
@@ -118,6 +127,7 @@ fn build_purchasing_router(
         auth.clone(),
         catalog,
         purchasing,
+        stock,
         security,
     ));
     Ok((router, auth))

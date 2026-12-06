@@ -1,0 +1,191 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            s.id,\n            s.reference,\n            s.warehouse_id,\n            w.code AS warehouse_code,\n            w.name AS warehouse_name,\n            s.status::TEXT AS \"status!\",\n            s.version,\n            s.notes,\n            s.opened_by,\n            s.validated_by,\n            s.cancelled_by,\n            s.cancellation_reason,\n            s.opened_at,\n            s.validated_at,\n            s.cancelled_at\n        FROM inventory_sessions s\n        JOIN warehouses w ON w.id = s.warehouse_id\n        WHERE s.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reference",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "reference"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "warehouse_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "warehouse_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "opened_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "opened_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "validated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "validated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "cancelled_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "cancelled_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "cancellation_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "cancellation_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "opened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "opened_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "validated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "validated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "cancelled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "inventory_sessions",
+            "name": "cancelled_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "362e48c536a26bd581d3160df1fbf1347c116c93700ffe69beab51725b4f9213"
+}

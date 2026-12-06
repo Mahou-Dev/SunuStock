@@ -148,12 +148,13 @@ Tous les identifiants primaires sont des **UUIDv7** (ordonnables chronologiqueme
 
 ### 3.6 Agrégat `StockTransfer` (Transfert inter-dépôts)
 - **Racine** : `StockTransfer`
-  - `id: TransferId`, `reference: String` (ex. `TRF-2026-0001`)
+  - `id: TransferId`, `reference: String` (ex. `TRF-2026-0001`, compteur annuel sans trou)
   - `source_warehouse_id: WarehouseId`
   - `destination_warehouse_id: WarehouseId` (`!= source_warehouse_id`)
-  - `status: TransferStatus` (`Completed` en transfert direct atomique MVP ; extensible à `InTransit`)
-  - `lines: Vec<StockTransferLine>` (`product_id`, `source_batch_id`, `destination_batch_id`, `quantity`, `expiry_date`)
-  - `actor_id: UserId`, `notes: Option<String>`, `executed_at: DateTime<Utc>`
+  - `status: TransferStatus` (`in_transit` → `received` | `cancelled` — arbitrage `S3` aligné sur la migration 6)
+  - `version: i64`, `requested_by: UserId`, `received_by: Option<UserId>`, `cancelled_by: Option<UserId>`, `cancellation_reason: Option<String>`
+  - `lines: Vec<StockTransferLine>` (`product_id`, `batch_id`, `quantity` — le lot et sa péremption suivent la marchandise)
+  - `notes: Option<String>`, `shipped_at`, `received_at`, `cancelled_at`
 
 ### 3.7 Agrégats `Supplier`, `PurchaseOrder` & `SupplierPayment` (Approvisionnement & Paiements)
 - **`Supplier`** : `{ id, name, contact_name, phone, email, address, wave_account_phone, payment_terms_days, is_active, deleted_at }`
@@ -213,7 +214,7 @@ Ces **6 invariants** sont non négociables et doivent être garantis simultaném
 3. **Transitions légales des machines à états** :
    - Bon de commande : `brouillon → validé → partiellement reçu → reçu → soldé` (et `validé → reçu` en cas de livraison complète en une fois), avec `annulé` autorisé uniquement depuis `brouillon` ou `validé` (si `received_qty == 0` sur toutes les lignes). Aucune transition arrière ni saut d'état (ex. impossible de passer `brouillon → reçu`, `partiellement reçu → annulé` ou `validé → soldé`).
    - Règlement fournisseur : `en_attente → payé`, `en_attente → litige`, `litige → payé`. Un paiement `payé` est terminal et déclenche le passage du BC `reçu → soldé`.
-4. **Atomicité des transferts inter-dépôts** : un transfert crée exactement les mouvements `TRANSFER_OUT` (dépôt source) et `TRANSFER_IN` (dépôt destination) et met à jour les deux `StockBatch` dans une **unique transaction ACID**. En cas d'échec sur l'un des deux dépôts, toute l'opération est annulée (*rollback*).
+4. **Atomicité et cycle de vie des transferts inter-dépôts** : un transfert suit le cycle `in_transit → received | cancelled` (`S3`). La création débite atomiquement le dépôt source (`transfer_out`, FEFO si périssable, lots périmés exclus) en figeant chaque `batch_id` sur `transfer_lines`. La réception crédite atomiquement le dépôt destination (`transfer_in`) sur le **même `batch_id`** (lot, péremption et coût conservés). L'annulation (motif ≥ 5 car.) recrédite atomiquement le dépôt source (`transfer_in` compensatoire). À chaque instant, `stock_levels.quantity == SUM(stock_movements.quantity)` est préservé.
 5. **FEFO strict pour les produits périssables** : toute sortie sur un produit où `is_perishable = true` (vente, transfert) alloue automatiquement les lots dans l'ordre `expiry_date ASC, created_at ASC` en excluant tout lot expiré (`expiry_date < CURRENT_DATE`). Seule une sortie de type `Breakage` (mise au rebut) ou `InventoryAdjustmentOut` peut déstocker un lot expiré.
 6. **Intégrité financière & traçabilité** : aucun calcul monétaire en flottant (`f32`/`f64`) ; toute écriture métier porte obligatoirement `actor_id` et `occurred_at` (UTC).
 

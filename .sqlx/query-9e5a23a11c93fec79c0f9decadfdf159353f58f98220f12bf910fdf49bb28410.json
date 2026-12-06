@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO stock_movements (\n            id, movement_type, quantity, unit_cost_centimes, unit_price_centimes,\n            balance_after, product_id, warehouse_id, batch_id,\n            reason, reference_type, reference_id, user_id, occurred_at\n        )\n        VALUES (\n            $1,\n            $2::TEXT::movement_type,\n            ($3::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n            $4,\n            $5,\n            ($6::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n            $7, $8, $9, $10, $11, $12, $13, $14\n        )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e5a23a11c93fec79c0f9decadfdf159353f58f98220f12bf910fdf49bb28410"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE transfers\n        SET status = 'received'::transfer_status,\n            received_by = $2,\n            received_at = $3,\n            notes = COALESCE($4, notes),\n            version = version + 1\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4dbcf7172471a42dfe81ea6789955c9ef793e3edfb7efdb616971bd5b1d18b4e"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE inventory_sessions\n        SET status = 'validated'::inventory_session_status,\n            validated_by = $2,\n            validated_at = $3,\n            notes = COALESCE($4, notes),\n            version = version + 1\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bbc041638a8988a117fbe2684b146badca9f6aa7dec59f165525ba597a4feb57"
+}
