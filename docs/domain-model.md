@@ -25,7 +25,7 @@ SunuStock est structuré autour de **6 sous-domaines cohérents** déployés en 
 - **Mouvement de stock (`StockMovement`)** : écriture comptable matière **immuable** traçant toute variation de quantité (entrée ou sortie).
 - **CUMP** : Coût Unitaire Moyen Pondéré du produit, recalculé à chaque réception fournisseur et utilisé pour valoriser le stock.
 - **FEFO** : *First Expired, First Out* — règle d'allocation priorisant la sortie du lot non expiré ayant la date de péremption la plus proche.
-- **Bon de commande (`PurchaseOrder`)** : commande d'achat émise vers un fournisseur, suivant le cycle `brouillon → validé → reçu → soldé` (ou `annulé` avant réception).
+- **Bon de commande (`PurchaseOrder`)** : commande d'achat émise vers un fournisseur, suivant le cycle `brouillon → validé → partiellement reçu → reçu → soldé` (ou `annulé` avant toute réception).
 
 ---
 
@@ -158,13 +158,15 @@ Tous les identifiants primaires sont des **UUIDv7** (ordonnables chronologiqueme
 ### 3.7 Agrégats `Supplier`, `PurchaseOrder` & `SupplierPayment` (Approvisionnement & Paiements)
 - **`Supplier`** : `{ id, name, contact_name, phone, email, address, wave_account_phone, payment_terms_days, is_active, deleted_at }`
 - **`PurchaseOrder`** :
-  - `id: PurchaseOrderId`, `order_number: String` (ex. `BC-2026-0042`)
-  - `supplier_id: SupplierId`, `warehouse_id: WarehouseId` (dépôt de destination)
-  - `status: PurchaseOrderStatus` : `Draft` (`brouillon`), `Validated` (`validé`), `Received` (`reçu`), `Settled` (`soldé`), `Cancelled` (`annulé`)
-  - `lines: Vec<PurchaseOrderLine>` (`product_id`, `ordered_qty`, `received_qty`, `unit_cost_ht_or_ttc`, `pack_factor_used`)
-  - `total_amount: Money`
+  - `id: PurchaseOrderId`, `order_number: String` (ex. `BC-2026-0042`, compteur annuel sans trou)
+  - `supplier_id: SupplierId`, `warehouse_id: WarehouseId` (dépôt de destination par défaut)
+  - `status: PurchaseOrderStatus` : `Draft` (`draft`), `Validated` (`validated`), `PartiallyReceived` (`partially_received`), `Received` (`received`), `Settled` (`settled`), `Cancelled` (`cancelled`)
+  - `version: i64` (verrouillage optimiste obligatoire `expected_version` sur édition, validation, annulation, réception et solde)
+  - `lines: Vec<OrderLine>` (`product_id`, `ordered_quantity`, `received_quantity`, `unit_cost`, `tax_rate`)
+  - `totals: PurchaseOrderTotals` (`subtotal_centimes`, `vat_centimes`, `total_centimes = subtotal + vat`)
   - `created_by: UserId`, `validated_by: Option<UserId>`, `validated_at`, `received_at`, `settled_at`, `cancelled_at`, `cancellation_reason`
-  - `receipts: Vec<GoodsReceipt>` (historique des livraisons partielles/totales avec bon de livraison fournisseur)
+  - `receipts: Vec<GoodsReceipt>` (historique des livraisons partielles/totales avec `warehouse_id` et bon de livraison fournisseur)
+  - `status_history: Vec<PurchaseOrderStatusHistoryEntry>` (historique chronologique des transitions + métadonnées de clôture)
 - **`SupplierPayment`** :
   - `id: SupplierPaymentId`, `purchase_order_id: PurchaseOrderId`, `supplier_id: SupplierId`
   - `amount: Money` (doit correspondre au montant reçu facturé du BC)
@@ -209,7 +211,7 @@ Ces **6 invariants** sont non négociables et doivent être garantis simultaném
 1. **Stock jamais négatif** : pour tout tuple `(product_id, warehouse_id, batch_id)`, `available_qty >= 0` en permanence. Toute opération de sortie qui aboutirait à `< 0` est rejetée avant validation transactionnelle.
 2. **Mouvements de stock strictement immuables** : aucune ligne de `stock_movements` n'est jamais modifiée ni supprimée. Toute erreur de saisie ou retour client donne lieu à un **nouveau mouvement compensatoire** lié au mouvement ou document d'origine.
 3. **Transitions légales des machines à états** :
-   - Bon de commande : `brouillon → validé → reçu → soldé`, avec `annulé` autorisé uniquement depuis `brouillon` ou `validé` (si `received_qty == 0` sur toutes les lignes). Aucune transition arrière ni saut d'état (ex. impossible de passer `brouillon → reçu` ou `validé → soldé`).
+   - Bon de commande : `brouillon → validé → partiellement reçu → reçu → soldé` (et `validé → reçu` en cas de livraison complète en une fois), avec `annulé` autorisé uniquement depuis `brouillon` ou `validé` (si `received_qty == 0` sur toutes les lignes). Aucune transition arrière ni saut d'état (ex. impossible de passer `brouillon → reçu`, `partiellement reçu → annulé` ou `validé → soldé`).
    - Règlement fournisseur : `en_attente → payé`, `en_attente → litige`, `litige → payé`. Un paiement `payé` est terminal et déclenche le passage du BC `reçu → soldé`.
 4. **Atomicité des transferts inter-dépôts** : un transfert crée exactement les mouvements `TRANSFER_OUT` (dépôt source) et `TRANSFER_IN` (dépôt destination) et met à jour les deux `StockBatch` dans une **unique transaction ACID**. En cas d'échec sur l'un des deux dépôts, toute l'opération est annulée (*rollback*).
 5. **FEFO strict pour les produits périssables** : toute sortie sur un produit où `is_perishable = true` (vente, transfert) alloue automatiquement les lots dans l'ordre `expiry_date ASC, created_at ASC` en excluant tout lot expiré (`expiry_date < CURRENT_DATE`). Seule une sortie de type `Breakage` (mise au rebut) ou `InventoryAdjustmentOut` peut déstocker un lot expiré.
@@ -220,7 +222,9 @@ Ces **6 invariants** sont non négociables et doivent être garantis simultaném
 ## 5. Règles de gestion numérotées (RG)
 
 ### Catalogue & Prix
-- **RG-01 (Monnaie FCFA)** : Tous les montants sont stockés en entier `i64` exprimé en centimes de FCFA (1 FCFA = 100 centimes). Les totaux de vente, de bon de commande et de paiement sont arrondis au FCFA entier (multiple de 100 centimes).
+- **RG-01 (Monnaie FCFA & règle d'arrondi)** : Tous les montants sont stockés en entier `i64` exprimé en centimes de FCFA (1 FCFA = 100 centimes), sans jamais utiliser de flottant.
+  - **Totaux de bon de commande (arbitrage P6)** : chaque ligne est calculée en **centimes exacts** (`round_half_up` en arithmétique entière `i128`) : `line_ht = round_half_up(ordered_millis × unit_cost_centimes / 1000)` et `line_vat = round_half_up(line_ht × vat_rate_bps / 10_000)`. Les centimes HT et TVA sont sommés sur l'ensemble des lignes sans perte intermédiaire, puis le **sous-total HT** et la **TVA totale** sont arrondis *half-up* au **FCFA entier** (multiple de 100 centimes) ; enfin `total_centimes = subtotal_centimes + vat_centimes` (garantit `CHECK (total_centimes = subtotal_centimes + vat_centimes)`). Cette méthode évite le biais cumulatif d'un arrondi par ligne (ex. 2 lignes de `100,40 FCFA` somment `200,80 FCFA → 201 FCFA` au lieu de `200 FCFA`).
+  - **Précision du CUMP (`RG-01` / `RG-10`)** : contrairement aux totaux de facture/BC arrondis au FCFA entier, le **CUMP** (`products.avg_purchase_price_centimes`) est conservé à la précision du **centime exact** (*half-up* en `i128`) conformément à `RG-01` afin d'éviter toute dérive d'arrondi cumulative sur les coûts unitaires.
 - **RG-02 (TVA & prix TTC)** : Le prix de vente catalogue est saisi en TTC. Le taux de TVA est défini par produit (`0 %` exonéré ou `18 %` taux normal Sénégal). La TVA incluse est calculée par `montant_ht = round(montant_ttc / (1 + taux))` et `tva = montant_ttc - montant_ht`.
 - **RG-03 (Code-barres EAN-13)** : Lorsqu'il est renseigné, le code-barres doit respecter le format EAN-13 (13 chiffres + clé de contrôle valide) et être unique parmi les produits non archivés.
 - **RG-04 (Catégories 2 niveaux)** : Une catégorie est soit une **Famille** (`parent_id IS NULL`), soit une **Sous-famille** rattachée à une Famille. Une profondeur supérieure à 2 niveaux est interdite.
@@ -246,11 +250,12 @@ Ces **6 invariants** sont non négociables et doivent être garantis simultaném
 
 ### Approvisionnement & Paiements fournisseurs
 - **RG-14 (Transitions bon de commande)** :
-  - `brouillon` → `validé` (Gestionnaire ou Admin, au moins 1 ligne avec `ordered_qty > 0`) ou `annulé`.
-  - `validé` → `reçu` (dès que toutes les lignes sont totalement reçues ou sur clôture manuelle du reliquat) ou `annulé` (uniquement si aucune réception n'a encore été enregistrée).
-  - `reçu` → `soldé` (automatiquement lorsque le `SupplierPayment` passe à `payé`).
-  - Un BC `validé`, `reçu`, `soldé` ou `annulé` n'est plus modifiable sur ses lignes commandées.
-- **RG-15 (Réceptions partielles)** : Un BC à l'état `validé` accepte $1..N$ réceptions (`GoodsReceipt`). Pour chaque ligne, `received_qty_cumulée <= ordered_qty` (sauf tolérance explicite bloquée par défaut : tout surplus fait l'objet d'une nouvelle ligne/BC). Chaque réception crédite immédiatement le stock du dépôt cible et recalcule le CUMP.
+  - `draft` (`brouillon`) → `validated` (`validé` : Gestionnaire ou Admin, au moins 1 ligne avec `ordered_qty > 0`, produits non archivés) ou `cancelled` (`annulé`, motif ≥ 5 caractères).
+  - `validated` (`validé`) → `partially_received` (`partiellement reçu` si reliquat > 0), `received` (`reçu` si toutes les lignes sont totalement réceptionnées ou sur clôture manuelle du reliquat par l'Admin) ou `cancelled` (`annulé`, uniquement si aucune réception n'a encore été enregistrée + motif ≥ 5 caractères).
+  - `partially_received` (`partiellement reçu`) → `partially_received` (livraison partielle supplémentaire) ou `received` (`reçu` lorsque le solde est réceptionné ou clôturé manuellement par l'Administrateur). L'annulation est **strictement interdite** dès cet état.
+  - `received` (`reçu`) → `settled` (`soldé` : Administrateur uniquement via `Permission::SupplierPaymentManage`, strictement conditionné à l'existence d'un `SupplierPayment` confirmé au statut `paid` — `RG-20`).
+  - Un BC `validated`, `partially_received`, `received`, `settled` ou `cancelled` est **verrouillé** : ses lignes, prix, fournisseur et dépôt ne sont plus modifiables. Toutes les mutations exigent `expected_version` (`409 Conflict` en cas de version divergente).
+- **RG-15 (Réceptions partielles & clôture de reliquat)** : Un BC à l'état `validated` ou `partially_received` accepte $1..N$ réceptions (`goods_receipts`, chacune portant son `warehouse_id` effectif). Pour chaque ligne, `received_qty_cumulée <= ordered_qty` (tolérance 0 % : toute sur-réception est rejetée en `409 Conflict`). Chaque réception est exécutée dans une **unique transaction ACID** créditant le stock, créant les lots périssables (`RG-08`), écrivant les mouvements immuables (`RG-07`) et recalculant le CUMP (`RG-10`). La clôture manuelle d'un reliquat (`close_remainder = true`) est **réservée à l'Administrateur** (`403` pour Gestionnaire), exige un motif ≥ 5 caractères et trace les quantités commandée vs reçue par produit dans `purchase_order_status_history` et `audit_log`.
 - **RG-20 (Règlement Wave sandbox)** : Un règlement fournisseur ne peut être initié que sur un BC à l'état `reçu` et sans paiement `payé` existant. Transitions autorisées : `en_attente → payé`, `en_attente → litige`, `litige → payé`. Le passage à `payé` fait transiter atomiquement le BC vers `soldé`.
 
 ### Alertes, Sécurité & Gouvernance
