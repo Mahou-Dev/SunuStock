@@ -18,7 +18,7 @@ RUN cargo chef prepare --recipe-path recipe.json
 # Stage 3 — Compilation des dépendances puis du binaire statique musl
 # ==============================================================================
 FROM chef AS builder
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev cmake gcc g++ make perl linux-headers
 
 COPY --from=planner /app/recipe.json recipe.json
 

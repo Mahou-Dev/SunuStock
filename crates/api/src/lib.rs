@@ -5,6 +5,7 @@ pub mod error;
 pub mod extractors;
 pub mod handlers;
 pub mod purchasing_handlers;
+pub mod tls_server;
 
 pub use error::ApiError;
 pub use extractors::{
@@ -13,6 +14,7 @@ pub use extractors::{
     PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite, PermUsersManage,
     PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
 };
+pub use tls_server::serve_tls;
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
 use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, header};
@@ -217,7 +219,7 @@ impl SecurityHttpConfig {
             auth_rate_limit_per_second: config.auth_rate_limit_per_second,
             auth_rate_limit_burst: config.auth_rate_limit_burst,
             refresh_ttl_seconds: config.jwt_refresh_ttl_seconds,
-            secure_cookies: config.app_env == AppEnv::Production,
+            secure_cookies: config.app_env == AppEnv::Production || config.tls_cert_path.is_some(),
         }
     }
 }

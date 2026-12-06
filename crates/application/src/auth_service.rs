@@ -167,6 +167,29 @@ impl AuthService {
             return Err(AppError::InvalidCredentials);
         }
 
+        // Migration transparente vers le profil de hachage actif (agilité cryptographique)
+        if self.hasher.needs_rehash(&user.password_hash) {
+            let from_alg = self
+                .hasher
+                .identify_algorithm(&user.password_hash)
+                .to_owned();
+            let upgraded_hash = self.hasher.hash(password)?;
+            self.users
+                .update_password(user.id, &upgraded_hash, false)
+                .await?;
+            user.password_hash = upgraded_hash;
+            self.record_audit(
+                Some(user.id),
+                ctx,
+                "AUTH_PASSWORD_REHASHED",
+                "user",
+                Some(user.id.as_uuid()),
+                Some(json!({ "algorithm": from_alg })),
+                Some(json!({ "algorithm": self.hasher.active_algorithm_id() })),
+            )
+            .await?;
+        }
+
         user.record_successful_login(now);
         self.users
             .update_login_state(user.id, 0, None, user.last_login_at)
@@ -1441,6 +1464,109 @@ mod tests {
                 .await,
             Err(AppError::Validation { .. })
         ));
+        Ok(())
+    }
+
+    struct MigratingFakeHasher;
+    impl PasswordHasher for MigratingFakeHasher {
+        fn active_algorithm_id(&self) -> &'static str {
+            "v2:fake-upgraded"
+        }
+        fn identify_algorithm<'a>(&self, password_hash: &'a str) -> &'a str {
+            if password_hash.starts_with("v2:fake-upgraded:") {
+                "v2:fake-upgraded"
+            } else {
+                "v1:fake-legacy"
+            }
+        }
+        fn needs_rehash(&self, password_hash: &str) -> bool {
+            !password_hash.starts_with("v2:fake-upgraded:")
+        }
+        fn hash(&self, password: &str) -> Result<String, AppError> {
+            Ok(format!("v2:fake-upgraded:{password}"))
+        }
+        fn verify(&self, password: &str, password_hash: &str) -> Result<bool, AppError> {
+            Ok(password_hash == format!("v2:fake-upgraded:{password}")
+                || password_hash == format!("v1:fake-legacy:{password}"))
+        }
+        fn verify_dummy(&self, _password: &str) {}
+    }
+
+    #[tokio::test]
+    async fn login_transparently_migrates_legacy_password_hash_and_logs_audit()
+    -> Result<(), AppError> {
+        let t0 = Utc
+            .with_ymd_and_hms(2026, 12, 6, 12, 0, 0)
+            .single()
+            .unwrap_or_else(Utc::now);
+        let users = Arc::new(InMemoryUsers::default());
+        let audit = Arc::new(InMemoryAudit::default());
+        let svc = AuthService::new(
+            users.clone(),
+            Arc::new(InMemoryTokens::default()),
+            audit.clone(),
+            Arc::new(MigratingFakeHasher),
+            Arc::new(FakeTokens(Mutex::new(0))),
+            Arc::new(FakeClock::new(t0)),
+        );
+
+        let uid = UserId::new();
+        let email =
+            Email::parse("legacy@sunustock.sn").map_err(|e| AppError::Internal(e.to_string()))?;
+        users
+            .create(NewUserRecord {
+                id: uid,
+                full_name: "Utilisateur Legacy".to_owned(),
+                email: email.clone(),
+                phone: None,
+                password_hash: "v1:fake-legacy:Casamance#2026!".to_owned(),
+                role: Role::Seller,
+            })
+            .await?;
+
+        let ctx = RequestContext {
+            actor_ip: Some("127.0.0.1".to_owned()),
+        };
+        let session = svc
+            .login("legacy@sunustock.sn", "Casamance#2026!", &ctx)
+            .await?;
+        assert_eq!(session.token_type, "Bearer");
+
+        let updated = users
+            .find_by_id(uid)
+            .await?
+            .ok_or(AppError::Internal("utilisateur introuvable".to_owned()))?;
+        assert_eq!(updated.password_hash, "v2:fake-upgraded:Casamance#2026!");
+
+        let rehash_events: Vec<AuditEntry> = audit.0.lock().map_or_else(
+            |_| vec![],
+            |g| {
+                g.iter()
+                    .filter(|e| e.action == "AUTH_PASSWORD_REHASHED")
+                    .cloned()
+                    .collect()
+            },
+        );
+        assert_eq!(rehash_events.len(), 1);
+        assert_eq!(
+            rehash_events[0].before_state,
+            Some(json!({ "algorithm": "v1:fake-legacy" }))
+        );
+        assert_eq!(
+            rehash_events[0].after_state,
+            Some(json!({ "algorithm": "v2:fake-upgraded" }))
+        );
+
+        // Un second login avec le hash déjà migré ne déclenche plus de rehachage
+        let _ = svc
+            .login("legacy@sunustock.sn", "Casamance#2026!", &ctx)
+            .await?;
+        let rehash_count = audit.0.lock().map_or(0, |g| {
+            g.iter()
+                .filter(|e| e.action == "AUTH_PASSWORD_REHASHED")
+                .count()
+        });
+        assert_eq!(rehash_count, 1);
         Ok(())
     }
 }

@@ -4,7 +4,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use sunustock_application::HealthService;
-use sunustock_infrastructure::{AppConfig, PostgresReadinessProbe, create_pool_lazy, init_tracing};
+use sunustock_infrastructure::{
+    AppConfig, PostgresReadinessProbe, create_pool_lazy, init_tracing, install_pq_crypto_provider,
+};
 use sunustock_worker::{WORKER_NAME, WORKER_VERSION, run_health_tick};
 
 #[tokio::main]
@@ -19,6 +21,7 @@ async fn main() -> ExitCode {
 }
 
 async fn run_worker() -> Result<(), Box<dyn std::error::Error>> {
+    install_pq_crypto_provider();
     let config = AppConfig::from_env()?;
     init_tracing(&config);
 

@@ -28,15 +28,18 @@ sunustock-shared = { version = "0.1.0", path = "crates/shared" }
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "fs"] }
 tower = { version = "0.5", features = ["util"] }
+tower-service = "0.3"
 tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "set-header", "util"] }
 tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
 http = "1"
 http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "http1", "http2"] }
 
-# Database (PostgreSQL + rustls)
+# Database (PostgreSQL + rustls/aws-lc-rs)
 sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
-    "tls-rustls-ring",
+    "tls-rustls-aws-lc-rs",
     "postgres",
     "macros",
     "migrate",
@@ -45,13 +48,24 @@ sqlx = { version = "0.9", default-features = false, features = [
     "ipnetwork",
 ] }
 
-# Auth & Cryptography
-argon2 = { version = "0.5", features = ["std", "zeroize"] }
-jsonwebtoken = { version = "9.3", default-features = false }
-sha2 = "0.10"
+# Auth, TLS & Cryptography (versions exactes épinglées pour audit & traçabilité PQ)
+argon2 = { version = "=0.5.3", features = ["std", "zeroize"] }
+jsonwebtoken = { version = "=9.3.1", default-features = false }
+sha2 = "=0.11.3"
+hkdf = "=0.13.0"
+aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "logging", "prefer-post-quantum", "std", "tls12"] }
+aws-lc-rs = "=1.19.0"
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "logging", "tls12"] }
+rustls-pki-types = { version = "=1.16.0", features = ["std"] }
+# Primitives post-quantiques expérimentales (feature Cargo "pq-experimental" uniquement, désactivée par défaut)
+ml-dsa = { version = "=0.1.2", features = ["zeroize"] }
+ml-kem = { version = "=0.3.4", features = ["getrandom", "zeroize"] }
+x25519-dalek = { version = "=3.0.0", features = ["static_secrets", "getrandom", "zeroize"] }
+rcgen = "=0.14.11"
 hex = "0.4"
 base64 = "0.22"
-zeroize = "1"
+zeroize = "=1.9.2"
 
 # Serialization & OpenAPI
 serde = { version = "1", features = ["derive"] }

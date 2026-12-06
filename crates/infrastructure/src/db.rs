@@ -9,6 +9,7 @@ use sunustock_domain::{BoxFuture, DomainError, ReadinessProbe};
 /// Crée un pool `PgPool` en mode lazy afin que le serveur démarre même si PostgreSQL
 /// redémarre brièvement, `/ready` reflétant l'état réel de la connexion.
 pub fn create_pool_lazy(config: &AppConfig) -> Result<PgPool, sqlx::Error> {
+    crate::tls::install_pq_crypto_provider();
     PgPoolOptions::new()
         .max_connections(config.database_max_connections)
         .acquire_timeout(Duration::from_secs(3))

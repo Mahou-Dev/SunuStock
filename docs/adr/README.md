@@ -9,3 +9,4 @@ Ce dossier recense les décisions d'architecture majeures prises pour **SunuStoc
 | [0003-auth-jwt-rbac.md](0003-auth-jwt-rbac.md) | Authentification JWT (Access/Refresh) et autorisation RBAC multi-dépôts | Accepté |
 | [0004-gestion-concurrence-stock.md](0004-gestion-concurrence-stock.md) | Gestion de la concurrence stock, intégrité FEFO et atomicité PostgreSQL | Accepté |
 | [0005-offline-pwa.md](0005-offline-pwa.md) | Stratégie PWA hors-ligne (IndexedDB, synchronisation idempotente et arbitrage de conflits) | Accepté |
+| [0006-agilite-cryptographique-et-post-quantique.md](0006-agilite-cryptographique-et-post-quantique.md) | Agilité cryptographique et préparation post-quantique (`X25519MLKEM768`, rotation `kid`, Argon2id versionné, `pq-experimental`) | Accepté |
