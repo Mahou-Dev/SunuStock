@@ -38,8 +38,11 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Run Clippy (-D warnings)
+      - name: Run Clippy (-D warnings, default features)
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Clippy (-D warnings, --all-features / pq-experimental)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   security:
     name: Security (cargo-deny & cargo-audit)
@@ -106,8 +109,13 @@ jobs:
       - name: Apply SQLx migrations
         run: sqlx migrate run
 
-      - name: Run workspace tests
+      - name: Run workspace tests (default features)
         run: cargo test --workspace
+
+      - name: Run experimental PQ tests (pq-experimental feature)
+        run: >-
+          cargo test -p sunustock-infrastructure --features pq-experimental --lib
+          && cargo test -p sunustock-api --features pq-experimental --test crypto_agility
 
       - name: Check code coverage (>= ${{ env.COV_MIN_LINES }}%)
         run: >-
