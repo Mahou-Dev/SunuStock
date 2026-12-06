@@ -6,12 +6,15 @@ use std::sync::Arc;
 use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
-use sunustock_application::{AuthService, CatalogService, HealthService};
+use sunustock_application::{
+    AuthService, CatalogService, HealthService, PurchasingService, UnavailablePaymentStatusProvider,
+};
 use sunustock_infrastructure::{
     AppConfig, Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
     PgAuditLogRepository, PgCategoryRepository, PgPool, PgProductRepository,
-    PgRefreshTokenRepository, PgUserRepository, PgWarehouseAccessRepository,
-    PostgresReadinessProbe, SystemClock, create_pool_lazy, init_tracing,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository,
+    PgSupplierRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
+    SystemClock, create_pool_lazy, init_tracing,
 };
 use tokio::net::TcpListener;
 
@@ -85,6 +88,17 @@ fn build_catalog_service(pool: &PgPool, config: &AppConfig) -> CatalogService {
     )
 }
 
+fn build_purchasing_service(pool: &PgPool) -> PurchasingService {
+    PurchasingService::new(
+        Arc::new(PgSupplierRepository::new(pool.clone())),
+        Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
+        Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
+        Arc::new(UnavailablePaymentStatusProvider),
+        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    )
+}
+
 async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::from_env()?;
     let pool = create_pool_lazy(&config)?;
@@ -121,6 +135,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let pool = create_pool_lazy(&config)?;
     let auth_service = build_auth_service(&pool, &config)?;
     let catalog_service = build_catalog_service(&pool, &config);
+    let purchasing_service = build_purchasing_service(&pool);
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
@@ -129,6 +144,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         health_service,
         auth_service,
         catalog_service,
+        purchasing_service,
         security_cfg,
     ));
 

@@ -173,6 +173,42 @@ impl PermissionRequirement for PermCatalogArchive {
     const REQUIRED: Permission = Permission::CatalogArchive;
 }
 
+/// Exige la permission `Permission::SupplierRead`.
+pub struct PermSupplierRead;
+impl PermissionRequirement for PermSupplierRead {
+    const REQUIRED: Permission = Permission::SupplierRead;
+}
+
+/// Exige la permission `Permission::SupplierWrite`.
+pub struct PermSupplierWrite;
+impl PermissionRequirement for PermSupplierWrite {
+    const REQUIRED: Permission = Permission::SupplierWrite;
+}
+
+/// Exige la permission `Permission::PurchaseOrderRead`.
+pub struct PermPurchaseOrderRead;
+impl PermissionRequirement for PermPurchaseOrderRead {
+    const REQUIRED: Permission = Permission::PurchaseOrderRead;
+}
+
+/// Exige la permission `Permission::PurchaseOrderWrite`.
+pub struct PermPurchaseOrderWrite;
+impl PermissionRequirement for PermPurchaseOrderWrite {
+    const REQUIRED: Permission = Permission::PurchaseOrderWrite;
+}
+
+/// Exige la permission `Permission::PurchaseOrderReceive`.
+pub struct PermPurchaseOrderReceive;
+impl PermissionRequirement for PermPurchaseOrderReceive {
+    const REQUIRED: Permission = Permission::PurchaseOrderReceive;
+}
+
+/// Exige la permission `Permission::SupplierPaymentManage` (Administrateur uniquement — `SoD`).
+pub struct PermSupplierPaymentManage;
+impl PermissionRequirement for PermSupplierPaymentManage {
+    const REQUIRED: Permission = Permission::SupplierPaymentManage;
+}
+
 /// Garde déclaratif Axum vérifiant l'authentification puis une permission de `docs/permissions-matrix.md`.
 pub struct RequirePermission<P: PermissionRequirement>(
     pub AuthenticatedPrincipal,

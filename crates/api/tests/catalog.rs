@@ -24,11 +24,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
-use sunustock_application::{AuthService, CatalogService, HealthService, RequestContext};
+use sunustock_application::{
+    AuthService, CatalogService, HealthService, PurchasingService, RequestContext,
+    UnavailablePaymentStatusProvider,
+};
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
     MAX_PHOTO_UPLOAD_BYTES, MAX_STORED_DIMENSION, PgAuditLogRepository, PgCategoryRepository,
-    PgProductRepository, PgRefreshTokenRepository, PgUserRepository, PgWarehouseAccessRepository,
+    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork,
+    PgRefreshTokenRepository, PgSupplierRepository, PgUserRepository, PgWarehouseAccessRepository,
     PostgresReadinessProbe, SystemClock,
 };
 use sunustock_shared::{
@@ -68,9 +72,10 @@ struct TestApp {
     media_root: PathBuf,
 }
 
-async fn setup_app(pool: &PgPool, prefix: &str) -> Result<TestApp, Box<dyn std::error::Error>> {
-    let media_dir = TempMediaDir::new(prefix);
-    let media_root = media_dir.path().to_path_buf();
+fn build_catalog_test_router(
+    pool: &PgPool,
+    media_root: &Path,
+) -> Result<(Router, AuthService), Box<dyn std::error::Error>> {
     let clock = Arc::new(SystemClock);
     let tokens = JwtTokenService::new(TEST_SECRET, 900, 604_800)?;
     let auth = AuthService::new(
@@ -85,8 +90,16 @@ async fn setup_app(pool: &PgPool, prefix: &str) -> Result<TestApp, Box<dyn std::
         Arc::new(PgCategoryRepository::new(pool.clone())),
         Arc::new(PgProductRepository::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
-        Arc::new(LocalDiskFileStorage::new(&media_root)),
+        Arc::new(LocalDiskFileStorage::new(media_root)),
         Arc::new(ImagePhotoProcessor),
+        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let purchasing = PurchasingService::new(
+        Arc::new(PgSupplierRepository::new(pool.clone())),
+        Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
+        Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
+        Arc::new(UnavailablePaymentStatusProvider),
         Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock,
     );
@@ -102,7 +115,20 @@ async fn setup_app(pool: &PgPool, prefix: &str) -> Result<TestApp, Box<dyn std::
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
     };
-    let router = build_router(AppState::new(health, auth.clone(), catalog, security));
+    let router = build_router(AppState::new(
+        health,
+        auth.clone(),
+        catalog,
+        purchasing,
+        security,
+    ));
+    Ok((router, auth))
+}
+
+async fn setup_app(pool: &PgPool, prefix: &str) -> Result<TestApp, Box<dyn std::error::Error>> {
+    let media_dir = TempMediaDir::new(prefix);
+    let media_root = media_dir.path().to_path_buf();
+    let (router, auth) = build_catalog_test_router(pool, &media_root)?;
 
     let admin_pwd = "AdminCasamance#2026!";
     let mgr_pwd = "ManagerZiguinchor#26!";
