@@ -16,15 +16,15 @@ pub use error::AppError;
 pub use ports::{
     AccessTokenClaims, ArchivedFilter, AuditLogRepository, CancelPurchaseOrderCommand,
     CategoryRepository, Clock, CreatePurchaseOrderCommand, DEFAULT_PRODUCTS_LIMIT,
-    DEFAULT_PURCHASING_LIMIT, FileStorage, IssuedAccessToken, IssuedRefreshToken, LoadedFile,
-    MAX_PRODUCTS_LIMIT, MAX_PURCHASING_LIMIT, NewOrderLineCommand, NewUserRecord, PasswordHasher,
-    PaymentStatusProvider, PhotoProcessor, ProcessedPhoto, ProductCursor, ProductListQuery,
-    ProductPage, ProductRepository, ProductSortField, ProductWithStock, PurchaseOrderCursor,
-    PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork,
-    ReceiveLineCommand, ReceivePurchaseOrderCommand, RefreshTokenRepository,
+    DEFAULT_PURCHASING_LIMIT, DataCipher, FileStorage, IssuedAccessToken, IssuedRefreshToken,
+    LoadedFile, MAX_PRODUCTS_LIMIT, MAX_PURCHASING_LIMIT, NewOrderLineCommand, NewUserRecord,
+    PasswordHasher, PaymentStatusProvider, PhotoProcessor, ProcessedPhoto, ProductCursor,
+    ProductListQuery, ProductPage, ProductRepository, ProductSortField, ProductWithStock,
+    PurchaseOrderCursor, PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository,
+    PurchasingUnitOfWork, ReceiveLineCommand, ReceivePurchaseOrderCommand, RefreshTokenRepository,
     SettlePurchaseOrderCommand, SortOrder, StockScope, SupplierCursor, SupplierListQuery,
     SupplierPage, SupplierRepository, TokenService, UnavailablePaymentStatusProvider,
-    UpdatePurchaseOrderCommand, UserRepository, ValidatePurchaseOrderCommand,
+    UpdatePurchaseOrderCommand, UserRepository, ValidatePurchaseOrderCommand, VersionedCiphertext,
     WarehouseAccessRepository,
 };
 pub use purchasing_service::{

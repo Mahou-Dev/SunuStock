@@ -5,16 +5,21 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
+    serve_tls,
 };
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PurchasingService, UnavailablePaymentStatusProvider,
+    AuthService, CatalogService, HealthService, PurchasingService, TokenService,
+    UnavailablePaymentStatusProvider,
 };
+#[cfg(feature = "pq-experimental")]
+use sunustock_infrastructure::MlDsa65TokenService;
 use sunustock_infrastructure::{
     AppConfig, Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
     PgAuditLogRepository, PgCategoryRepository, PgPool, PgProductRepository,
     PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository,
     PgSupplierRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
-    SystemClock, create_pool_lazy, init_tracing,
+    SystemClock, TokenSigningMode, build_pq_tls_server_config_from_files, create_pool_lazy,
+    init_tracing, install_pq_crypto_provider,
 };
 use tokio::net::TcpListener;
 
@@ -60,18 +65,42 @@ fn build_auth_service(
     pool: &PgPool,
     config: &AppConfig,
 ) -> Result<AuthService, Box<dyn std::error::Error>> {
-    let tokens = JwtTokenService::new(
-        &config.jwt_secret,
-        config.jwt_access_ttl_seconds,
-        config.jwt_refresh_ttl_seconds,
-    )?;
+    let tokens: Arc<dyn TokenService> = match config.token_signing_mode {
+        TokenSigningMode::Hs256 => Arc::new(JwtTokenService::with_keyring(
+            &config.jwt_active_kid,
+            config.jwt_keyring(),
+            config.jwt_access_ttl_seconds,
+            config.jwt_refresh_ttl_seconds,
+        )?),
+        TokenSigningMode::MlDsa65Experimental => {
+            #[cfg(feature = "pq-experimental")]
+            {
+                tracing::warn!(
+                    kid = %config.jwt_active_kid,
+                    "MODE EXPÉRIMENTAL ACTIF : signature JWT ML-DSA-65 (FIPS 204) — NON RECOMMANDÉ EN PRODUCTION"
+                );
+                Arc::new(MlDsa65TokenService::generate_ephemeral(
+                    &config.jwt_active_kid,
+                    config.jwt_access_ttl_seconds,
+                    config.jwt_refresh_ttl_seconds,
+                )?)
+            }
+            #[cfg(not(feature = "pq-experimental"))]
+            {
+                return Err(
+                    "TOKEN_SIGNING_MODE=ml-dsa-65-experimental requiert la compilation avec `--features pq-experimental`"
+                        .into(),
+                );
+            }
+        }
+    };
 
     Ok(AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
         Arc::new(PgAuditLogRepository::new(pool.clone())),
         Arc::new(Argon2PasswordHasher::owasp_default()),
-        Arc::new(tokens),
+        tokens,
         Arc::new(SystemClock),
     ))
 }
@@ -100,6 +129,7 @@ fn build_purchasing_service(pool: &PgPool) -> PurchasingService {
 }
 
 async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    install_pq_crypto_provider();
     let config = AppConfig::from_env()?;
     let pool = create_pool_lazy(&config)?;
     let auth = build_auth_service(&pool, &config)?;
@@ -129,6 +159,7 @@ fn parse_flag(args: &[String], flag: &str) -> Option<String> {
 }
 
 async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
+    install_pq_crypto_provider();
     let config = AppConfig::from_env()?;
     init_tracing(&config);
 
@@ -150,19 +181,34 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
 
     let addr = config.socket_addr();
     let listener = TcpListener::bind(addr).await?;
-    tracing::info!(
-        service = SERVICE_NAME,
-        version = SERVICE_VERSION,
-        %addr,
-        "Serveur SunuStock API démarré"
-    );
 
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    if let (Some(cert_path), Some(key_path)) = (&config.tls_cert_path, &config.tls_key_path) {
+        let tls_config = build_pq_tls_server_config_from_files(cert_path, key_path)?;
+        tracing::info!(
+            service = SERVICE_NAME,
+            version = SERVICE_VERSION,
+            %addr,
+            tls = true,
+            kx_group_preferred = "X25519MLKEM768",
+            "Serveur SunuStock API démarré en HTTPS natif (TLS hybride post-quantique)"
+        );
+        serve_tls(listener, tls_config, router, shutdown_signal()).await?;
+    } else {
+        tracing::info!(
+            service = SERVICE_NAME,
+            version = SERVICE_VERSION,
+            %addr,
+            tls = false,
+            "Serveur SunuStock API démarré"
+        );
+
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    }
 
     tracing::info!(
         service = SERVICE_NAME,
