@@ -2526,12 +2526,14 @@ name = "sunustock-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "http",
  "http-body-util",
  "hyper",
  "hyper-util",
  "image",
+ "jsonwebtoken",
  "rcgen",
  "rustls",
  "rustls-pki-types",
