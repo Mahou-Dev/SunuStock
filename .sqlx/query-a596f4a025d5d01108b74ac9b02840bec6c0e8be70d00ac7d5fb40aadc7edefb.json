@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            gr.id,\n            gr.purchase_order_id,\n            gr.warehouse_id,\n            w.name AS warehouse_name,\n            gr.received_by,\n            u.full_name AS received_by_name,\n            gr.delivery_note_ref,\n            gr.notes,\n            gr.received_at\n        FROM goods_receipts gr\n        INNER JOIN warehouses w ON w.id = gr.warehouse_id\n        INNER JOIN users u ON u.id = gr.received_by\n        WHERE gr.purchase_order_id = $1\n        ORDER BY gr.received_at ASC, gr.id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "goods_receipts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "purchase_order_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "goods_receipts",
+            "name": "purchase_order_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "goods_receipts",
+            "name": "warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "warehouse_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "received_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "goods_receipts",
+            "name": "received_by"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "received_by_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "delivery_note_ref",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "goods_receipts",
+            "name": "delivery_note_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "goods_receipts",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "received_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "goods_receipts",
+            "name": "received_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "a596f4a025d5d01108b74ac9b02840bec6c0e8be70d00ac7d5fb40aadc7edefb"
+}

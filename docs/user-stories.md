@@ -93,22 +93,23 @@
   - **Given** un BC en statut `brouillon` contenant au moins une ligne, **When** je clique sur « Valider », **Then** son statut passe à `validé`, `validated_by` et `validated_at` sont renseignés, l'audit log est mis à jour et les lignes commandées ne sont plus modifiables (`RG-14`).
   - **Given** un BC en statut `brouillon` sans aucune ligne, **When** je tente de le valider, **Then** le système refuse la transition (`422 Unprocessable Entity`).
 
-### `US-APP-04` — Enregistrer une réception totale ou partielle (`validé → reçu`)
-- **Rôle** : Administrateur / Gestionnaire de stock
+### `US-APP-04` — Enregistrer une réception totale ou partielle (`validé → partiellement reçu → reçu`)
+- **Rôle** : Administrateur / Gestionnaire de stock *(clôture manuelle de reliquat `close_remainder` : Administrateur uniquement)*
 - **Priorité MoSCoW** : **Must**
-- **En tant que** Gestionnaire de stock, **je veux** réceptionner tout ou partie d'un bon de commande validé en saisissant les quantités livrées (et pour les produits périssables, le numéro de lot et la date de péremption) **afin de** mettre à jour le stock et le CUMP dès l'arrivée de la marchandise.
+- **En tant que** Gestionnaire de stock, **je veux** réceptionner tout ou partie d'un bon de commande validé (ou partiellement reçu) en saisissant les quantités livrées (et pour les produits périssables, le numéro de lot et la date de péremption) **afin de** mettre à jour le stock et le CUMP dès l'arrivée de la marchandise.
 - **Critères d'acceptation** :
-  - **Given** un BC `validé` pour `10` cartons (`1 carton = 24 unités`) d'un produit périssable, **When** j'enregistre une réception partielle de `4` cartons avec lot `LOT-2026-09` et péremption `2027-06-30`, **Then** le stock du dépôt est crédité de `96` unités sur ce lot (`RG-05`, `RG-08`), un mouvement `Reception` immuable est créé (`RG-07`), le CUMP est recalculé (`RG-10`), et le BC reste à l'état `validé` avec reliquat `6` cartons (`RG-15`).
-  - **Given** j'enregistre la réception des `6` cartons restants (ou je clôture explicitement le reliquat), **When** je valide la réception, **Then** le statut du BC passe automatiquement à `reçu` (`RG-14`, `RG-15`).
-  - **Given** un produit `is_perishable = true`, **When** je tente de le réceptionner sans date de péremption ou avec une date déjà dépassée, **Then** la réception est refusée (`RG-08`).
+  - **Given** un BC `validé` pour `10` unités d'un produit périssable, **When** j'enregistre une réception partielle de `4` unités avec lot `LOT-2026-09` et péremption `2027-06-30`, **Then** le stock du dépôt est crédité de `4` unités sur ce lot (`RG-05`, `RG-08`), un mouvement `reception` immuable est créé (`RG-07`), le CUMP est recalculé (`RG-10`), et le BC passe au statut `partiellement reçu` (`partially_received`) avec un reliquat de `6` unités (`RG-14`, `RG-15`).
+  - **Given** j'enregistre la réception des `6` unités restantes, **When** je valide la réception, **Then** le statut du BC passe automatiquement à `reçu` (`received`) (`RG-14`, `RG-15`).
+  - **Given** un BC au statut `partiellement reçu`, **When** un Administrateur clôture manuellement le reliquat (`close_remainder = true`) avec un motif `>= 5` caractères, **Then** le BC passe à `reçu` et les quantités commandée vs reçue sont tracées dans `purchase_order_status_history` et `audit_log` (refusé en `403 Forbidden` pour un Gestionnaire).
+  - **Given** un produit `is_perishable = true`, **When** je tente de le réceptionner sans numéro de lot, sans date de péremption ou avec une date `<=` aujourd'hui, **Then** toute la transaction de réception est rejetée (`422 Unprocessable Entity`, rollback atomique, `RG-08`).
 
 ### `US-APP-05` — Annuler un bon de commande avant réception
 - **Rôle** : Administrateur / Gestionnaire de stock
 - **Priorité MoSCoW** : **Should**
 - **En tant que** Gestionnaire de stock, **je veux** annuler un bon de commande non encore livré **afin de** garder un suivi d'approvisionnement propre en cas de rupture chez le fournisseur.
 - **Critères d'acceptation** :
-  - **Given** un BC à l'état `brouillon` ou `validé` avec `received_qty = 0` sur toutes ses lignes, **When** je l'annule avec un motif obligatoire, **Then** son statut passe à `annulé` et aucune réception ultérieure n'est acceptée (`RG-14`).
-  - **Given** un BC `validé` ayant déjà reçu une livraison partielle (ou un BC `reçu`/`soldé`), **When** je tente de l'annuler, **Then** le système rejette l'opération (`409 Conflict`).
+  - **Given** un BC à l'état `brouillon` ou `validé` avec `received_qty = 0` sur toutes ses lignes, **When** je l'annule avec un motif obligatoire (`>= 5` caractères), **Then** son statut passe à `annulé` et aucune réception ultérieure n'est acceptée (`RG-14`).
+  - **Given** un BC `partiellement reçu` (ayant déjà reçu une livraison partielle), `reçu` ou `soldé`, **When** je tente de l'annuler, **Then** le système rejette l'opération (`409 Conflict`).
 
 ### `US-APP-06` — Exporter un bon de commande au format PDF
 - **Rôle** : Administrateur / Gestionnaire de stock

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM purchase_order_lines WHERE purchase_order_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aa5574fc1ec43fd1d87e6eb8c91d776b63803a604a129e793ade8852dacc5280"
+}

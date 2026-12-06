@@ -5,6 +5,8 @@ pub mod catalog_ports;
 pub mod catalog_service;
 pub mod error;
 pub mod ports;
+pub mod purchasing_ports;
+pub mod purchasing_service;
 
 pub use auth_service::{AuthService, AuthenticatedPrincipal, RequestContext, to_user_dto};
 pub use catalog_service::{
@@ -12,12 +14,21 @@ pub use catalog_service::{
 };
 pub use error::AppError;
 pub use ports::{
-    AccessTokenClaims, ArchivedFilter, AuditLogRepository, CategoryRepository, Clock,
-    DEFAULT_PRODUCTS_LIMIT, FileStorage, IssuedAccessToken, IssuedRefreshToken, LoadedFile,
-    MAX_PRODUCTS_LIMIT, NewUserRecord, PasswordHasher, PhotoProcessor, ProcessedPhoto,
-    ProductCursor, ProductListQuery, ProductPage, ProductRepository, ProductSortField,
-    ProductWithStock, RefreshTokenRepository, SortOrder, StockScope, TokenService, UserRepository,
+    AccessTokenClaims, ArchivedFilter, AuditLogRepository, CancelPurchaseOrderCommand,
+    CategoryRepository, Clock, CreatePurchaseOrderCommand, DEFAULT_PRODUCTS_LIMIT,
+    DEFAULT_PURCHASING_LIMIT, FileStorage, IssuedAccessToken, IssuedRefreshToken, LoadedFile,
+    MAX_PRODUCTS_LIMIT, MAX_PURCHASING_LIMIT, NewOrderLineCommand, NewUserRecord, PasswordHasher,
+    PaymentStatusProvider, PhotoProcessor, ProcessedPhoto, ProductCursor, ProductListQuery,
+    ProductPage, ProductRepository, ProductSortField, ProductWithStock, PurchaseOrderCursor,
+    PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork,
+    ReceiveLineCommand, ReceivePurchaseOrderCommand, RefreshTokenRepository,
+    SettlePurchaseOrderCommand, SortOrder, StockScope, SupplierCursor, SupplierListQuery,
+    SupplierPage, SupplierRepository, TokenService, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, UserRepository, ValidatePurchaseOrderCommand,
     WarehouseAccessRepository,
+};
+pub use purchasing_service::{
+    ListPurchaseOrdersParams, ListSuppliersParams, PurchasingService, to_supplier_dto,
 };
 
 use std::sync::Arc;

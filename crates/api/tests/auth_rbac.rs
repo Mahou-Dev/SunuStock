@@ -10,11 +10,15 @@ use sqlx::PgPool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
-use sunustock_application::{AuthService, CatalogService, Clock, HealthService};
+use sunustock_application::{
+    AuthService, CatalogService, Clock, HealthService, PurchasingService,
+    UnavailablePaymentStatusProvider,
+};
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgProductRepository, PgRefreshTokenRepository,
-    PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
+    PgAuditLogRepository, PgCategoryRepository, PgProductRepository, PgPurchaseOrderRepository,
+    PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgSupplierRepository, PgUserRepository,
+    PgWarehouseAccessRepository, PostgresReadinessProbe,
 };
 use sunustock_shared::{AuthTokensResponse, MeResponse, UserDto, UserListResponse};
 use tower::ServiceExt;
@@ -58,6 +62,14 @@ fn build_test_app(
         Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
+    let purchasing = PurchasingService::new(
+        Arc::new(PgSupplierRepository::new(pool.clone())),
+        Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
+        Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
+        Arc::new(UnavailablePaymentStatusProvider),
+        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        clock.clone(),
+    );
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
@@ -78,7 +90,13 @@ fn build_test_app(
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
     };
-    let router = build_router(AppState::new(health, auth.clone(), catalog, security));
+    let router = build_router(AppState::new(
+        health,
+        auth.clone(),
+        catalog,
+        purchasing,
+        security,
+    ));
     Ok((router, auth))
 }
 

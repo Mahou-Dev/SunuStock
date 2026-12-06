@@ -1,0 +1,177 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE suppliers\n                SET code = $2,\n                    name = $3,\n                    contact_name = $4,\n                    phone = $5,\n                    email = $6::TEXT::CITEXT,\n                    address = $7,\n                    wave_phone = $8,\n                    payment_terms_days = $9,\n                    is_active = $10,\n                    deleted_at = $11\n                WHERE id = $1\n                RETURNING\n                    id, code, name, contact_name, phone, email::TEXT AS email,\n                    address, wave_phone, payment_terms_days, is_active,\n                    created_at, updated_at, deleted_at\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "contact_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "contact_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "phone",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "phone"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "email",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "wave_phone",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "wave_phone"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "payment_terms_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "payment_terms_days"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "deleted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "deleted_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Text",
+        "Varchar",
+        "Int2",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      null,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "cc8fac506d5fa371534b38223d5d0fe6c914394da607a1833e8e2060f26bce6c"
+}

@@ -13,6 +13,14 @@ pub use crate::catalog_ports::{
     ProductPage, ProductRepository, ProductSortField, ProductWithStock, SortOrder, StockScope,
     WarehouseAccessRepository,
 };
+pub use crate::purchasing_ports::{
+    CancelPurchaseOrderCommand, CreatePurchaseOrderCommand, DEFAULT_PURCHASING_LIMIT,
+    MAX_PURCHASING_LIMIT, NewOrderLineCommand, PaymentStatusProvider, PurchaseOrderCursor,
+    PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork,
+    ReceiveLineCommand, ReceivePurchaseOrderCommand, SettlePurchaseOrderCommand, SupplierCursor,
+    SupplierListQuery, SupplierPage, SupplierRepository, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, ValidatePurchaseOrderCommand,
+};
 
 /// Horloge injectable pour tester le verrouillage et l'expiration de manière déterministe.
 pub trait Clock: Send + Sync {

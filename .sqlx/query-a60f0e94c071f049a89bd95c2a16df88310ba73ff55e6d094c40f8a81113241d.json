@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO purchase_order_lines (\n                id, purchase_order_id, product_id, ordered_quantity,\n                received_quantity, unit_cost_centimes, vat_rate_bps\n            )\n            VALUES (\n                $1, $2, $3,\n                ($4::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                0,\n                $5, $6\n            )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a60f0e94c071f049a89bd95c2a16df88310ba73ff55e6d094c40f8a81113241d"
+}

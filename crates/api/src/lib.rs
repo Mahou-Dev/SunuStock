@@ -4,12 +4,14 @@ pub mod catalog_handlers;
 pub mod error;
 pub mod extractors;
 pub mod handlers;
+pub mod purchasing_handlers;
 
 pub use error::ApiError;
 pub use extractors::{
     AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermCatalogArchive, PermCatalogRead,
-    PermCatalogWrite, PermUsersManage, PermissionRequirement, RequirePermission, RequireRole,
-    RoleRequirement,
+    PermCatalogWrite, PermPurchaseOrderRead, PermPurchaseOrderReceive, PermPurchaseOrderWrite,
+    PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite, PermUsersManage,
+    PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
 };
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
@@ -21,16 +23,21 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
-use sunustock_application::{AuthService, CatalogService, HealthService};
+use sunustock_application::{AuthService, CatalogService, HealthService, PurchasingService};
 use sunustock_infrastructure::{AppConfig, AppEnv};
 use sunustock_shared::{
-    AuthTokensResponse, CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto,
-    CategoryTreeResponse, ChangePasswordRequest, CreateCategoryRequest, CreateProductRequest,
-    CreateUserRequest, DependencyCheck, FieldValidationError, HealthResponse, LoginRequest,
+    AuthTokensResponse, CancelPurchaseOrderRequest, CategoryDeletionResponse, CategoryDto,
+    CategoryTreeNodeDto, CategoryTreeResponse, ChangePasswordRequest, CreateCategoryRequest,
+    CreateProductRequest, CreatePurchaseOrderRequest, CreateSupplierRequest, CreateUserRequest,
+    DependencyCheck, FieldValidationError, GoodsReceiptDto, HealthResponse, LoginRequest,
     LogoutRequest, MeResponse, ProblemDetails, ProductDto, ProductListResponse,
-    ProductPhotoResponse, ReadinessResponse, RefreshRequest, ResetPasswordRequest,
-    UpdateCategoryRequest, UpdateProductRequest, UpdateUserRoleRequest, UpdateUserStatusRequest,
-    UserDto, UserListResponse,
+    ProductPhotoResponse, PurchaseOrderDto, PurchaseOrderHistoryItemDto,
+    PurchaseOrderHistoryResponse, PurchaseOrderLineDto, PurchaseOrderLineInput,
+    PurchaseOrderListResponse, PurchaseOrderSummaryDto, ReadinessResponse, ReceiveLineInput,
+    ReceivePurchaseOrderRequest, RefreshRequest, ResetPasswordRequest, SettlePurchaseOrderRequest,
+    SupplierDeletionResponse, SupplierDto, SupplierListResponse, UpdateCategoryRequest,
+    UpdateProductRequest, UpdatePurchaseOrderRequest, UpdateSupplierRequest, UpdateUserRoleRequest,
+    UpdateUserStatusRequest, UserDto, UserListResponse, ValidatePurchaseOrderRequest,
 };
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
@@ -108,6 +115,20 @@ impl Modify for SecurityAddon {
         catalog_handlers::upload_product_photo_handler,
         catalog_handlers::get_product_photo_handler,
         catalog_handlers::delete_product_photo_handler,
+        purchasing_handlers::list_suppliers_handler,
+        purchasing_handlers::create_supplier_handler,
+        purchasing_handlers::get_supplier_handler,
+        purchasing_handlers::update_supplier_handler,
+        purchasing_handlers::delete_supplier_handler,
+        purchasing_handlers::list_purchase_orders_handler,
+        purchasing_handlers::create_purchase_order_handler,
+        purchasing_handlers::get_purchase_order_handler,
+        purchasing_handlers::update_purchase_order_handler,
+        purchasing_handlers::validate_purchase_order_handler,
+        purchasing_handlers::cancel_purchase_order_handler,
+        purchasing_handlers::receive_purchase_order_handler,
+        purchasing_handlers::settle_purchase_order_handler,
+        purchasing_handlers::get_purchase_order_history_handler,
     ),
     components(schemas(
         HealthResponse,
@@ -139,13 +160,35 @@ impl Modify for SecurityAddon {
         ProductListResponse,
         ProductPhotoResponse,
         catalog_handlers::PhotoUploadForm,
+        SupplierDto,
+        CreateSupplierRequest,
+        UpdateSupplierRequest,
+        SupplierDeletionResponse,
+        SupplierListResponse,
+        PurchaseOrderLineInput,
+        CreatePurchaseOrderRequest,
+        UpdatePurchaseOrderRequest,
+        ValidatePurchaseOrderRequest,
+        CancelPurchaseOrderRequest,
+        ReceiveLineInput,
+        ReceivePurchaseOrderRequest,
+        SettlePurchaseOrderRequest,
+        PurchaseOrderLineDto,
+        GoodsReceiptDto,
+        PurchaseOrderDto,
+        PurchaseOrderSummaryDto,
+        PurchaseOrderListResponse,
+        PurchaseOrderHistoryItemDto,
+        PurchaseOrderHistoryResponse,
     )),
     tags(
         (name = "health", description = "Sondes de vivacité et de disponibilité"),
         (name = "auth", description = "Authentification JWT, rotation de refresh tokens et gestion de session"),
         (name = "users", description = "Administration des comptes utilisateurs et rôles RBAC (Administrateur uniquement)"),
         (name = "categories", description = "Hiérarchie Familles / Sous-familles du catalogue (profondeur max 2 niveaux)"),
-        (name = "products", description = "Catalogue produits, recherche plein texte pg_trgm/unaccent, pagination keyset et photos")
+        (name = "products", description = "Catalogue produits, recherche plein texte pg_trgm/unaccent, pagination keyset et photos"),
+        (name = "suppliers", description = "Référentiel des fournisseurs (CRUD, recherche pg_trgm, archivage conditionnel)"),
+        (name = "purchase-orders", description = "Bons de commande fournisseurs, machine à états stricte, réceptions atomiques et recalcul CUMP")
     )
 )]
 pub struct ApiDoc;
@@ -197,6 +240,7 @@ pub struct AppState {
     health: HealthService,
     auth: AuthService,
     catalog: CatalogService,
+    purchasing: PurchasingService,
     security: SecurityHttpConfig,
 }
 
@@ -207,12 +251,14 @@ impl AppState {
         health: HealthService,
         auth: AuthService,
         catalog: CatalogService,
+        purchasing: PurchasingService,
         security: SecurityHttpConfig,
     ) -> Self {
         Self {
             health,
             auth,
             catalog,
+            purchasing,
             security,
         }
     }
@@ -227,6 +273,12 @@ impl AppState {
     #[must_use]
     pub const fn catalog(&self) -> &CatalogService {
         &self.catalog
+    }
+
+    /// Accès au service métier Approvisionnement (fournisseurs, bons de commande, réceptions).
+    #[must_use]
+    pub const fn purchasing(&self) -> &PurchasingService {
+        &self.purchasing
     }
 
     /// Durée de vie du refresh token en secondes.
@@ -351,6 +403,55 @@ fn build_catalog_routes() -> (Router<AppState>, Router<AppState>) {
     (category_routes, product_routes)
 }
 
+fn build_purchasing_routes() -> (Router<AppState>, Router<AppState>) {
+    let supplier_routes = Router::new()
+        .route(
+            "/",
+            get(purchasing_handlers::list_suppliers_handler)
+                .post(purchasing_handlers::create_supplier_handler),
+        )
+        .route(
+            "/{id}",
+            get(purchasing_handlers::get_supplier_handler)
+                .patch(purchasing_handlers::update_supplier_handler)
+                .delete(purchasing_handlers::delete_supplier_handler),
+        );
+
+    let purchase_order_routes = Router::new()
+        .route(
+            "/",
+            get(purchasing_handlers::list_purchase_orders_handler)
+                .post(purchasing_handlers::create_purchase_order_handler),
+        )
+        .route(
+            "/{id}",
+            get(purchasing_handlers::get_purchase_order_handler)
+                .patch(purchasing_handlers::update_purchase_order_handler),
+        )
+        .route(
+            "/{id}/validate",
+            post(purchasing_handlers::validate_purchase_order_handler),
+        )
+        .route(
+            "/{id}/cancel",
+            post(purchasing_handlers::cancel_purchase_order_handler),
+        )
+        .route(
+            "/{id}/receive",
+            post(purchasing_handlers::receive_purchase_order_handler),
+        )
+        .route(
+            "/{id}/settle",
+            post(purchasing_handlers::settle_purchase_order_handler),
+        )
+        .route(
+            "/{id}/history",
+            get(purchasing_handlers::get_purchase_order_history_handler),
+        );
+
+    (supplier_routes, purchase_order_routes)
+}
+
 /// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
 /// en-têtes de sécurité et `/swagger-ui`.
 pub fn build_router(state: AppState) -> Router {
@@ -399,6 +500,7 @@ pub fn build_router(state: AppState) -> Router {
         );
 
     let (category_routes, product_routes) = build_catalog_routes();
+    let (supplier_routes, purchase_order_routes) = build_purchasing_routes();
 
     Router::new()
         .route("/health", get(health_handler))
@@ -407,6 +509,8 @@ pub fn build_router(state: AppState) -> Router {
         .nest("/api/v1/users", user_routes)
         .nest("/api/v1/categories", category_routes)
         .nest("/api/v1/products", product_routes)
+        .nest("/api/v1/suppliers", supplier_routes)
+        .nest("/api/v1/purchase-orders", purchase_order_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .with_state(state)
         .layer(SetResponseHeaderLayer::overriding(

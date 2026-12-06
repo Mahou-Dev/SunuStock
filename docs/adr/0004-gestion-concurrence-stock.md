@@ -19,29 +19,37 @@ Sans stratégie stricte de contrôle de concurrence, le système s'expose à :
 
 Combiner **5 mécanismes complémentaires** au niveau applicatif et PostgreSQL (niveau d'isolation `READ COMMITTED` avec verrouillage pessimiste explicite) :
 
-1. **Verrouillage pessimiste ligne par ligne (`SELECT ... FOR UPDATE`) sur `stock_batches`** :
-   - Toute transaction modifiant le stock (vente, réception, casse/vol, inventaire, transfert, retour) acquiert un verrou exclusif sur les lignes `stock_batches` concernées avant de calculer l'allocation FEFO et le nouveau solde.
+1. **Verrouillage pessimiste ligne par ligne sur `stock_levels` (`SELECT ... FOR UPDATE`)** :
+   - Toute transaction modifiant le stock (vente, réception, casse/vol, inventaire, transfert, retour) acquiert un verrou exclusif sur les lignes `stock_levels` concernées avant de calculer l'allocation FEFO et le nouveau solde.
    - Pour les ventes FEFO (`is_perishable = true`), la requête verrouille directement les lots éligibles dans l'ordre exact :
      ```sql
-     SELECT id, available_qty, expiry_date
-     FROM stock_batches
-     WHERE product_id = $1
-       AND warehouse_id = $2
-       AND available_qty > 0
-       AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
-     ORDER BY expiry_date ASC NULLS LAST, id ASC
-     FOR UPDATE;
+     SELECT sl.id, sl.quantity, pb.expiry_date
+     FROM stock_levels sl
+     LEFT JOIN product_batches pb ON pb.id = sl.batch_id
+     WHERE sl.product_id = $1
+       AND sl.warehouse_id = $2
+       AND sl.quantity > 0
+       AND (pb.expiry_date IS NULL OR pb.expiry_date >= CURRENT_DATE)
+     ORDER BY pb.expiry_date ASC NULLS LAST, sl.id ASC
+     FOR UPDATE OF sl;
      ```
-2. **Ordre canonique déterministe anti-deadlock** :
-   - Avant d'acquérir les verrous dans une vente multi-lignes ou un transfert multi-produits/inter-dépôts, l'application trie systématiquement les cibles par `(warehouse_id ASC, product_id ASC, batch_id ASC)`.
-   - Deux transactions concurrentes demandent toujours leurs verrous dans le même ordre global, éliminant structurellement les interblocages circulaires.
-3. **Filet de sécurité physique en base de données** :
-   - Contrainte `CHECK (available_qty >= 0)` sur `stock_batches` : même en cas de bug applicatif, PostgreSQL refuse physiquement tout solde négatif.
-   - Triggers `BEFORE UPDATE OR DELETE` sur `stock_movements` et `audit_logs` garantissant l'immutabilité absolue (`RG-07`).
-4. **Transactions courtes et Outbox pour les effets de bord** :
-   - Aucun appel réseau externe (Email, SMS, Wave HTTP) n'est jamais exécuté à l'intérieur d'une transaction tenant des verrous `stock_batches`.
-   - Les alertes de seuil (`LowStock`) sont insérées dans `alert_notifications` (modèle **Transactional Outbox**) dans la même transaction que la vente, puis consommées en parallèle par `sunustock-worker` via `SELECT ... FOR UPDATE SKIP LOCKED`.
-5. **Clé d'idempotence obligatoire (`idempotency_key`)** :
+2. **Ordre global canonique de verrouillage anti-deadlock (toutes transactions stock & approvisionnement)** :
+   - Toute transaction multi-tables ou multi-lignes doit impérativement acquérir ses verrous dans cet ordre global unique (jamais inversé) :
+     1. `purchase_orders` (`WHERE id = $1 FOR NO KEY UPDATE`) — si la transaction porte sur un bon de commande ;
+     2. `purchase_order_lines` (`WHERE purchase_order_id = $1 ORDER BY product_id ASC FOR NO KEY UPDATE`) — tri strict par `product_id ASC` ;
+     3. `products` (`WHERE id = ANY($product_ids) ORDER BY id ASC FOR NO KEY UPDATE` lors d'un recalcul CUMP en réception, ou `FOR KEY SHARE` en vente) — `FOR NO KEY UPDATE` sérialise les mises à jour de CUMP tout en restant compatible avec les verrous FK `FOR KEY SHARE` pris par `stock_movements` / `sale_lines` ;
+     4. `stock_levels` (`WHERE product_id = ANY($product_ids) ORDER BY product_id ASC, warehouse_id ASC, batch_id ASC NULLS FIRST FOR UPDATE`) — ordre canonique identique pour les réceptions, ventes et transferts ;
+     5. `audit_log` (verrou consultatif `pg_advisory_xact_lock` déclenché par `trg_audit_log_chain`) — toujours exécuté **en dernier juste avant `COMMIT`**.
+   - Les entrées utilisateur (lignes de réception, panier de vente, lignes de transfert) sont systématiquement triées par `product_id ASC` avant toute acquisition de verrou. Deux transactions concurrentes (ex. réception et vente simultanées sur `[P2, P1]`) acquièrent ainsi chaque verrou dans le même ordre global, éliminant structurellement les deadlocks `40P01`.
+3. **Verrouillage optimiste obligatoire sur les bons de commande (`purchase_orders.version`)** :
+   - Les endpoints de mutation d'un BC (`PATCH`, `/validate`, `/cancel`, `/receive`, `/settle`) exigent un champ `expected_version` (`BIGINT >= 1`) vérifié sous verrou `FOR NO KEY UPDATE` avant d'incrémenter `version = version + 1`. Toute double soumission ou édition concurrente reçoit `409 Conflict` sans double crédit de stock.
+4. **Filet de sécurité physique en base de données** :
+   - Contrainte `CHECK (quantity >= 0)` sur `stock_levels` (`RG-06`) et `UNIQUE NULLS NOT DISTINCT (product_id, warehouse_id, batch_id)` (PostgreSQL 16).
+   - Contrainte `CHECK (received_quantity >= 0 AND received_quantity <= ordered_quantity)` sur `purchase_order_lines` (`RG-15`).
+   - Triggers `BEFORE UPDATE OR DELETE` sur `stock_movements` et `audit_log` garantissant l'immutabilité absolue (`RG-07`, `RG-24`).
+5. **Transactions courtes, Outbox et Idempotence (`idempotency_key`)** :
+   - Aucun appel réseau externe (Email, SMS, Wave HTTP) n'est jamais exécuté à l'intérieur d'une transaction tenant des verrous `stock_levels`.
+   - Les alertes de seuil (`low_stock`) sont insérées dans `notification_outbox` (modèle **Transactional Outbox**) puis consommées en parallèle par `sunustock-worker` via `SELECT ... FOR UPDATE SKIP LOCKED`.
    - Contrainte `UNIQUE(idempotency_key)` sur `sales` et `supplier_payments` (`RG-21`) empêchant tout double décrément lors d'un retry HTTP ou d'une resynchronisation PWA.
 
 ## Alternatives écartées
