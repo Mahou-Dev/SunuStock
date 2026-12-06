@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod catalog;
+pub mod purchasing;
 
 pub use auth::{
     AuditEntry, Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy,
@@ -14,6 +15,13 @@ pub use catalog::{
     Category, CategoryCode, CategoryDeletionMode, CategoryId, CategoryName, CategoryUsageCounts,
     MAX_CATEGORY_DEPTH, PackagingConversion, Product, ProductId, ProductName, Sku, StockStatus,
     UnitOfMeasure, VatRate, WarehouseId, evaluate_stock_status,
+};
+pub use purchasing::{
+    BatchNumber, MIN_PURCHASING_REASON_LEN, OrderLine, PhoneNumber, PurchaseOrder, PurchaseOrderId,
+    PurchaseOrderLineId, PurchaseOrderNumber, PurchaseOrderStatus, PurchaseOrderStatusHistoryEntry,
+    PurchaseOrderTotals, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName,
+    TaxRate, compute_purchase_order_totals, recalculate_cump, validate_mandatory_reason,
+    validate_receipt_batch,
 };
 
 use std::future::Future;
@@ -80,6 +88,85 @@ pub enum DomainError {
     /// Mouvement de stock interdit sur un produit archivé (`RG-25`).
     #[error("un produit archivé ({0}) ne peut plus recevoir de mouvements de stock")]
     ArchivedProductMovementForbidden(ProductId),
+    /// Code fournisseur invalide.
+    #[error("code fournisseur invalide: {0}")]
+    InvalidSupplierCode(String),
+    /// Nom fournisseur invalide.
+    #[error("nom fournisseur invalide: {0}")]
+    InvalidSupplierName(String),
+    /// Numéro de téléphone invalide.
+    #[error("numéro de téléphone invalide: {0}")]
+    InvalidPhoneNumber(String),
+    /// Fournisseur inactif ou archivé.
+    #[error("le fournisseur {0} est inactif ou archivé")]
+    InactiveSupplier(SupplierId),
+    /// Numéro de lot invalide.
+    #[error("numéro de lot invalide: {0}")]
+    InvalidBatchNumber(String),
+    /// Numéro de bon de commande invalide (`BC-AAAA-NNNN`).
+    #[error("numéro de bon de commande invalide (attendu BC-AAAA-NNNN): {0}")]
+    InvalidPurchaseOrderNumber(String),
+    /// Statut de bon de commande inconnu.
+    #[error("statut de bon de commande invalide: {0}")]
+    InvalidPurchaseOrderStatus(String),
+    /// Transition de statut illégale sur un bon de commande (`RG-14`).
+    #[error("transition de statut interdite sur le bon de commande : {from} -> {to}")]
+    InvalidPurchaseOrderTransition {
+        from: PurchaseOrderStatus,
+        to: PurchaseOrderStatus,
+    },
+    /// Modification interdite sur un bon de commande non brouillon (`RG-14`).
+    #[error("le bon de commande au statut '{0}' est verrouillé et ne peut plus être modifié")]
+    PurchaseOrderLocked(PurchaseOrderStatus),
+    /// Validation d'un bon de commande sans ligne interdite (`RG-14`).
+    #[error("un bon de commande doit contenir au moins une ligne pour être validé")]
+    EmptyPurchaseOrder,
+    /// Doublon de produit dans les lignes d'un bon de commande.
+    #[error("le produit {0} apparaît plusieurs fois dans le bon de commande")]
+    DuplicatePurchaseOrderLine(ProductId),
+    /// Dépassement de la quantité commandée lors d'une réception (`RG-15`).
+    #[error(
+        "sur-réception interdite pour le produit {product_id} : cumul demandé {attempted_total_millis} > commandé {ordered_millis}"
+    )]
+    OverReceipt {
+        product_id: ProductId,
+        ordered_millis: i64,
+        attempted_total_millis: i64,
+    },
+    /// Annulation interdite après qu'une réception a déjà crédité le stock (`RG-14`).
+    #[error("impossible d'annuler un bon de commande ayant déjà reçu des marchandises")]
+    CannotCancelAfterReceipt,
+    /// Clôture manuelle de reliquat impossible sans aucune réception préalable.
+    #[error(
+        "impossible de clôturer le reliquat sans aucune marchandise réceptionnée (utilisez l'annulation)"
+    )]
+    CannotCloseRemainderWithoutReceipt,
+    /// Passage au statut `soldé` impossible sans paiement fournisseur confirmé `paid` (`RG-20`).
+    #[error(
+        "impossible de solder le bon de commande sans règlement fournisseur confirmé au statut 'paid'"
+    )]
+    PaymentNotSettled,
+    /// Motif obligatoire manquant ou trop court.
+    #[error("un motif d'au moins {min_len} caractères est obligatoire")]
+    ReasonTooShort { min_len: usize },
+    /// Numéro de lot manquant pour un produit périssable (`RG-08`).
+    #[error("un numéro de lot est obligatoire pour le produit périssable {0}")]
+    MissingBatchForPerishable(ProductId),
+    /// Date de péremption manquante pour un produit périssable (`RG-08`).
+    #[error("une date de péremption est obligatoire pour le produit périssable {0}")]
+    MissingExpiryForPerishable(ProductId),
+    /// Date de péremption dépassée ou égale au jour courant (`RG-08`).
+    #[error(
+        "date de péremption ({expiry_date}) invalide pour le produit {product_id} : doit être strictement postérieure à {today}"
+    )]
+    ExpiredBatchNotAllowed {
+        product_id: ProductId,
+        expiry_date: chrono::NaiveDate,
+        today: chrono::NaiveDate,
+    },
+    /// Date de péremption fournie pour un produit non périssable (`RG-08`).
+    #[error("un produit non périssable ({0}) ne peut pas avoir de date de péremption")]
+    UnexpectedExpiryForNonPerishable(ProductId),
     /// Adresse email invalide.
     #[error("adresse email invalide: {0}")]
     InvalidEmail(String),
