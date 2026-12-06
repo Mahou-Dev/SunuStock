@@ -81,6 +81,7 @@ thiserror = "2"
 # Configuration & domain utilities
 dotenvy = "0.15"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+proptest = "1"
 uuid = { version = "1", features = ["v7", "v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 

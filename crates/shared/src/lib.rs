@@ -4,6 +4,7 @@ pub mod auth;
 pub mod catalog;
 pub mod problem;
 pub mod purchasing;
+pub mod stock;
 
 pub use auth::{
     AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, LoginRequest, LogoutRequest,
@@ -23,6 +24,15 @@ pub use purchasing::{
     PurchaseOrderSummaryDto, ReceiveLineInput, ReceivePurchaseOrderRequest,
     SettlePurchaseOrderRequest, SupplierDeletionResponse, SupplierDto, SupplierListResponse,
     UpdatePurchaseOrderRequest, UpdateSupplierRequest, ValidatePurchaseOrderRequest,
+};
+pub use stock::{
+    BatchAllocationDto, CancelInventoryRequest, CancelTransferRequest,
+    CreateInventorySessionRequest, CreateSaleRequest, CreateTransferRequest, InventoryCountLineDto,
+    InventoryCountLineInput, InventorySessionDto, ReceiveTransferRequest,
+    RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest, SaleDto,
+    SaleLineDto, SaleLineInput, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
+    StockMovementDto, StockMovementListResponse, StockMutationResponse, TransferDto,
+    TransferLineDto, TransferLineInput, TransferListResponse, ValidateInventoryRequest,
 };
 
 use serde::{Deserialize, Serialize};
