@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE purchase_orders\n                SET status = 'settled'::purchase_order_status,\n                    settled_at = $2,\n                    version = $3\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "67a450fc173479d04abbdc51aa452c266707703b33e7e7158e306efd7a46f1cc"
+}

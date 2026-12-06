@@ -9,15 +9,30 @@ use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
 use sunustock_application::{
-    AppError, AuditLogRepository, AuthService, HealthService, NewUserRecord,
-    RefreshTokenRepository, UserRepository,
+    AppError, AuditLogRepository, AuthService, CancelInventoryCommand, CancelPurchaseOrderCommand,
+    CancelTransferCommand, CatalogService, CategoryRepository, CreatePurchaseOrderCommand,
+    CreateSaleCommand, CreateTransferCommand, FileStorage, HealthService, InventoryRepository,
+    LoadedFile, NewUserRecord, OpenInventoryCommand, PhotoProcessor, ProcessedPhoto,
+    ProductListQuery, ProductPage, ProductRepository, ProductWithStock, PurchaseOrderListQuery,
+    PurchaseOrderPage, PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork,
+    ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecordAdjustmentCommand,
+    RecordInventoryCountsCommand, RecordOutputCommand, RefreshTokenRepository,
+    SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage, StockMovementQuery,
+    StockRepository, StockScope, StockService, StockUnitOfWork, SupplierListQuery, SupplierPage,
+    SupplierRepository, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
+    ValidatePurchaseOrderCommand, WarehouseAccessRepository,
 };
 use sunustock_domain::{
-    AuditEntry, BoxFuture, DomainError, Email, ReadinessProbe, RefreshTokenRecord, Role,
-    UserAccount, UserId,
+    AuditEntry, Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, DomainError, Email,
+    InventorySessionId, Product, ProductId, PurchaseOrderId, ReadinessProbe, RefreshTokenRecord,
+    Role, Supplier, SupplierId, TransferId, UserAccount, UserId, WarehouseId,
 };
 use sunustock_infrastructure::{Argon2PasswordHasher, JwtTokenService, SystemClock};
-use sunustock_shared::{HealthResponse, ReadinessResponse};
+use sunustock_shared::{
+    HealthResponse, InventorySessionDto, PurchaseOrderDto, PurchaseOrderHistoryResponse,
+    ReadinessResponse, SaleDto, StockLevelDto, StockMutationResponse, TransferDto,
+};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -118,6 +133,314 @@ impl AuditLogRepository for NoopAudit {
     }
 }
 
+struct NoopCategories;
+impl CategoryRepository for NoopCategories {
+    fn find_by_id(&self, _: CategoryId) -> BoxFuture<'_, Result<Option<Category>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn list_active(&self) -> BoxFuture<'_, Result<Vec<Category>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn create(&self, _: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn update(&self, _: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn usage_counts(&self, _: CategoryId) -> BoxFuture<'_, Result<CategoryUsageCounts, AppError>> {
+        Box::pin(async { Ok(CategoryUsageCounts::default()) })
+    }
+    fn archive(&self, _: CategoryId, _: DateTime<Utc>) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn delete_physically(&self, _: CategoryId) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct NoopProducts;
+impl ProductRepository for NoopProducts {
+    fn find_by_id(
+        &self,
+        _: ProductId,
+        _: &StockScope,
+    ) -> BoxFuture<'_, Result<Option<ProductWithStock>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn find_by_barcode(
+        &self,
+        _: &Barcode,
+        _: &StockScope,
+    ) -> BoxFuture<'_, Result<Option<ProductWithStock>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn list(&self, _: &ProductListQuery) -> BoxFuture<'_, Result<ProductPage, AppError>> {
+        Box::pin(async {
+            Ok(ProductPage {
+                items: vec![],
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn create(&self, _: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn update(&self, _: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn set_archived(
+        &self,
+        _: ProductId,
+        _: bool,
+        _: Option<DateTime<Utc>>,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn update_photo_key(
+        &self,
+        _: ProductId,
+        _: Option<&str>,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+}
+
+struct NoopWarehouses;
+impl WarehouseAccessRepository for NoopWarehouses {
+    fn list_assigned_warehouses(
+        &self,
+        _: UserId,
+    ) -> BoxFuture<'_, Result<Vec<WarehouseId>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+}
+
+struct NoopStorage;
+impl FileStorage for NoopStorage {
+    fn store(&self, _: &str, _: &[u8], _: &str) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn read(&self, _: &str) -> BoxFuture<'_, Result<Option<LoadedFile>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn delete(&self, _: &str) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn url(&self, product_id: ProductId) -> String {
+        format!("/api/v1/products/{product_id}/photo")
+    }
+}
+
+struct NoopPhotoProcessor;
+impl PhotoProcessor for NoopPhotoProcessor {
+    fn process(&self, _: &[u8]) -> Result<ProcessedPhoto, AppError> {
+        Err(AppError::Internal("noop".to_owned()))
+    }
+}
+
+struct NoopSuppliers;
+impl SupplierRepository for NoopSuppliers {
+    fn find_by_id(&self, _: SupplierId) -> BoxFuture<'_, Result<Option<Supplier>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn list(&self, _: &SupplierListQuery) -> BoxFuture<'_, Result<SupplierPage, AppError>> {
+        Box::pin(async {
+            Ok(SupplierPage {
+                items: vec![],
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn create(&self, _: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn update(&self, _: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn has_history(&self, _: SupplierId) -> BoxFuture<'_, Result<bool, AppError>> {
+        Box::pin(async { Ok(false) })
+    }
+    fn archive(&self, _: SupplierId, _: DateTime<Utc>) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn delete_physically(&self, _: SupplierId) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct NoopPurchaseOrders;
+impl PurchaseOrderRepository for NoopPurchaseOrders {
+    fn find_detail_by_id(
+        &self,
+        _: PurchaseOrderId,
+    ) -> BoxFuture<'_, Result<Option<PurchaseOrderDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn list(
+        &self,
+        _: &PurchaseOrderListQuery,
+    ) -> BoxFuture<'_, Result<PurchaseOrderPage, AppError>> {
+        Box::pin(async {
+            Ok(PurchaseOrderPage {
+                items: vec![],
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn list_history(
+        &self,
+        _: PurchaseOrderId,
+    ) -> BoxFuture<'_, Result<Option<PurchaseOrderHistoryResponse>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+struct NoopPurchasingUow;
+impl PurchasingUnitOfWork for NoopPurchasingUow {
+    fn create_purchase_order(
+        &self,
+        _: CreatePurchaseOrderCommand,
+    ) -> BoxFuture<'_, Result<PurchaseOrderDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn update_purchase_order(
+        &self,
+        _: UpdatePurchaseOrderCommand,
+    ) -> BoxFuture<'_, Result<PurchaseOrderDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn validate_purchase_order(
+        &self,
+        _: ValidatePurchaseOrderCommand,
+    ) -> BoxFuture<'_, Result<PurchaseOrderDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn cancel_purchase_order(
+        &self,
+        _: CancelPurchaseOrderCommand,
+    ) -> BoxFuture<'_, Result<PurchaseOrderDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn receive_purchase_order(
+        &self,
+        _: ReceivePurchaseOrderCommand,
+    ) -> BoxFuture<'_, Result<PurchaseOrderDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn settle_purchase_order(
+        &self,
+        _: SettlePurchaseOrderCommand,
+    ) -> BoxFuture<'_, Result<PurchaseOrderDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+}
+
+struct NoopStockRepo;
+impl StockRepository for NoopStockRepo {
+    fn list_levels(
+        &self,
+        _: StockLevelFilter,
+    ) -> BoxFuture<'_, Result<Vec<StockLevelDto>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn list_movements(
+        &self,
+        _: StockMovementQuery,
+    ) -> BoxFuture<'_, Result<StockMovementPage, AppError>> {
+        Box::pin(async {
+            Ok(StockMovementPage {
+                items: vec![],
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+}
+
+struct NoopTransfers;
+impl TransferRepository for NoopTransfers {
+    fn list(&self, _: TransferListFilter) -> BoxFuture<'_, Result<Vec<TransferDto>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn find_by_id(&self, _: TransferId) -> BoxFuture<'_, Result<Option<TransferDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+struct NoopInventories;
+impl InventoryRepository for NoopInventories {
+    fn find_by_id(
+        &self,
+        _: InventorySessionId,
+    ) -> BoxFuture<'_, Result<Option<InventorySessionDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+struct NoopStockUow;
+impl StockUnitOfWork for NoopStockUow {
+    fn create_sale(&self, _: CreateSaleCommand) -> BoxFuture<'_, Result<SaleDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn record_output(
+        &self,
+        _: RecordOutputCommand,
+    ) -> BoxFuture<'_, Result<StockMutationResponse, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn record_adjustment(
+        &self,
+        _: RecordAdjustmentCommand,
+    ) -> BoxFuture<'_, Result<StockMutationResponse, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn create_transfer(
+        &self,
+        _: CreateTransferCommand,
+    ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn receive_transfer(
+        &self,
+        _: ReceiveTransferCommand,
+    ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn cancel_transfer(
+        &self,
+        _: CancelTransferCommand,
+    ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn open_inventory(
+        &self,
+        _: OpenInventoryCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn record_inventory_counts(
+        &self,
+        _: RecordInventoryCountsCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn validate_inventory(
+        &self,
+        _: ValidateInventoryCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn cancel_inventory(
+        &self,
+        _: CancelInventoryCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+}
+
 fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
     let probe = Arc::new(StubProbe {
         healthy: db_healthy,
@@ -132,9 +455,37 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(tokens),
         Arc::new(SystemClock),
     );
+    let catalog = CatalogService::new(
+        Arc::new(NoopCategories),
+        Arc::new(NoopProducts),
+        Arc::new(NoopWarehouses),
+        Arc::new(NoopStorage),
+        Arc::new(NoopPhotoProcessor),
+        Arc::new(NoopAudit),
+        Arc::new(SystemClock),
+    );
+    let purchasing = PurchasingService::new(
+        Arc::new(NoopSuppliers),
+        Arc::new(NoopPurchaseOrders),
+        Arc::new(NoopPurchasingUow),
+        Arc::new(UnavailablePaymentStatusProvider),
+        Arc::new(NoopAudit),
+        Arc::new(SystemClock),
+    );
+    let stock = StockService::new(
+        Arc::new(NoopStockRepo),
+        Arc::new(NoopTransfers),
+        Arc::new(NoopInventories),
+        Arc::new(NoopStockUow),
+        Arc::new(NoopWarehouses),
+        Arc::new(SystemClock),
+    );
     Ok(build_router(AppState::new(
         health,
         auth,
+        catalog,
+        purchasing,
+        stock,
         SecurityHttpConfig::default(),
     )))
 }
@@ -225,6 +576,19 @@ async fn openapi_and_swagger_ui_document_auth_and_bearer_scheme()
     assert!(doc["paths"]["/ready"].is_object());
     assert!(doc["paths"]["/api/v1/auth/login"].is_object());
     assert!(doc["paths"]["/api/v1/users"].is_object());
+    assert!(doc["paths"]["/api/v1/categories"].is_object());
+    assert!(doc["paths"]["/api/v1/products"].is_object());
+    assert!(doc["paths"]["/api/v1/products/by-barcode/{code}"].is_object());
+    assert!(doc["paths"]["/api/v1/products/{id}/photo"].is_object());
+    assert!(doc["paths"]["/api/v1/suppliers"].is_object());
+    assert!(doc["paths"]["/api/v1/suppliers/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/purchase-orders"].is_object());
+    assert!(doc["paths"]["/api/v1/purchase-orders/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/purchase-orders/{id}/validate"].is_object());
+    assert!(doc["paths"]["/api/v1/purchase-orders/{id}/cancel"].is_object());
+    assert!(doc["paths"]["/api/v1/purchase-orders/{id}/receive"].is_object());
+    assert!(doc["paths"]["/api/v1/purchase-orders/{id}/settle"].is_object());
+    assert!(doc["paths"]["/api/v1/purchase-orders/{id}/history"].is_object());
     assert_eq!(
         doc["components"]["securitySchemes"]["bearer_auth"]["scheme"],
         "bearer"

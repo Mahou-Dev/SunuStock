@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO product_batches (\n            id, product_id, batch_number, expiry_date, received_quantity, unit_cost_centimes, created_at\n        )\n        VALUES ($1, $2, $3, $4, ($5::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3), $6, $7)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Date",
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "543d58f74e7ab2a4aa55bf86f9bdfc02a17a2647c9e0bf2aa354ab17e52e7a2c"
+}

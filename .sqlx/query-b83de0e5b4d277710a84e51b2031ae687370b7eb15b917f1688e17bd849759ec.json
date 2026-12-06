@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT\n                    (SELECT COUNT(*) FROM categories WHERE parent_id = $1 AND deleted_at IS NULL) AS \"active_children!\",\n                    (SELECT COUNT(*) FROM categories WHERE parent_id = $1 AND deleted_at IS NOT NULL) AS \"archived_children!\",\n                    (SELECT COUNT(*) FROM products WHERE category_id = $1 AND is_archived = FALSE) AS \"active_products!\",\n                    (SELECT COUNT(*) FROM products WHERE category_id = $1 AND is_archived = TRUE) AS \"archived_products!\"\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active_children!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "archived_children!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "active_products!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "archived_products!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "b83de0e5b4d277710a84e51b2031ae687370b7eb15b917f1688e17bd849759ec"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE inventory_count_lines\n            SET theoretical_quantity = ($2::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                variance_quantity = ($3::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                unit_cost_centimes = $4,\n                variance_value_centimes = $5\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "29a07b05c26295a36885d20b3a0c1275d9d618ab603374afee236f246bfb790a"
+}

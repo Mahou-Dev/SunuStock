@@ -1,0 +1,229 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                sm.id,\n                sm.movement_type::TEXT AS \"movement_type!\",\n                (sm.quantity * 1000)::BIGINT AS \"signed_quantity_millis!\",\n                (sm.balance_after * 1000)::BIGINT AS \"balance_after_millis!\",\n                sm.unit_cost_centimes,\n                sm.unit_price_centimes,\n                sm.product_id,\n                p.sku AS product_sku,\n                p.name AS product_name,\n                sm.warehouse_id,\n                w.code AS warehouse_code,\n                sm.batch_id,\n                pb.batch_number AS \"batch_number?\",\n                pb.expiry_date AS \"expiry_date?\",\n                sm.reason,\n                sm.reference_type,\n                sm.reference_id,\n                sm.user_id,\n                sm.occurred_at\n            FROM stock_movements sm\n            JOIN products p ON p.id = sm.product_id\n            JOIN warehouses w ON w.id = sm.warehouse_id\n            LEFT JOIN product_batches pb ON pb.id = sm.batch_id\n            ORDER BY sm.occurred_at DESC, sm.id DESC\n            LIMIT $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "movement_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "signed_quantity_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "balance_after_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "unit_cost_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "unit_cost_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "unit_price_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "unit_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "product_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "product_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "product_sku",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "product_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "warehouse_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "batch_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "batch_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "product_batches",
+            "name": "batch_number"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "expiry_date?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "product_batches",
+            "name": "expiry_date"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "reference_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "reference_type"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "reference_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "reference_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "occurred_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "8a7c51d59f7d94faa97b070617489670a8ae820f5528bca9aeff6ddbb8e0d936"
+}

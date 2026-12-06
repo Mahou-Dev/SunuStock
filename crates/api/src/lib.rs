@@ -1,32 +1,56 @@
 //! Adaptateur HTTP entrant (`Axum`), sécurité RBAC, rate-limiting et contrat `OpenAPI` (`utoipa`) de `SunuStock`.
 
+pub mod catalog_handlers;
 pub mod error;
 pub mod extractors;
 pub mod handlers;
+pub mod purchasing_handlers;
+pub mod stock_handlers;
+pub mod tls_server;
 
 pub use error::ApiError;
 pub use extractors::{
-    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermUsersManage, PermissionRequirement,
-    RequirePermission, RequireRole, RoleRequirement,
+    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermCatalogArchive, PermCatalogRead,
+    PermCatalogWrite, PermPurchaseOrderRead, PermPurchaseOrderReceive, PermPurchaseOrderWrite,
+    PermSaleCreate, PermStockLossAndAdjustment, PermStockMovementsRead, PermStockRead,
+    PermStockTransfer, PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite,
+    PermUsersManage, PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
 };
+pub use tls_server::serve_tls;
 
-use axum::extract::ConnectInfo;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
 use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, header};
 use axum::response::IntoResponse;
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
-use sunustock_application::{AuthService, HealthService};
+use sunustock_application::{
+    AuthService, CatalogService, HealthService, PurchasingService, StockService,
+};
 use sunustock_infrastructure::{AppConfig, AppEnv};
 use sunustock_shared::{
-    AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, DependencyCheck,
-    FieldValidationError, HealthResponse, LoginRequest, LogoutRequest, MeResponse, ProblemDetails,
-    ReadinessResponse, RefreshRequest, ResetPasswordRequest, UpdateUserRoleRequest,
-    UpdateUserStatusRequest, UserDto, UserListResponse,
+    AuthTokensResponse, BatchAllocationDto, CancelInventoryRequest, CancelPurchaseOrderRequest,
+    CancelTransferRequest, CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto,
+    CategoryTreeResponse, ChangePasswordRequest, CreateCategoryRequest,
+    CreateInventorySessionRequest, CreateProductRequest, CreatePurchaseOrderRequest,
+    CreateSaleRequest, CreateSupplierRequest, CreateTransferRequest, CreateUserRequest,
+    DependencyCheck, FieldValidationError, GoodsReceiptDto, HealthResponse, InventoryCountLineDto,
+    InventoryCountLineInput, InventorySessionDto, LoginRequest, LogoutRequest, MeResponse,
+    ProblemDetails, ProductDto, ProductListResponse, ProductPhotoResponse, PurchaseOrderDto,
+    PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse, PurchaseOrderLineDto,
+    PurchaseOrderLineInput, PurchaseOrderListResponse, PurchaseOrderSummaryDto, ReadinessResponse,
+    ReceiveLineInput, ReceivePurchaseOrderRequest, ReceiveTransferRequest,
+    RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest,
+    RefreshRequest, ResetPasswordRequest, SaleDto, SaleLineDto, SaleLineInput,
+    SettlePurchaseOrderRequest, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
+    StockMovementDto, StockMovementListResponse, StockMutationResponse, SupplierDeletionResponse,
+    SupplierDto, SupplierListResponse, TransferDto, TransferLineDto, TransferLineInput,
+    TransferListResponse, UpdateCategoryRequest, UpdateProductRequest, UpdatePurchaseOrderRequest,
+    UpdateSupplierRequest, UpdateUserRoleRequest, UpdateUserStatusRequest, UserDto,
+    UserListResponse, ValidateInventoryRequest, ValidatePurchaseOrderRequest,
 };
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
@@ -89,6 +113,49 @@ impl Modify for SecurityAddon {
         handlers::update_user_role_handler,
         handlers::update_user_status_handler,
         handlers::reset_user_password_handler,
+        catalog_handlers::list_categories_handler,
+        catalog_handlers::create_category_handler,
+        catalog_handlers::get_category_handler,
+        catalog_handlers::update_category_handler,
+        catalog_handlers::delete_category_handler,
+        catalog_handlers::list_products_handler,
+        catalog_handlers::create_product_handler,
+        catalog_handlers::get_product_handler,
+        catalog_handlers::get_product_by_barcode_handler,
+        catalog_handlers::update_product_handler,
+        catalog_handlers::archive_product_handler,
+        catalog_handlers::restore_product_handler,
+        catalog_handlers::upload_product_photo_handler,
+        catalog_handlers::get_product_photo_handler,
+        catalog_handlers::delete_product_photo_handler,
+        purchasing_handlers::list_suppliers_handler,
+        purchasing_handlers::create_supplier_handler,
+        purchasing_handlers::get_supplier_handler,
+        purchasing_handlers::update_supplier_handler,
+        purchasing_handlers::delete_supplier_handler,
+        purchasing_handlers::list_purchase_orders_handler,
+        purchasing_handlers::create_purchase_order_handler,
+        purchasing_handlers::get_purchase_order_handler,
+        purchasing_handlers::update_purchase_order_handler,
+        purchasing_handlers::validate_purchase_order_handler,
+        purchasing_handlers::cancel_purchase_order_handler,
+        purchasing_handlers::receive_purchase_order_handler,
+        purchasing_handlers::settle_purchase_order_handler,
+        purchasing_handlers::get_purchase_order_history_handler,
+        stock_handlers::create_sale_handler,
+        stock_handlers::record_stock_output_handler,
+        stock_handlers::record_stock_adjustment_handler,
+        stock_handlers::list_stock_levels_handler,
+        stock_handlers::list_stock_movements_handler,
+        stock_handlers::list_transfers_handler,
+        stock_handlers::create_transfer_handler,
+        stock_handlers::receive_transfer_handler,
+        stock_handlers::cancel_transfer_handler,
+        stock_handlers::create_inventory_handler,
+        stock_handlers::record_inventory_counts_handler,
+        stock_handlers::validate_inventory_handler,
+        stock_handlers::cancel_inventory_handler,
+        stock_handlers::get_inventory_handler,
     ),
     components(schemas(
         HealthResponse,
@@ -108,11 +175,77 @@ impl Modify for SecurityAddon {
         UpdateUserRoleRequest,
         UpdateUserStatusRequest,
         ResetPasswordRequest,
+        CategoryDto,
+        CategoryTreeNodeDto,
+        CategoryTreeResponse,
+        CreateCategoryRequest,
+        UpdateCategoryRequest,
+        CategoryDeletionResponse,
+        ProductDto,
+        CreateProductRequest,
+        UpdateProductRequest,
+        ProductListResponse,
+        ProductPhotoResponse,
+        catalog_handlers::PhotoUploadForm,
+        SupplierDto,
+        CreateSupplierRequest,
+        UpdateSupplierRequest,
+        SupplierDeletionResponse,
+        SupplierListResponse,
+        PurchaseOrderLineInput,
+        CreatePurchaseOrderRequest,
+        UpdatePurchaseOrderRequest,
+        ValidatePurchaseOrderRequest,
+        CancelPurchaseOrderRequest,
+        ReceiveLineInput,
+        ReceivePurchaseOrderRequest,
+        SettlePurchaseOrderRequest,
+        PurchaseOrderLineDto,
+        GoodsReceiptDto,
+        PurchaseOrderDto,
+        PurchaseOrderSummaryDto,
+        PurchaseOrderListResponse,
+        PurchaseOrderHistoryItemDto,
+        PurchaseOrderHistoryResponse,
+        SaleLineInput,
+        CreateSaleRequest,
+        BatchAllocationDto,
+        SaleLineDto,
+        SaleDto,
+        RecordStockOutputRequest,
+        RecordStockAdjustmentRequest,
+        StockMutationResponse,
+        StockBatchLevelDto,
+        StockLevelDto,
+        StockLevelListResponse,
+        StockMovementDto,
+        StockMovementListResponse,
+        TransferLineInput,
+        CreateTransferRequest,
+        ReceiveTransferRequest,
+        CancelTransferRequest,
+        TransferLineDto,
+        TransferDto,
+        TransferListResponse,
+        CreateInventorySessionRequest,
+        InventoryCountLineInput,
+        RecordInventoryCountsRequest,
+        ValidateInventoryRequest,
+        CancelInventoryRequest,
+        InventoryCountLineDto,
+        InventorySessionDto,
     )),
     tags(
         (name = "health", description = "Sondes de vivacité et de disponibilité"),
         (name = "auth", description = "Authentification JWT, rotation de refresh tokens et gestion de session"),
-        (name = "users", description = "Administration des comptes utilisateurs et rôles RBAC (Administrateur uniquement)")
+        (name = "users", description = "Administration des comptes utilisateurs et rôles RBAC (Administrateur uniquement)"),
+        (name = "categories", description = "Hiérarchie Familles / Sous-familles du catalogue (profondeur max 2 niveaux)"),
+        (name = "products", description = "Catalogue produits, recherche plein texte pg_trgm/unaccent, pagination keyset et photos"),
+        (name = "suppliers", description = "Référentiel des fournisseurs (CRUD, recherche pg_trgm, archivage conditionnel)"),
+        (name = "purchase-orders", description = "Bons de commande fournisseurs, machine à états stricte, réceptions atomiques et recalcul CUMP"),
+        (name = "stock", description = "Moteur de stock, ventes comptoir FEFO, casse/vol, ajustements, niveaux multi-dépôts et grand livre"),
+        (name = "transfers", description = "Transferts inter-dépôts en transit, réception et annulation avec conservation de lots"),
+        (name = "inventories", description = "Sessions d'inventaire physique, saisie des comptages, écarts valorisés au CUMP et validation atomique")
     )
 )]
 pub struct ApiDoc;
@@ -141,7 +274,7 @@ impl SecurityHttpConfig {
             auth_rate_limit_per_second: config.auth_rate_limit_per_second,
             auth_rate_limit_burst: config.auth_rate_limit_burst,
             refresh_ttl_seconds: config.jwt_refresh_ttl_seconds,
-            secure_cookies: config.app_env == AppEnv::Production,
+            secure_cookies: config.app_env == AppEnv::Production || config.tls_cert_path.is_some(),
         }
     }
 }
@@ -163,6 +296,9 @@ impl Default for SecurityHttpConfig {
 pub struct AppState {
     health: HealthService,
     auth: AuthService,
+    catalog: CatalogService,
+    purchasing: PurchasingService,
+    stock: StockService,
     security: SecurityHttpConfig,
 }
 
@@ -172,11 +308,17 @@ impl AppState {
     pub const fn new(
         health: HealthService,
         auth: AuthService,
+        catalog: CatalogService,
+        purchasing: PurchasingService,
+        stock: StockService,
         security: SecurityHttpConfig,
     ) -> Self {
         Self {
             health,
             auth,
+            catalog,
+            purchasing,
+            stock,
             security,
         }
     }
@@ -185,6 +327,24 @@ impl AppState {
     #[must_use]
     pub const fn auth(&self) -> &AuthService {
         &self.auth
+    }
+
+    /// Accès au service métier Catalogue (catégories, produits, photos).
+    #[must_use]
+    pub const fn catalog(&self) -> &CatalogService {
+        &self.catalog
+    }
+
+    /// Accès au service métier Approvisionnement (fournisseurs, bons de commande, réceptions).
+    #[must_use]
+    pub const fn purchasing(&self) -> &PurchasingService {
+        &self.purchasing
+    }
+
+    /// Accès au service métier Stock, Ventes, Transferts et Inventaires.
+    #[must_use]
+    pub const fn stock(&self) -> &StockService {
+        &self.stock
     }
 
     /// Durée de vie du refresh token en secondes.
@@ -252,8 +412,166 @@ fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+            HeaderName::from_static("idempotency-key"),
+        ])
         .allow_credentials(true)
+}
+
+fn build_catalog_routes() -> (Router<AppState>, Router<AppState>) {
+    let category_routes = Router::new()
+        .route(
+            "/",
+            get(catalog_handlers::list_categories_handler)
+                .post(catalog_handlers::create_category_handler),
+        )
+        .route(
+            "/{id}",
+            get(catalog_handlers::get_category_handler)
+                .patch(catalog_handlers::update_category_handler)
+                .delete(catalog_handlers::delete_category_handler),
+        );
+
+    // Plafond HTTP 8 Mio sur l'upload photo afin que notre handler multipart streaming renvoie
+    // un 413 RFC 7807 précis dès que le fichier dépasse 2 Mio tout en bloquant les corps abusifs.
+    let product_photo_upload_route = Router::new()
+        .route(
+            "/{id}/photo",
+            put(catalog_handlers::upload_product_photo_handler)
+                .get(catalog_handlers::get_product_photo_handler)
+                .delete(catalog_handlers::delete_product_photo_handler),
+        )
+        .layer(DefaultBodyLimit::max(8 * 1024 * 1024));
+
+    let product_routes = Router::new()
+        .route(
+            "/",
+            get(catalog_handlers::list_products_handler)
+                .post(catalog_handlers::create_product_handler),
+        )
+        .route(
+            "/by-barcode/{code}",
+            get(catalog_handlers::get_product_by_barcode_handler),
+        )
+        .route(
+            "/{id}",
+            get(catalog_handlers::get_product_handler)
+                .patch(catalog_handlers::update_product_handler),
+        )
+        .route(
+            "/{id}/archive",
+            post(catalog_handlers::archive_product_handler),
+        )
+        .route(
+            "/{id}/restore",
+            post(catalog_handlers::restore_product_handler),
+        )
+        .merge(product_photo_upload_route);
+
+    (category_routes, product_routes)
+}
+
+fn build_purchasing_routes() -> (Router<AppState>, Router<AppState>) {
+    let supplier_routes = Router::new()
+        .route(
+            "/",
+            get(purchasing_handlers::list_suppliers_handler)
+                .post(purchasing_handlers::create_supplier_handler),
+        )
+        .route(
+            "/{id}",
+            get(purchasing_handlers::get_supplier_handler)
+                .patch(purchasing_handlers::update_supplier_handler)
+                .delete(purchasing_handlers::delete_supplier_handler),
+        );
+
+    let purchase_order_routes = Router::new()
+        .route(
+            "/",
+            get(purchasing_handlers::list_purchase_orders_handler)
+                .post(purchasing_handlers::create_purchase_order_handler),
+        )
+        .route(
+            "/{id}",
+            get(purchasing_handlers::get_purchase_order_handler)
+                .patch(purchasing_handlers::update_purchase_order_handler),
+        )
+        .route(
+            "/{id}/validate",
+            post(purchasing_handlers::validate_purchase_order_handler),
+        )
+        .route(
+            "/{id}/cancel",
+            post(purchasing_handlers::cancel_purchase_order_handler),
+        )
+        .route(
+            "/{id}/receive",
+            post(purchasing_handlers::receive_purchase_order_handler),
+        )
+        .route(
+            "/{id}/settle",
+            post(purchasing_handlers::settle_purchase_order_handler),
+        )
+        .route(
+            "/{id}/history",
+            get(purchasing_handlers::get_purchase_order_history_handler),
+        );
+
+    (supplier_routes, purchase_order_routes)
+}
+
+fn build_stock_routes() -> (Router<AppState>, Router<AppState>, Router<AppState>) {
+    let stock_routes = Router::new()
+        .route("/sales", post(stock_handlers::create_sale_handler))
+        .route(
+            "/outputs",
+            post(stock_handlers::record_stock_output_handler),
+        )
+        .route(
+            "/adjustments",
+            post(stock_handlers::record_stock_adjustment_handler),
+        )
+        .route("/levels", get(stock_handlers::list_stock_levels_handler))
+        .route(
+            "/movements",
+            get(stock_handlers::list_stock_movements_handler),
+        );
+
+    let transfer_routes = Router::new()
+        .route(
+            "/",
+            get(stock_handlers::list_transfers_handler)
+                .post(stock_handlers::create_transfer_handler),
+        )
+        .route(
+            "/{id}/receive",
+            post(stock_handlers::receive_transfer_handler),
+        )
+        .route(
+            "/{id}/cancel",
+            post(stock_handlers::cancel_transfer_handler),
+        );
+
+    let inventory_routes = Router::new()
+        .route("/", post(stock_handlers::create_inventory_handler))
+        .route("/{id}", get(stock_handlers::get_inventory_handler))
+        .route(
+            "/{id}/counts",
+            put(stock_handlers::record_inventory_counts_handler),
+        )
+        .route(
+            "/{id}/validate",
+            post(stock_handlers::validate_inventory_handler),
+        )
+        .route(
+            "/{id}/cancel",
+            post(stock_handlers::cancel_inventory_handler),
+        );
+
+    (stock_routes, transfer_routes, inventory_routes)
 }
 
 /// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
@@ -303,11 +621,22 @@ pub fn build_router(state: AppState) -> Router {
             post(handlers::reset_user_password_handler),
         );
 
+    let (category_routes, product_routes) = build_catalog_routes();
+    let (supplier_routes, purchase_order_routes) = build_purchasing_routes();
+    let (stock_routes, transfer_routes, inventory_routes) = build_stock_routes();
+
     Router::new()
         .route("/health", get(health_handler))
         .route("/ready", get(ready_handler))
         .nest("/api/v1/auth", auth_routes)
         .nest("/api/v1/users", user_routes)
+        .nest("/api/v1/categories", category_routes)
+        .nest("/api/v1/products", product_routes)
+        .nest("/api/v1/suppliers", supplier_routes)
+        .nest("/api/v1/purchase-orders", purchase_order_routes)
+        .nest("/api/v1/stock", stock_routes)
+        .nest("/api/v1/transfers", transfer_routes)
+        .nest("/api/v1/inventories", inventory_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .with_state(state)
         .layer(SetResponseHeaderLayer::overriding(

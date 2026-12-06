@@ -155,6 +155,101 @@ impl PermissionRequirement for PermUsersManage {
     const REQUIRED: Permission = Permission::UsersManage;
 }
 
+/// Exige la permission `Permission::CatalogRead`.
+pub struct PermCatalogRead;
+impl PermissionRequirement for PermCatalogRead {
+    const REQUIRED: Permission = Permission::CatalogRead;
+}
+
+/// Exige la permission `Permission::CatalogWrite`.
+pub struct PermCatalogWrite;
+impl PermissionRequirement for PermCatalogWrite {
+    const REQUIRED: Permission = Permission::CatalogWrite;
+}
+
+/// Exige la permission `Permission::CatalogArchive`.
+pub struct PermCatalogArchive;
+impl PermissionRequirement for PermCatalogArchive {
+    const REQUIRED: Permission = Permission::CatalogArchive;
+}
+
+/// Exige la permission `Permission::SupplierRead`.
+pub struct PermSupplierRead;
+impl PermissionRequirement for PermSupplierRead {
+    const REQUIRED: Permission = Permission::SupplierRead;
+}
+
+/// Exige la permission `Permission::SupplierWrite`.
+pub struct PermSupplierWrite;
+impl PermissionRequirement for PermSupplierWrite {
+    const REQUIRED: Permission = Permission::SupplierWrite;
+}
+
+/// Exige la permission `Permission::PurchaseOrderRead`.
+pub struct PermPurchaseOrderRead;
+impl PermissionRequirement for PermPurchaseOrderRead {
+    const REQUIRED: Permission = Permission::PurchaseOrderRead;
+}
+
+/// Exige la permission `Permission::PurchaseOrderWrite`.
+pub struct PermPurchaseOrderWrite;
+impl PermissionRequirement for PermPurchaseOrderWrite {
+    const REQUIRED: Permission = Permission::PurchaseOrderWrite;
+}
+
+/// Exige la permission `Permission::PurchaseOrderReceive`.
+pub struct PermPurchaseOrderReceive;
+impl PermissionRequirement for PermPurchaseOrderReceive {
+    const REQUIRED: Permission = Permission::PurchaseOrderReceive;
+}
+
+/// Exige la permission `Permission::SupplierPaymentManage` (Administrateur uniquement — `SoD`).
+pub struct PermSupplierPaymentManage;
+impl PermissionRequirement for PermSupplierPaymentManage {
+    const REQUIRED: Permission = Permission::SupplierPaymentManage;
+}
+
+/// Exige la permission `Permission::StockRead`.
+pub struct PermStockRead;
+impl PermissionRequirement for PermStockRead {
+    const REQUIRED: Permission = Permission::StockRead;
+}
+
+/// Exige la permission `Permission::StockMovementsRead`.
+pub struct PermStockMovementsRead;
+impl PermissionRequirement for PermStockMovementsRead {
+    const REQUIRED: Permission = Permission::StockMovementsRead;
+}
+
+/// Exige la permission `Permission::SaleCreate`.
+pub struct PermSaleCreate;
+impl PermissionRequirement for PermSaleCreate {
+    const REQUIRED: Permission = Permission::SaleCreate;
+}
+
+/// Exige la permission `Permission::StockLossAndAdjustment`.
+pub struct PermStockLossAndAdjustment;
+impl PermissionRequirement for PermStockLossAndAdjustment {
+    const REQUIRED: Permission = Permission::StockLossAndAdjustment;
+}
+
+/// Exige la permission `Permission::StockTransfer`.
+pub struct PermStockTransfer;
+impl PermissionRequirement for PermStockTransfer {
+    const REQUIRED: Permission = Permission::StockTransfer;
+}
+
+/// Extrait l'en-tête HTTP optionnel `Idempotency-Key`.
+#[must_use]
+pub fn extract_idempotency_key(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
 /// Garde déclaratif Axum vérifiant l'authentification puis une permission de `docs/permissions-matrix.md`.
 pub struct RequirePermission<P: PermissionRequirement>(
     pub AuthenticatedPrincipal,

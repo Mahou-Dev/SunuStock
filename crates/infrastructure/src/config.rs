@@ -1,7 +1,9 @@
 //! Configuration applicative fortement typée, chargée depuis les variables d'environnement.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use thiserror::Error;
 
 /// Erreurs de chargement et validation de la configuration.
@@ -69,25 +71,68 @@ impl LogFormat {
     }
 }
 
+/// Mode de signature des jetons d'accès (`TOKEN_SIGNING_MODE`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TokenSigningMode {
+    /// Mode de production par défaut : JWT `HS256` (`HMAC-SHA256`, secret ≥ 256 bits + rotation `kid`).
+    #[default]
+    Hs256,
+    /// Mode expérimental post-quantique `ML-DSA-65` (FIPS 204) : nécessite la feature Cargo
+    /// `pq-experimental` — **NON recommandé en production** (crate non auditée, signatures ~3,3 Ko).
+    MlDsa65Experimental,
+}
+
+impl TokenSigningMode {
+    fn parse(raw: &str) -> Result<Self, ConfigError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "hs256" => Ok(Self::Hs256),
+            "ml-dsa-65-experimental" | "mldsa65-experimental" => Ok(Self::MlDsa65Experimental),
+            other => Err(ConfigError::InvalidValue {
+                var: "TOKEN_SIGNING_MODE",
+                reason: format!("mode inconnu '{other}' (attendu: hs256|ml-dsa-65-experimental)"),
+            }),
+        }
+    }
+
+    /// Représentation canonique.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Hs256 => "hs256",
+            Self::MlDsa65Experimental => "ml-dsa-65-experimental",
+        }
+    }
+}
+
 /// Configuration globale de `SunuStock`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AppConfig {
     /// Environnement d'exécution.
     pub app_env: AppEnv,
-    /// Adresse IP d'écoute HTTP.
+    /// Adresse IP d'écoute HTTP/HTTPS.
     pub app_host: IpAddr,
-    /// Port TCP d'écoute HTTP.
+    /// Port TCP d'écoute HTTP/HTTPS.
     pub app_port: u16,
     /// Chaîne de connexion PostgreSQL.
     pub database_url: String,
     /// Nombre maximal de connexions dans le pool `SQLx`.
     pub database_max_connections: u32,
-    /// Secret de signature JWT (minimum 32 caractères).
+    /// Secret actif de signature JWT (minimum 32 octets / 256 bits).
     pub jwt_secret: String,
+    /// Identifiant de clé active (`kid`) inséré dans l'en-tête JWT (défaut `"k1"`).
+    pub jwt_active_kid: String,
+    /// Clés précédentes conservées en vérification pour rotation sans coupure (`(kid, secret)`).
+    pub jwt_previous_keys: Vec<(String, String)>,
+    /// Mode de signature des jetons d'accès (`hs256` par défaut ; `ml-dsa-65-experimental` opt-in).
+    pub token_signing_mode: TokenSigningMode,
     /// Durée de vie du jeton d'accès en secondes.
     pub jwt_access_ttl_seconds: u64,
     /// Durée de vie du jeton de rafraîchissement en secondes.
     pub jwt_refresh_ttl_seconds: u64,
+    /// Chemin optionnel du certificat PEM pour terminaison TLS native (`rustls` + `aws-lc-rs`).
+    pub tls_cert_path: Option<PathBuf>,
+    /// Chemin optionnel de la clé privée PEM pour terminaison TLS native.
+    pub tls_key_path: Option<PathBuf>,
     /// Filtre `tracing` (ex. `info,sunustock_api=debug`).
     pub rust_log: String,
     /// Format des logs (`json` par défaut).
@@ -106,6 +151,26 @@ pub struct AppConfig {
     pub auth_rate_limit_per_second: u64,
     /// Rafale maximale autorisée par IP sur `/auth/*`.
     pub auth_rate_limit_burst: u32,
+    /// Répertoire racine du stockage média local (`MEDIA_ROOT`, défaut `./storage/media`).
+    pub media_root: PathBuf,
+}
+
+impl fmt::Debug for AppConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppConfig")
+            .field("app_env", &self.app_env)
+            .field("app_host", &self.app_host)
+            .field("app_port", &self.app_port)
+            .field("database_url", &"[REDACTED]")
+            .field("database_max_connections", &self.database_max_connections)
+            .field("jwt_active_kid", &self.jwt_active_kid)
+            .field("jwt_secret", &"[REDACTED]")
+            .field("jwt_previous_keys_count", &self.jwt_previous_keys.len())
+            .field("token_signing_mode", &self.token_signing_mode)
+            .field("tls_enabled", &self.tls_cert_path.is_some())
+            .field("log_format", &self.log_format)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AppConfig {
@@ -154,13 +219,9 @@ impl AppConfig {
             });
         }
 
-        let jwt_secret = get_required(vars, "JWT_SECRET")?;
-        if jwt_secret.len() < 32 {
-            return Err(ConfigError::InvalidValue {
-                var: "JWT_SECRET",
-                reason: "doit contenir au moins 32 caractères".to_owned(),
-            });
-        }
+        let (jwt_secret, jwt_active_kid, jwt_previous_keys, token_signing_mode) =
+            parse_jwt_settings(vars)?;
+        let (tls_cert_path, tls_key_path) = parse_tls_paths(vars)?;
 
         let jwt_access_ttl_seconds = parse_or_default::<u64>(vars, "JWT_ACCESS_TTL_SECONDS", 900)?;
         let jwt_refresh_ttl_seconds =
@@ -202,6 +263,8 @@ impl AppConfig {
             });
         }
 
+        let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
+
         Ok(Self {
             app_env,
             app_host,
@@ -209,8 +272,13 @@ impl AppConfig {
             database_url,
             database_max_connections,
             jwt_secret,
+            jwt_active_kid,
+            jwt_previous_keys,
+            token_signing_mode,
             jwt_access_ttl_seconds,
             jwt_refresh_ttl_seconds,
+            tls_cert_path,
+            tls_key_path,
             rust_log,
             log_format,
             smtp_host,
@@ -220,14 +288,125 @@ impl AppConfig {
             cors_allowed_origins,
             auth_rate_limit_per_second,
             auth_rate_limit_burst,
+            media_root,
         })
     }
 
-    /// Retourne l'adresse socket complète (`host:port`) d'écoute HTTP.
+    /// Construit le trousseau complet des clés JWT `(kid, secret)` (clé active + clés précédentes).
+    #[must_use]
+    pub fn jwt_keyring(&self) -> Vec<(String, String)> {
+        let mut keyring = Vec::with_capacity(1 + self.jwt_previous_keys.len());
+        keyring.push((self.jwt_active_kid.clone(), self.jwt_secret.clone()));
+        keyring.extend(self.jwt_previous_keys.iter().cloned());
+        keyring
+    }
+
+    /// Retourne l'adresse socket complète (`host:port`) d'écoute HTTP/HTTPS.
     #[must_use]
     pub const fn socket_addr(&self) -> SocketAddr {
         SocketAddr::new(self.app_host, self.app_port)
     }
+}
+
+type ParsedJwtSettings = (String, String, Vec<(String, String)>, TokenSigningMode);
+
+fn parse_jwt_settings(vars: &HashMap<String, String>) -> Result<ParsedJwtSettings, ConfigError> {
+    let jwt_secret = get_required(vars, "JWT_SECRET")?;
+    if jwt_secret.len() < 32 {
+        return Err(ConfigError::InvalidValue {
+            var: "JWT_SECRET",
+            reason: "doit contenir au moins 32 caractères (256 bits)".to_owned(),
+        });
+    }
+
+    let jwt_active_kid = get_opt(vars, "JWT_ACTIVE_KID").unwrap_or("k1").to_owned();
+    validate_kid("JWT_ACTIVE_KID", &jwt_active_kid)?;
+
+    let jwt_previous_keys = parse_jwt_previous_keys(vars, &jwt_active_kid)?;
+
+    let token_signing_mode = match get_opt(vars, "TOKEN_SIGNING_MODE") {
+        Some(v) => TokenSigningMode::parse(v)?,
+        None => TokenSigningMode::Hs256,
+    };
+
+    Ok((
+        jwt_secret,
+        jwt_active_kid,
+        jwt_previous_keys,
+        token_signing_mode,
+    ))
+}
+
+fn parse_tls_paths(
+    vars: &HashMap<String, String>,
+) -> Result<(Option<PathBuf>, Option<PathBuf>), ConfigError> {
+    let tls_cert_path = get_opt(vars, "TLS_CERT_PATH").map(PathBuf::from);
+    let tls_key_path = get_opt(vars, "TLS_KEY_PATH").map(PathBuf::from);
+    match (&tls_cert_path, &tls_key_path) {
+        (Some(_), None) => Err(ConfigError::InvalidValue {
+            var: "TLS_KEY_PATH",
+            reason: "TLS_KEY_PATH doit être défini lorsque TLS_CERT_PATH est renseigné".to_owned(),
+        }),
+        (None, Some(_)) => Err(ConfigError::InvalidValue {
+            var: "TLS_CERT_PATH",
+            reason: "TLS_CERT_PATH doit être défini lorsque TLS_KEY_PATH est renseigné".to_owned(),
+        }),
+        _ => Ok((tls_cert_path, tls_key_path)),
+    }
+}
+
+fn validate_kid(var: &'static str, kid: &str) -> Result<(), ConfigError> {
+    if kid.is_empty()
+        || kid.len() > 32
+        || !kid
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(ConfigError::InvalidValue {
+            var,
+            reason: format!(
+                "identifiant de clé '{kid}' invalide (attendu 1..=32 car. [A-Za-z0-9_-])"
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn parse_jwt_previous_keys(
+    vars: &HashMap<String, String>,
+    active_kid: &str,
+) -> Result<Vec<(String, String)>, ConfigError> {
+    let Some(raw) = get_opt(vars, "JWT_PREVIOUS_KEYS") else {
+        return Ok(Vec::new());
+    };
+    let mut seen = HashSet::new();
+    seen.insert(active_kid.to_owned());
+    let mut keys = Vec::new();
+    for entry in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let Some((kid_raw, secret_raw)) = entry.split_once(':') else {
+            return Err(ConfigError::InvalidValue {
+                var: "JWT_PREVIOUS_KEYS",
+                reason: "format attendu 'kid1:secret1,kid2:secret2'".to_owned(),
+            });
+        };
+        let kid = kid_raw.trim();
+        let secret = secret_raw.trim();
+        validate_kid("JWT_PREVIOUS_KEYS", kid)?;
+        if secret.len() < 32 {
+            return Err(ConfigError::InvalidValue {
+                var: "JWT_PREVIOUS_KEYS",
+                reason: format!("le secret pour kid '{kid}' doit contenir au moins 32 octets"),
+            });
+        }
+        if !seen.insert(kid.to_owned()) {
+            return Err(ConfigError::InvalidValue {
+                var: "JWT_PREVIOUS_KEYS",
+                reason: format!("identifiant kid '{kid}' dupliqué dans le trousseau JWT"),
+            });
+        }
+        keys.push((kid.to_owned(), secret.to_owned()));
+    }
+    Ok(keys)
 }
 
 fn get_opt<'a>(vars: &'a HashMap<String, String>, key: &'static str) -> Option<&'a str> {
@@ -354,6 +533,94 @@ mod tests {
             AppConfig::from_map(&bad_fmt),
             Err(ConfigError::InvalidValue {
                 var: "LOG_FORMAT",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn loads_jwt_keyring_tls_paths_and_redacts_secrets_in_debug() -> Result<(), ConfigError> {
+        let mut vars = valid_vars();
+        vars.insert("JWT_ACTIVE_KID".to_owned(), "k2-2026".to_owned());
+        vars.insert(
+            "JWT_PREVIOUS_KEYS".to_owned(),
+            "k1-2025:previous-secret-key-at-least-32-chars-ok".to_owned(),
+        );
+        vars.insert(
+            "TOKEN_SIGNING_MODE".to_owned(),
+            "ml-dsa-65-experimental".to_owned(),
+        );
+        vars.insert("TLS_CERT_PATH".to_owned(), "/etc/tls/server.crt".to_owned());
+        vars.insert("TLS_KEY_PATH".to_owned(), "/etc/tls/server.key".to_owned());
+
+        let cfg = AppConfig::from_map(&vars)?;
+        assert_eq!(cfg.jwt_active_kid, "k2-2026");
+        assert_eq!(cfg.jwt_keyring().len(), 2);
+        assert_eq!(cfg.jwt_keyring()[0].0, "k2-2026");
+        assert_eq!(cfg.jwt_keyring()[1].0, "k1-2025");
+        assert_eq!(
+            cfg.token_signing_mode,
+            TokenSigningMode::MlDsa65Experimental
+        );
+        assert_eq!(
+            cfg.tls_cert_path.as_deref(),
+            Some(std::path::Path::new("/etc/tls/server.crt"))
+        );
+        assert_eq!(
+            cfg.tls_key_path.as_deref(),
+            Some(std::path::Path::new("/etc/tls/server.key"))
+        );
+
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains("sunustock-dev-secret-key-at-least-32-chars"));
+        assert!(!dbg.contains("previous-secret-key-at-least-32-chars-ok"));
+        assert!(!dbg.contains("postgres://sunustock:secret"));
+        assert!(dbg.contains("[REDACTED]"));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_invalid_jwt_keyring_and_partial_tls_config() {
+        let mut dup_kid = valid_vars();
+        dup_kid.insert("JWT_ACTIVE_KID".to_owned(), "k1".to_owned());
+        dup_kid.insert(
+            "JWT_PREVIOUS_KEYS".to_owned(),
+            "k1:duplicate-secret-key-at-least-32-chars".to_owned(),
+        );
+        assert!(matches!(
+            AppConfig::from_map(&dup_kid),
+            Err(ConfigError::InvalidValue {
+                var: "JWT_PREVIOUS_KEYS",
+                ..
+            })
+        ));
+
+        let mut short_prev = valid_vars();
+        short_prev.insert("JWT_PREVIOUS_KEYS".to_owned(), "k0:too-short".to_owned());
+        assert!(matches!(
+            AppConfig::from_map(&short_prev),
+            Err(ConfigError::InvalidValue {
+                var: "JWT_PREVIOUS_KEYS",
+                ..
+            })
+        ));
+
+        let mut bad_mode = valid_vars();
+        bad_mode.insert("TOKEN_SIGNING_MODE".to_owned(), "rsa-1024".to_owned());
+        assert!(matches!(
+            AppConfig::from_map(&bad_mode),
+            Err(ConfigError::InvalidValue {
+                var: "TOKEN_SIGNING_MODE",
+                ..
+            })
+        ));
+
+        let mut half_tls = valid_vars();
+        half_tls.insert("TLS_CERT_PATH".to_owned(), "/etc/tls/cert.pem".to_owned());
+        assert!(matches!(
+            AppConfig::from_map(&half_tls),
+            Err(ConfigError::InvalidValue {
+                var: "TLS_KEY_PATH",
                 ..
             })
         ));

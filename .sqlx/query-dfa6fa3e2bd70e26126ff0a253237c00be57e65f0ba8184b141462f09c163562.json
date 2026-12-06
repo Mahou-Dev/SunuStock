@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE suppliers\n                SET is_active = FALSE, deleted_at = $2\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dfa6fa3e2bd70e26126ff0a253237c00be57e65f0ba8184b141462f09c163562"
+}

@@ -38,7 +38,8 @@
 | Créer / éditer un bon de commande (`brouillon`) | ✅ | ✅ | ❌ | Édition impossible après validation (`RG-14`) |
 | Valider un bon de commande (`brouillon → validé`) | ✅ | ✅ | ❌ | ≥ 1 ligne valide ; audité (`RG-14`, `RG-24`) |
 | Annuler un bon de commande (`brouillon`/`validé → annulé`) | ✅ | ✅ | ❌ | Uniquement si `received_qty == 0` + motif (`RG-14`) |
-| Enregistrer une réception (totale ou partielle) & clôturer reliquat | ✅ | ✅ | ❌ | Lot + péremption obligatoires si périssable (`RG-08`, `RG-15`) |
+| Enregistrer une réception (totale ou partielle) | ✅ | ✅ | ❌ | Lot + péremption obligatoires si périssable (`RG-08`, `RG-15`) |
+| Clôturer manuellement un reliquat de bon de commande (`close_remainder`) | ✅ | ❌ | ❌ | Motif ≥ 5 car. obligatoire, tracé dans `purchase_order_status_history` & `audit_log` (arbitrage `P4`) |
 | Exporter un bon de commande en PDF | ✅ | ✅ | ❌ | — |
 
 ### 3. Stock, Multi-dépôts & Ventes comptoir (`EP-03`)
@@ -80,7 +81,7 @@
 | :--- | :---: | :---: | :---: | :--- |
 | Consulter l'historique des règlements fournisseurs | ✅ | ✅ | ❌ | Lecture seule pour le Gestionnaire |
 | Initier un règlement fournisseur Wave sandbox | ✅ | ❌ | ❌ | BC doit être `reçu` ; clé d'idempotence (`RG-20`, `RG-21`) |
-| Déclarer un litige ou régulariser un paiement (`litige → payé`) | ✅ | ❌ | ❌ | Motif obligatoire ; solde atomiquement le BC (`RG-20`, `RG-24`) |
+| Déclarer un litige, régulariser un paiement (`litige → payé`) ou solder un BC (`/settle`) | ✅ | ❌ | ❌ | Motif obligatoire sur litige ; `/settle` exige un paiement `paid` confirmé (`RG-20`, `RG-24`, `P8`) |
 | Endpoint Webhook Wave (`POST /api/v1/webhooks/wave`) | — | — | — | Authentifié par signature **HMAC-SHA256** (pas de JWT utilisateur) |
 
 ### 7. Administration, Sécurité & Traçabilité (`EP-07`)

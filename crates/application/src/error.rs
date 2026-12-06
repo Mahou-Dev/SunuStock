@@ -30,6 +30,12 @@ pub enum AppError {
     /// Conflit métier (email déjà utilisé, dernier Admin, etc.) (409).
     #[error("{0}")]
     Conflict(String),
+    /// Charge utile trop volumineuse (ex. photo > 2 Mo) (413).
+    #[error("{0}")]
+    PayloadTooLarge(String),
+    /// Type de média non supporté (ex. fichier non image / faux JPEG) (415).
+    #[error("{0}")]
+    UnsupportedMediaType(String),
     /// Erreur de validation d'un champ d'entrée (422).
     #[error("validation échouée sur '{field}': {message}")]
     Validation {

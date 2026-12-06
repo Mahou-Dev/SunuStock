@@ -1,14 +1,39 @@
 //! Contrats DTO partagés entre le backend `SunuStock` et le futur frontend WASM (Leptos).
 
 pub mod auth;
+pub mod catalog;
 pub mod problem;
+pub mod purchasing;
+pub mod stock;
 
 pub use auth::{
     AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, LoginRequest, LogoutRequest,
     MeResponse, RefreshRequest, ResetPasswordRequest, UpdateUserRoleRequest,
     UpdateUserStatusRequest, UserDto, UserListResponse,
 };
+pub use catalog::{
+    CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto, CategoryTreeResponse,
+    CreateCategoryRequest, CreateProductRequest, ProductDto, ProductListResponse,
+    ProductPhotoResponse, UpdateCategoryRequest, UpdateProductRequest,
+};
 pub use problem::{FieldValidationError, ProblemDetails};
+pub use purchasing::{
+    CancelPurchaseOrderRequest, CreatePurchaseOrderRequest, CreateSupplierRequest, GoodsReceiptDto,
+    PurchaseOrderDto, PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse,
+    PurchaseOrderLineDto, PurchaseOrderLineInput, PurchaseOrderListResponse,
+    PurchaseOrderSummaryDto, ReceiveLineInput, ReceivePurchaseOrderRequest,
+    SettlePurchaseOrderRequest, SupplierDeletionResponse, SupplierDto, SupplierListResponse,
+    UpdatePurchaseOrderRequest, UpdateSupplierRequest, ValidatePurchaseOrderRequest,
+};
+pub use stock::{
+    BatchAllocationDto, CancelInventoryRequest, CancelTransferRequest,
+    CreateInventorySessionRequest, CreateSaleRequest, CreateTransferRequest, InventoryCountLineDto,
+    InventoryCountLineInput, InventorySessionDto, ReceiveTransferRequest,
+    RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest, SaleDto,
+    SaleLineDto, SaleLineInput, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
+    StockMovementDto, StockMovementListResponse, StockMutationResponse, TransferDto,
+    TransferLineDto, TransferLineInput, TransferListResponse, ValidateInventoryRequest,
+};
 
 use serde::{Deserialize, Serialize};
 

@@ -1,0 +1,121 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            pol.id,\n            pol.product_id,\n            p.sku AS product_sku,\n            p.name AS product_name,\n            p.unit::TEXT AS \"product_unit!\",\n            p.is_perishable,\n            (pol.ordered_quantity * 1000)::BIGINT AS \"ordered_millis!\",\n            (pol.received_quantity * 1000)::BIGINT AS \"received_millis!\",\n            pol.unit_cost_centimes,\n            pol.vat_rate_bps\n        FROM purchase_order_lines pol\n        INNER JOIN products p ON p.id = pol.product_id\n        WHERE pol.purchase_order_id = $1\n        ORDER BY pol.id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "product_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "product_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "product_sku",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "product_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "product_unit!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_perishable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "is_perishable"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "ordered_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "received_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "unit_cost_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "unit_cost_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "vat_rate_bps",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "vat_rate_bps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "fdab672da2dad2d1eb1a2816c77ba6fb8c2bdf149d3f78ce00368ac6b495f847"
+}

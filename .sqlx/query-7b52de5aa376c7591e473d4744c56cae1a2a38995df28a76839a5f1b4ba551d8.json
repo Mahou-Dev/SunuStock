@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id\n        FROM transfers\n        WHERE ($1::TEXT IS NULL OR status = $1::TEXT::transfer_status)\n          AND ($2::UUID IS NULL OR source_warehouse_id = $2 OR destination_warehouse_id = $2)\n        ORDER BY created_at DESC, id DESC\n        LIMIT 100\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7b52de5aa376c7591e473d4744c56cae1a2a38995df28a76839a5f1b4ba551d8"
+}

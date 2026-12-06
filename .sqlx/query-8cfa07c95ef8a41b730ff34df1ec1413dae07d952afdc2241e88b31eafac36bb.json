@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE products\n                SET\n                    sku = $2,\n                    barcode = $3,\n                    name = $4,\n                    description = $5,\n                    category_id = $6,\n                    unit = $7::TEXT::unit_of_measure,\n                    allow_fractional = $8,\n                    purchase_pack_label = $9,\n                    purchase_pack_factor = ($10::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                    avg_purchase_price_centimes = $11,\n                    sale_price_centimes = $12,\n                    vat_rate_bps = $13,\n                    min_stock_threshold = ($14::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                    is_perishable = $15\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Varchar",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int2",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8cfa07c95ef8a41b730ff34df1ec1413dae07d952afdc2241e88b31eafac36bb"
+}

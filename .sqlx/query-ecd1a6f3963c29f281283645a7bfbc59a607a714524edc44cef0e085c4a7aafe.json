@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE transfers\n        SET status = 'cancelled'::transfer_status,\n            cancelled_by = $2,\n            cancelled_at = $3,\n            cancellation_reason = $4,\n            version = version + 1\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ecd1a6f3963c29f281283645a7bfbc59a607a714524edc44cef0e085c4a7aafe"
+}

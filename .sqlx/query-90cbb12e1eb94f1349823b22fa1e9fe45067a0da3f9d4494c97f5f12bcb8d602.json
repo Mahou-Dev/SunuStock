@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE purchase_orders\n        SET status = $2::TEXT::purchase_order_status,\n            received_at = COALESCE($3, received_at),\n            version = $4\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "90cbb12e1eb94f1349823b22fa1e9fe45067a0da3f9d4494c97f5f12bcb8d602"
+}

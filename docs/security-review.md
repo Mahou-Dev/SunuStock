@@ -64,3 +64,34 @@
 | **V7.4.1** | Erreurs normalisées sans exposition de stacktrace ni détail SQL | **Fait** | `ApiError` (`crates/api/src/error.rs`) au format **RFC 7807** (`application/problem+json`) ; les erreurs `Internal` sont loggées côté serveur et masquées au client. | — |
 | **V14.4 / HTTP** | CORS restrictif & en-têtes de sécurité | **Fait** | `CorsLayer` piloté par `CORS_ALLOWED_ORIGINS` (zéro `*`) + `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cache-Control: no-store` sur `/api/v1/auth/*`. | Ajouter `Strict-Transport-Security` (HSTS) au niveau du reverse-proxy TLS (Caddy/Nginx) en production et désactiver `/swagger-ui` en production (`APP_ENV=production`). |
 | **V14.2** | Audit continu des dépendances | **Fait** | `cargo deny check` + `cargo audit` exécutés dans `just lint` et `.github/workflows/ci.yml` ; `unsafe_code = "forbid"`. | — |
+
+---
+
+## Niveau de sécurité post-quantique
+
+> **Mise à jour** : 2026-12-06 · **Branche** : `feature/pq-readiness` · **Références** : [Inventaire cryptographique](crypto-inventory.md) et [ADR-0006](adr/0006-agilite-cryptographique-et-post-quantique.md).
+
+Cette évaluation distingue explicitement ce qui est **prouvé dans le code**, ce qui **dépend de tiers**, et ce qui **reste hors périmètre** afin d'éviter toute surpromesse.
+
+### 1. Couvert et vérifié par SunuStock
+
+| Domaine | Mesure en place | Preuve / Test |
+| :--- | :--- | :--- |
+| **Échange de clés TLS 1.3 (anti-HNDL)** | `rustls =0.23.46` + `aws-lc-rs =1.19.0` avec priorité explicite `[X25519MLKEM768, X25519, SECP256R1, SECP384R1]` (API HTTPS natif optionnel via `TLS_CERT_PATH`/`TLS_KEY_PATH` + client DB `sqlx` `tls-rustls-aws-lc-rs`). | Tests `negotiates_hybrid_x25519_mlkem768_group_over_tls13`, `tls_native_server_negotiates_hybrid_x25519_mlkem768_and_serves_health` et script `./scripts/verify-tls-pq.sh` (`OpenSSL 3.5.9` → `Negotiated TLS1.3 group: X25519MLKEM768`). |
+| **JWT & rotation de clés** | `HS256` avec secret ≥ 256 bits (résistant Shor & ≥ 128 bits Grover, TTL 15 min, exposition HNDL nulle) + en-tête `alg` & `kid` obligatoire + trousseau multi-clés (`JWT_ACTIVE_KID`, `JWT_PREVIOUS_KEYS`). | Tests `jwt_enforces_kid_and_supports_zero_downtime_key_rotation` et `jwt_kid_header_and_zero_downtime_key_rotation_e2e` (rejet de jetons sans `kid`, rotation 3 phases sans coupure). |
+| **Agilité mots de passe** | Format versionné `v1:argon2id-owasp2024:$argon2id$...` compatible avec les anciens PHC bruts (`legacy:argon2id-phc`), migration transparente au login + trace `AUTH_PASSWORD_REHASHED` dans `audit_log`. | Tests `argon2id_hashes_verifies_and_detects_rehash_across_profiles`, `login_transparently_migrates_legacy_password_hash_and_logs_audit` et `transparent_argon2id_password_rehash_from_legacy_phc_on_login_e2e`. |
+| **Agilité chiffrement de données** | Port `DataCipher` + enveloppe JSON auto-descriptive `VersionedCiphertext` (AAD composite anti-downgrade) + `Aes256GcmDataCipher` (`v1:aes-256-gcm`, rotation par `kid`). | Test `aes256_gcm_versioned_cipher_supports_rotation_and_tamper_detection`. |
+| **Banc expérimental PQ (`pq-experimental`)** | Désactivé par défaut (`Cargo` feature + `TOKEN_SIGNING_MODE=ml-dsa-65-experimental`) : `MlDsa65TokenService` (FIPS 204, mesuré à **4 661 octets**, `sign=2,16 ms`, `verify=0,65 ms` en `--release`) et `HybridPqBackupCipher` (`X25519 + ML-KEM-768 + HKDF-SHA256 + AES-256-GCM`). **Explicitement déconseillé en production** (crates `0.x` non auditées). | Tests `ml_dsa_65_signs_verifies_rotates_and_measures_size_and_latency`, `hybrid_x25519_mlkem768_aes256gcm_roundtrip_and_tamper_resistance` et `ml_dsa_65_drop_in_http_auth_and_hybrid_backup_cipher_e2e`. |
+| **Gouvernance dépendances** | Versions exactes épinglées (`=x.y.z`) pour 100 % des crates cryptographiques ; `cargo deny`, `cargo audit` et `clippy --all-features` en CI. | `Cargo.toml`, `deny.toml`, `.github/workflows/ci.yml`. |
+
+### 2. Dépend de l'hébergeur ou de tiers externes
+
+- **Reverse-proxy / CDN de production** : si `sunustock-api` n'est pas exposée en TLS natif, la négociation `X25519MLKEM768` dépend du proxy amont (Caddy Go ≥ 1.24, Nginx + OpenSSL ≥ 3.5, Cloudflare PQ) et doit être auditée via `./scripts/verify-tls-pq.sh <hote:443> <sni>`.
+- **Serveur PostgreSQL 16** : le client `sqlx` propose désormais `X25519MLKEM768`, mais le serveur PostgreSQL hébergé doit disposer d'OpenSSL ≥ 3.5 et du TLS activé (`sslmode=verify-full`) pour le négocier effectivement.
+- **Tiers Wave / SMTP / SMS** : la pile TLS sortante dépend du serveur distant, et l'algorithme du webhook Wave (`HMAC-SHA256`) est imposé par Wave.
+
+### 3. Non couvert aujourd'hui (limites assumées)
+
+- **Certificats X.509 WebPKI** : toujours signés en `ECDSA` / `RSA` (aucune chaîne publique `ML-DSA` déployée par Let's Encrypt / navigateurs à ce jour). Protège la confidentialité face au HNDL, pas l'authentification WebPKI face à un CRQC actif futur.
+- **Chiffrement PQ en production des sauvegardes / exports** : `HybridPqBackupCipher` reste expérimental (`pq-experimental`) en attendant l'audit et la stabilisation `1.0` des crates RustCrypto PQ et le développement du module d'exports (P12).
+- **Ancrage externe de `audit_log`** : la chaîne `SHA-256` est résistante à Grover mais demeure recalculable par un attaquant détenant un accès `SUPERUSER` PostgreSQL tant qu'un ancrage hors-base n'est pas ajouté.

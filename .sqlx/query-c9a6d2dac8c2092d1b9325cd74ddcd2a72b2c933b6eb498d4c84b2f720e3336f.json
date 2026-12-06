@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO sales (\n            id, receipt_number, warehouse_id, seller_id, payment_method, status,\n            subtotal_centimes, discount_centimes, vat_centimes, total_centimes,\n            idempotency_key, origin, sold_at, created_at\n        )\n        VALUES (\n            $1, $2, $3, $4, $5::TEXT::payment_method, 'completed'::sale_status,\n            $6, $7, $8, $9, $10, 'online'::sale_origin, $11, $11\n        )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c9a6d2dac8c2092d1b9325cd74ddcd2a72b2c933b6eb498d4c84b2f720e3336f"
+}

@@ -2,10 +2,36 @@
 
 use crate::error::AppError;
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use sunustock_domain::{
     AuditEntry, BoxFuture, Email, RefreshTokenRecord, Role, UserAccount, UserId,
 };
 use uuid::Uuid;
+
+pub use crate::catalog_ports::{
+    ArchivedFilter, CategoryRepository, DEFAULT_PRODUCTS_LIMIT, FileStorage, LoadedFile,
+    MAX_PRODUCTS_LIMIT, PhotoProcessor, ProcessedPhoto, ProductCursor, ProductListQuery,
+    ProductPage, ProductRepository, ProductSortField, ProductWithStock, SortOrder, StockScope,
+    WarehouseAccessRepository,
+};
+pub use crate::purchasing_ports::{
+    CancelPurchaseOrderCommand, CreatePurchaseOrderCommand, DEFAULT_PURCHASING_LIMIT,
+    MAX_PURCHASING_LIMIT, NewOrderLineCommand, PaymentStatusProvider, PurchaseOrderCursor,
+    PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork,
+    ReceiveLineCommand, ReceivePurchaseOrderCommand, SettlePurchaseOrderCommand, SupplierCursor,
+    SupplierListQuery, SupplierPage, SupplierRepository, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, ValidatePurchaseOrderCommand,
+};
+pub use crate::stock_ports::{
+    CancelInventoryCommand, CancelTransferCommand, CreateSaleCommand, CreateTransferCommand,
+    DEFAULT_STOCK_MOVEMENTS_LIMIT, DomainEventOutboxConsumer, DomainEventPublisher,
+    IDEMPOTENCY_TTL_HOURS, InventoryCountLineCommand, InventoryRepository,
+    MAX_STOCK_MOVEMENTS_LIMIT, OpenInventoryCommand, OutboxEventRecord, ReceiveTransferCommand,
+    RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand, SaleLineCommand,
+    StockLevelFilter, StockMovementCursor, StockMovementPage, StockMovementQuery, StockRepository,
+    StockUnitOfWork, TransferLineCommand, TransferListFilter, TransferRepository,
+    ValidateInventoryCommand,
+};
 
 /// Horloge injectable pour tester le verrouillage et l'expiration de manière déterministe.
 pub trait Clock: Send + Sync {
@@ -13,16 +39,70 @@ pub trait Clock: Send + Sync {
     fn now(&self) -> DateTime<Utc>;
 }
 
-/// Port de hachage et vérification sécurisée des mots de passe (`Argon2id`).
+/// Port de hachage et vérification sécurisée des mots de passe (`Argon2id` versionné agile).
 pub trait PasswordHasher: Send + Sync {
-    /// Hache un mot de passe en clair avec sel aléatoire.
+    /// Identifiant versionné de l'algorithme / profil actif (ex. `v1:argon2id-owasp2024`).
+    fn active_algorithm_id(&self) -> &'static str {
+        "v1:argon2id-owasp2024"
+    }
+
+    /// Extrait l'identifiant d'algorithme d'un hash persisté (pour journalisation d'audit sans secret).
+    fn identify_algorithm<'a>(&self, password_hash: &'a str) -> &'a str {
+        if let Some(rest) = password_hash.strip_prefix("v1:")
+            && let Some((alg, _)) = rest.split_once(':')
+        {
+            return alg;
+        }
+        if password_hash.starts_with("$argon2id$") {
+            return "legacy:argon2id-phc";
+        }
+        "unknown"
+    }
+
+    /// Indique si le hash stocké doit être migré de façon transparente vers le profil actif.
+    fn needs_rehash(&self, _password_hash: &str) -> bool {
+        false
+    }
+
+    /// Hache un mot de passe en clair avec sel aléatoire et identifiant d'algorithme versionné.
     fn hash(&self, password: &str) -> Result<String, AppError>;
 
-    /// Vérifie un mot de passe en clair contre un hash PHC persisté.
+    /// Vérifie un mot de passe en clair contre un hash persisté (versionné ou PHC legacy).
     fn verify(&self, password: &str, password_hash: &str) -> Result<bool, AppError>;
 
     /// Exécute une vérification factice en temps comparable pour éviter l'énumération d'emails.
     fn verify_dummy(&self, password: &str);
+}
+
+/// Enveloppe chiffrée auto-descriptive et versionnée garantissant l'agilité cryptographique.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionedCiphertext {
+    /// Version du format d'enveloppe (`1`).
+    pub version: u8,
+    /// Identifiant canonique de la suite cryptographique
+    /// (ex. `v1:aes-256-gcm` ou `v1:x25519-mlkem768-hkdf-sha256-aes256gcm`).
+    pub algorithm: String,
+    /// Identifiant de la clé (`kid`) utilisée pour le chiffrement / encapsulation.
+    pub key_id: String,
+    /// En-tête KEM optionnel (ex. clés publiques / encapsulations hybrides encodées en base64url).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kem_header: Option<String>,
+    /// Nonce AEAD encodé en base64url sans padding.
+    pub nonce_b64: String,
+    /// Texte chiffré authentifié (ciphertext + tag) encodé en base64url sans padding.
+    pub ciphertext_b64: String,
+}
+
+/// Port hexagonal de chiffrement / déchiffrement agile avec données associées authentifiées (`AAD`).
+pub trait DataCipher: Send + Sync {
+    /// Identifiant canonique de l'algorithme actif utilisé à l'émission.
+    fn algorithm_id(&self) -> &'static str;
+
+    /// Chiffre `plaintext` en liant cryptographiquement `aad` et les métadonnées d'enveloppe.
+    fn encrypt(&self, plaintext: &[u8], aad: &[u8]) -> Result<VersionedCiphertext, AppError>;
+
+    /// Déchiffre et authentifie `envelope` en vérifiant `aad`, `algorithm` et `key_id`.
+    fn decrypt(&self, envelope: &VersionedCiphertext, aad: &[u8]) -> Result<Vec<u8>, AppError>;
 }
 
 /// Claims minimaux extraits d'un access token JWT validé.
