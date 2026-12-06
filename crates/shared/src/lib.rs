@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod catalog;
 pub mod problem;
+pub mod purchasing;
 
 pub use auth::{
     AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, LoginRequest, LogoutRequest,
@@ -15,6 +16,14 @@ pub use catalog::{
     ProductPhotoResponse, UpdateCategoryRequest, UpdateProductRequest,
 };
 pub use problem::{FieldValidationError, ProblemDetails};
+pub use purchasing::{
+    CancelPurchaseOrderRequest, CreatePurchaseOrderRequest, CreateSupplierRequest, GoodsReceiptDto,
+    PurchaseOrderDto, PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse,
+    PurchaseOrderLineDto, PurchaseOrderLineInput, PurchaseOrderListResponse,
+    PurchaseOrderSummaryDto, ReceiveLineInput, ReceivePurchaseOrderRequest,
+    SettlePurchaseOrderRequest, SupplierDeletionResponse, SupplierDto, SupplierListResponse,
+    UpdatePurchaseOrderRequest, UpdateSupplierRequest, ValidatePurchaseOrderRequest,
+};
 
 use serde::{Deserialize, Serialize};
 
