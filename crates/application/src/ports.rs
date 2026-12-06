@@ -22,6 +22,16 @@ pub use crate::purchasing_ports::{
     SupplierListQuery, SupplierPage, SupplierRepository, UnavailablePaymentStatusProvider,
     UpdatePurchaseOrderCommand, ValidatePurchaseOrderCommand,
 };
+pub use crate::stock_ports::{
+    CancelInventoryCommand, CancelTransferCommand, CreateSaleCommand, CreateTransferCommand,
+    DEFAULT_STOCK_MOVEMENTS_LIMIT, DomainEventOutboxConsumer, DomainEventPublisher,
+    IDEMPOTENCY_TTL_HOURS, InventoryCountLineCommand, InventoryRepository,
+    MAX_STOCK_MOVEMENTS_LIMIT, OpenInventoryCommand, OutboxEventRecord, ReceiveTransferCommand,
+    RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand, SaleLineCommand,
+    StockLevelFilter, StockMovementCursor, StockMovementPage, StockMovementQuery, StockRepository,
+    StockUnitOfWork, TransferLineCommand, TransferListFilter, TransferRepository,
+    ValidateInventoryCommand,
+};
 
 /// Horloge injectable pour tester le verrouillage et l'expiration de manière déterministe.
 pub trait Clock: Send + Sync {
