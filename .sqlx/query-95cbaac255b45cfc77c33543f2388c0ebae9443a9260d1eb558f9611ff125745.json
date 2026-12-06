@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO inventory_count_lines (\n                id, session_id, product_id, batch_id,\n                theoretical_quantity, counted_quantity, variance_quantity,\n                unit_cost_centimes, variance_value_centimes, reason, counted_by, counted_at\n            )\n            VALUES (\n                $1, $2, $3, $4,\n                ($5::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                ($6::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                ($7::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),\n                $8, $9, $10, $11, $12\n            )\n            ON CONFLICT (session_id, product_id, batch_id)\n            DO UPDATE SET\n                theoretical_quantity = EXCLUDED.theoretical_quantity,\n                counted_quantity = EXCLUDED.counted_quantity,\n                variance_quantity = EXCLUDED.variance_quantity,\n                unit_cost_centimes = EXCLUDED.unit_cost_centimes,\n                variance_value_centimes = EXCLUDED.variance_value_centimes,\n                reason = EXCLUDED.reason,\n                counted_by = EXCLUDED.counted_by,\n                counted_at = EXCLUDED.counted_at\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95cbaac255b45cfc77c33543f2388c0ebae9443a9260d1eb558f9611ff125745"
+}

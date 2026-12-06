@@ -1,0 +1,203 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            t.id,\n            t.reference,\n            t.source_warehouse_id,\n            ws.code AS source_warehouse_code,\n            t.destination_warehouse_id,\n            wd.code AS destination_warehouse_code,\n            t.status::TEXT AS \"status!\",\n            t.version,\n            t.requested_by,\n            t.received_by,\n            t.cancelled_by,\n            t.notes,\n            t.cancellation_reason,\n            t.shipped_at,\n            t.received_at,\n            t.cancelled_at\n        FROM transfers t\n        JOIN warehouses ws ON ws.id = t.source_warehouse_id\n        JOIN warehouses wd ON wd.id = t.destination_warehouse_id\n        WHERE t.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reference",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "reference"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source_warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "source_warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "source_warehouse_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "destination_warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "destination_warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "destination_warehouse_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "requested_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "requested_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "received_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "received_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "cancelled_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "cancelled_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "cancellation_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "cancellation_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "shipped_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "shipped_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "received_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "cancelled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "transfers",
+            "name": "cancelled_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "aa01fb9df09e929c92dd8833434354cefbc028f4beb3623eb317f6acec7f3a3c"
+}

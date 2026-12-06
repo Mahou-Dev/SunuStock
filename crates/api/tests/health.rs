@@ -9,23 +9,29 @@ use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
 use sunustock_application::{
-    AppError, AuditLogRepository, AuthService, CancelPurchaseOrderCommand, CatalogService,
-    CategoryRepository, CreatePurchaseOrderCommand, FileStorage, HealthService, LoadedFile,
-    NewUserRecord, PhotoProcessor, ProcessedPhoto, ProductListQuery, ProductPage,
-    ProductRepository, ProductWithStock, PurchaseOrderListQuery, PurchaseOrderPage,
-    PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork, ReceivePurchaseOrderCommand,
-    RefreshTokenRepository, SettlePurchaseOrderCommand, StockScope, SupplierListQuery,
-    SupplierPage, SupplierRepository, UnavailablePaymentStatusProvider, UpdatePurchaseOrderCommand,
-    UserRepository, ValidatePurchaseOrderCommand, WarehouseAccessRepository,
+    AppError, AuditLogRepository, AuthService, CancelInventoryCommand, CancelPurchaseOrderCommand,
+    CancelTransferCommand, CatalogService, CategoryRepository, CreatePurchaseOrderCommand,
+    CreateSaleCommand, CreateTransferCommand, FileStorage, HealthService, InventoryRepository,
+    LoadedFile, NewUserRecord, OpenInventoryCommand, PhotoProcessor, ProcessedPhoto,
+    ProductListQuery, ProductPage, ProductRepository, ProductWithStock, PurchaseOrderListQuery,
+    PurchaseOrderPage, PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork,
+    ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecordAdjustmentCommand,
+    RecordInventoryCountsCommand, RecordOutputCommand, RefreshTokenRepository,
+    SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage, StockMovementQuery,
+    StockRepository, StockScope, StockService, StockUnitOfWork, SupplierListQuery, SupplierPage,
+    SupplierRepository, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
+    ValidatePurchaseOrderCommand, WarehouseAccessRepository,
 };
 use sunustock_domain::{
     AuditEntry, Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, DomainError, Email,
-    Product, ProductId, PurchaseOrderId, ReadinessProbe, RefreshTokenRecord, Role, Supplier,
-    SupplierId, UserAccount, UserId, WarehouseId,
+    InventorySessionId, Product, ProductId, PurchaseOrderId, ReadinessProbe, RefreshTokenRecord,
+    Role, Supplier, SupplierId, TransferId, UserAccount, UserId, WarehouseId,
 };
 use sunustock_infrastructure::{Argon2PasswordHasher, JwtTokenService, SystemClock};
 use sunustock_shared::{
-    HealthResponse, PurchaseOrderDto, PurchaseOrderHistoryResponse, ReadinessResponse,
+    HealthResponse, InventorySessionDto, PurchaseOrderDto, PurchaseOrderHistoryResponse,
+    ReadinessResponse, SaleDto, StockLevelDto, StockMutationResponse, TransferDto,
 };
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -332,6 +338,109 @@ impl PurchasingUnitOfWork for NoopPurchasingUow {
     }
 }
 
+struct NoopStockRepo;
+impl StockRepository for NoopStockRepo {
+    fn list_levels(
+        &self,
+        _: StockLevelFilter,
+    ) -> BoxFuture<'_, Result<Vec<StockLevelDto>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn list_movements(
+        &self,
+        _: StockMovementQuery,
+    ) -> BoxFuture<'_, Result<StockMovementPage, AppError>> {
+        Box::pin(async {
+            Ok(StockMovementPage {
+                items: vec![],
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+}
+
+struct NoopTransfers;
+impl TransferRepository for NoopTransfers {
+    fn list(&self, _: TransferListFilter) -> BoxFuture<'_, Result<Vec<TransferDto>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn find_by_id(&self, _: TransferId) -> BoxFuture<'_, Result<Option<TransferDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+struct NoopInventories;
+impl InventoryRepository for NoopInventories {
+    fn find_by_id(
+        &self,
+        _: InventorySessionId,
+    ) -> BoxFuture<'_, Result<Option<InventorySessionDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+struct NoopStockUow;
+impl StockUnitOfWork for NoopStockUow {
+    fn create_sale(&self, _: CreateSaleCommand) -> BoxFuture<'_, Result<SaleDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn record_output(
+        &self,
+        _: RecordOutputCommand,
+    ) -> BoxFuture<'_, Result<StockMutationResponse, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn record_adjustment(
+        &self,
+        _: RecordAdjustmentCommand,
+    ) -> BoxFuture<'_, Result<StockMutationResponse, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn create_transfer(
+        &self,
+        _: CreateTransferCommand,
+    ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn receive_transfer(
+        &self,
+        _: ReceiveTransferCommand,
+    ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn cancel_transfer(
+        &self,
+        _: CancelTransferCommand,
+    ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn open_inventory(
+        &self,
+        _: OpenInventoryCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn record_inventory_counts(
+        &self,
+        _: RecordInventoryCountsCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn validate_inventory(
+        &self,
+        _: ValidateInventoryCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn cancel_inventory(
+        &self,
+        _: CancelInventoryCommand,
+    ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+}
+
 fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
     let probe = Arc::new(StubProbe {
         healthy: db_healthy,
@@ -363,11 +472,20 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopAudit),
         Arc::new(SystemClock),
     );
+    let stock = StockService::new(
+        Arc::new(NoopStockRepo),
+        Arc::new(NoopTransfers),
+        Arc::new(NoopInventories),
+        Arc::new(NoopStockUow),
+        Arc::new(NoopWarehouses),
+        Arc::new(SystemClock),
+    );
     Ok(build_router(AppState::new(
         health,
         auth,
         catalog,
         purchasing,
+        stock,
         SecurityHttpConfig::default(),
     )))
 }

@@ -9,6 +9,7 @@ pub mod media;
 pub mod pq_experimental;
 pub mod purchasing_repos;
 pub mod security;
+pub mod stock;
 pub mod telemetry;
 pub mod tls;
 
@@ -33,6 +34,10 @@ pub use security::{
     DEFAULT_JWT_KID, DEFAULT_PASSWORD_ALGORITHM_ID, JwtTokenService, SystemClock,
 };
 pub use sqlx::PgPool;
+pub use stock::{
+    PgInventoryRepository, PgOutboxConsumer, PgStockRepository, PgStockUnitOfWork,
+    PgTransferRepository, StockMidTxHook,
+};
 pub use telemetry::init_tracing;
 pub use tls::{
     build_pq_tls_client_config, build_pq_tls_server_config_from_files,

@@ -11,13 +11,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AuthService, CatalogService, Clock, HealthService, PurchasingService,
+    AuthService, CatalogService, Clock, HealthService, PurchasingService, StockService,
     UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgProductRepository, PgPurchaseOrderRepository,
-    PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgSupplierRepository, PgUserRepository,
+    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgProductRepository,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
+    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
     PgWarehouseAccessRepository, PostgresReadinessProbe,
 };
 use sunustock_shared::{AuthTokensResponse, MeResponse, UserDto, UserListResponse};
@@ -70,6 +71,14 @@ fn build_test_app(
         Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
+    let stock = StockService::new(
+        Arc::new(PgStockRepository::new(pool.clone())),
+        Arc::new(PgTransferRepository::new(pool.clone())),
+        Arc::new(PgInventoryRepository::new(pool.clone())),
+        Arc::new(PgStockUnitOfWork::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock.clone(),
+    );
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
@@ -95,6 +104,7 @@ fn build_test_app(
         auth.clone(),
         catalog,
         purchasing,
+        stock,
         security,
     ));
     Ok((router, auth))

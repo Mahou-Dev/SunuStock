@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE inventory_sessions\n        SET status = 'counting'::inventory_session_status,\n            version = version + 1\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e20575308c54990aaf87ec0e9daba21de57c812f73a76763f45599ba931eb5f4"
+}

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT next_document_number($1, $2, $3) AS \"doc_num!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "doc_num!",
+        "type_info": "Varchar",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9344f80e10182243c5c8e5a2688b5e7fdfbbd13e05daccf67e3c57a97805dd35"
+}

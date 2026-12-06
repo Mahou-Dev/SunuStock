@@ -53,7 +53,7 @@ impl fmt::Display for CategoryId {
 }
 
 /// Identifiant fortement typé d'un produit (`UUIDv7`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ProductId(Uuid);
 
@@ -90,7 +90,7 @@ impl fmt::Display for ProductId {
 }
 
 /// Identifiant fortement typé d'un dépôt (`UUIDv7`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct WarehouseId(Uuid);
 

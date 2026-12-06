@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (min_threshold * 1000)::BIGINT AS \"min_threshold_millis?\"\n        FROM alert_rules\n        WHERE rule_type = 'low_stock'::alert_rule_type\n          AND is_active = TRUE\n          AND product_id = $1\n          AND (warehouse_id = $2 OR warehouse_id IS NULL)\n        ORDER BY warehouse_id NULLS LAST\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min_threshold_millis?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3659a9e4b94537a0a489f92bc9df8ba0645a8840a1cbd08490e41f4920ada685"
+}

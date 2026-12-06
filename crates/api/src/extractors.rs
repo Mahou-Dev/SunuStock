@@ -209,6 +209,47 @@ impl PermissionRequirement for PermSupplierPaymentManage {
     const REQUIRED: Permission = Permission::SupplierPaymentManage;
 }
 
+/// Exige la permission `Permission::StockRead`.
+pub struct PermStockRead;
+impl PermissionRequirement for PermStockRead {
+    const REQUIRED: Permission = Permission::StockRead;
+}
+
+/// Exige la permission `Permission::StockMovementsRead`.
+pub struct PermStockMovementsRead;
+impl PermissionRequirement for PermStockMovementsRead {
+    const REQUIRED: Permission = Permission::StockMovementsRead;
+}
+
+/// Exige la permission `Permission::SaleCreate`.
+pub struct PermSaleCreate;
+impl PermissionRequirement for PermSaleCreate {
+    const REQUIRED: Permission = Permission::SaleCreate;
+}
+
+/// Exige la permission `Permission::StockLossAndAdjustment`.
+pub struct PermStockLossAndAdjustment;
+impl PermissionRequirement for PermStockLossAndAdjustment {
+    const REQUIRED: Permission = Permission::StockLossAndAdjustment;
+}
+
+/// Exige la permission `Permission::StockTransfer`.
+pub struct PermStockTransfer;
+impl PermissionRequirement for PermStockTransfer {
+    const REQUIRED: Permission = Permission::StockTransfer;
+}
+
+/// Extrait l'en-tête HTTP optionnel `Idempotency-Key`.
+#[must_use]
+pub fn extract_idempotency_key(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
 /// Garde déclaratif Axum vérifiant l'authentification puis une permission de `docs/permissions-matrix.md`.
 pub struct RequirePermission<P: PermissionRequirement>(
     pub AuthenticatedPrincipal,

@@ -24,13 +24,14 @@ use sunustock_api::{
 #[cfg(feature = "pq-experimental")]
 use sunustock_application::DataCipher;
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PasswordHasher, PurchasingService, TokenService,
-    UnavailablePaymentStatusProvider,
+    AuthService, CatalogService, HealthService, PasswordHasher, PurchasingService, StockService,
+    TokenService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgProductRepository, PgPurchaseOrderRepository,
-    PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgSupplierRepository, PgUserRepository,
+    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgProductRepository,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
+    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
     PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock, build_pq_tls_client_config,
     build_pq_tls_server_config_from_pem, install_pq_crypto_provider,
 };
@@ -72,6 +73,14 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
         Arc::new(PgAuditLogRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let stock = StockService::new(
+        Arc::new(PgStockRepository::new(pool.clone())),
+        Arc::new(PgTransferRepository::new(pool.clone())),
+        Arc::new(PgInventoryRepository::new(pool.clone())),
+        Arc::new(PgStockUnitOfWork::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock,
     );
     let health = HealthService::new(
@@ -91,6 +100,7 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         auth.clone(),
         catalog,
         purchasing,
+        stock,
         security,
     ));
     (router, auth)

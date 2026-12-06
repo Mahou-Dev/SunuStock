@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod catalog;
 pub mod purchasing;
+pub mod stock;
 
 pub use auth::{
     AuditEntry, Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy,
@@ -22,6 +23,15 @@ pub use purchasing::{
     PurchaseOrderTotals, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName,
     TaxRate, compute_purchase_order_totals, recalculate_cump, validate_mandatory_reason,
     validate_receipt_batch,
+};
+pub use stock::{
+    BatchId, ComputedSaleLine, ComputedSaleTotals, DiscountRate, DomainEvent, EXPIRY_CRITICAL_DAYS,
+    EXPIRY_WARNING_DAYS, InventoryLineVariance, InventoryReference, InventorySessionId,
+    InventorySessionStatus, Lot, LotAllocation, MIN_MOVEMENT_REASON_LEN, MovementReason,
+    MovementType, OutputKind, PaymentMethod, SELLER_MAX_DISCOUNT_BPS, SaleId, SaleReceiptNumber,
+    SignedQuantity, StockLevel, StockMovementId, TransferId, TransferReference, TransferStatus,
+    allocate_fefo, compute_inventory_line_variance, compute_sale_line, compute_sale_totals,
+    ensure_distinct_warehouses, evaluate_lot_near_expiry,
 };
 
 use std::future::Future;
@@ -167,6 +177,71 @@ pub enum DomainError {
     /// Date de péremption fournie pour un produit non périssable (`RG-08`).
     #[error("un produit non périssable ({0}) ne peut pas avoir de date de péremption")]
     UnexpectedExpiryForNonPerishable(ProductId),
+    /// Type de mouvement inconnu.
+    #[error("type de mouvement de stock invalide: {0}")]
+    InvalidMovementType(String),
+    /// Signe de quantité incohérent avec le type de mouvement (`RG-07`).
+    #[error(
+        "quantité signée ({signed_millis}) incohérente avec le type de mouvement '{movement_type}'"
+    )]
+    InvalidSignedQuantityForMovement {
+        movement_type: MovementType,
+        signed_millis: i64,
+    },
+    /// Quantité fractionnaire interdite sur un produit non fractionnable (`RG-05`).
+    #[error("les quantités fractionnaires sont interdites pour le produit {0}")]
+    FractionalQuantityNotAllowed(ProductId),
+    /// Stock disponible (non périmé) insuffisant (`RG-06`, `RG-09`).
+    #[error(
+        "stock insuffisant pour le produit {product_id} : demandé {requested_millis} millièmes, disponible valide {available_millis} millièmes (périmé exclu : {expired_millis} millièmes)"
+    )]
+    InsufficientStock {
+        product_id: ProductId,
+        requested_millis: i64,
+        available_millis: i64,
+        expired_millis: i64,
+    },
+    /// Transfert entre un dépôt et lui-même interdit (`RG-16`).
+    #[error("un transfert inter-dépôts exige deux dépôts différents ({0})")]
+    TransferSameWarehouse(WarehouseId),
+    /// Statut de transfert inconnu.
+    #[error("statut de transfert invalide: {0}")]
+    InvalidTransferStatus(String),
+    /// Transition de statut illégale sur un transfert (`RG-16`).
+    #[error("transition de statut interdite sur le transfert : {from} -> {to}")]
+    InvalidTransferTransition {
+        from: TransferStatus,
+        to: TransferStatus,
+    },
+    /// Statut de session d'inventaire inconnu.
+    #[error("statut de session d'inventaire invalide: {0}")]
+    InvalidInventorySessionStatus(String),
+    /// Transition de statut illégale sur une session d'inventaire.
+    #[error("transition de statut interdite sur la session d'inventaire : {from} -> {to}")]
+    InvalidInventoryTransition {
+        from: InventorySessionStatus,
+        to: InventorySessionStatus,
+    },
+    /// Validation d'une session d'inventaire sans aucune ligne de comptage.
+    #[error("impossible de valider une session d'inventaire sans aucun comptage enregistré")]
+    EmptyInventorySession,
+    /// Moyen de paiement comptant invalide (`RG-12`).
+    #[error("moyen de paiement invalide: {0}")]
+    InvalidPaymentMethod(String),
+    /// Taux de remise hors bornes `0..=10000` bps (`RG-11`).
+    #[error("taux de remise invalide (attendu 0..=10000 bps): {0}")]
+    InvalidDiscountRate(i16),
+    /// Plafond de remise dépassé pour le rôle Vendeur (`RG-11` : max 10 %).
+    #[error(
+        "remise de {requested_bps} bps refusée pour un Vendeur (plafond maximal : {max_bps} bps)"
+    )]
+    DiscountExceedsSellerLimit { requested_bps: i16, max_bps: i16 },
+    /// Vente ou transfert sans aucune ligne.
+    #[error("l'opération doit contenir au moins une ligne")]
+    EmptyStockOperationLines,
+    /// Référence documentaire invalide (`VNT-`/`TRF-`/`INV-`).
+    #[error("référence documentaire invalide: {0}")]
+    InvalidDocumentReference(String),
     /// Adresse email invalide.
     #[error("adresse email invalide: {0}")]
     InvalidEmail(String),

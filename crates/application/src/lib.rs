@@ -7,6 +7,8 @@ pub mod error;
 pub mod ports;
 pub mod purchasing_ports;
 pub mod purchasing_service;
+pub mod stock_ports;
+pub mod stock_service;
 
 pub use auth_service::{AuthService, AuthenticatedPrincipal, RequestContext, to_user_dto};
 pub use catalog_service::{
@@ -14,21 +16,31 @@ pub use catalog_service::{
 };
 pub use error::AppError;
 pub use ports::{
-    AccessTokenClaims, ArchivedFilter, AuditLogRepository, CancelPurchaseOrderCommand,
-    CategoryRepository, Clock, CreatePurchaseOrderCommand, DEFAULT_PRODUCTS_LIMIT,
-    DEFAULT_PURCHASING_LIMIT, DataCipher, FileStorage, IssuedAccessToken, IssuedRefreshToken,
-    LoadedFile, MAX_PRODUCTS_LIMIT, MAX_PURCHASING_LIMIT, NewOrderLineCommand, NewUserRecord,
-    PasswordHasher, PaymentStatusProvider, PhotoProcessor, ProcessedPhoto, ProductCursor,
-    ProductListQuery, ProductPage, ProductRepository, ProductSortField, ProductWithStock,
-    PurchaseOrderCursor, PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository,
-    PurchasingUnitOfWork, ReceiveLineCommand, ReceivePurchaseOrderCommand, RefreshTokenRepository,
-    SettlePurchaseOrderCommand, SortOrder, StockScope, SupplierCursor, SupplierListQuery,
-    SupplierPage, SupplierRepository, TokenService, UnavailablePaymentStatusProvider,
-    UpdatePurchaseOrderCommand, UserRepository, ValidatePurchaseOrderCommand, VersionedCiphertext,
-    WarehouseAccessRepository,
+    AccessTokenClaims, ArchivedFilter, AuditLogRepository, CancelInventoryCommand,
+    CancelPurchaseOrderCommand, CancelTransferCommand, CategoryRepository, Clock,
+    CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand, DEFAULT_PRODUCTS_LIMIT,
+    DEFAULT_PURCHASING_LIMIT, DEFAULT_STOCK_MOVEMENTS_LIMIT, DataCipher, DomainEventOutboxConsumer,
+    DomainEventPublisher, FileStorage, IDEMPOTENCY_TTL_HOURS, InventoryCountLineCommand,
+    InventoryRepository, IssuedAccessToken, IssuedRefreshToken, LoadedFile, MAX_PRODUCTS_LIMIT,
+    MAX_PURCHASING_LIMIT, MAX_STOCK_MOVEMENTS_LIMIT, NewOrderLineCommand, NewUserRecord,
+    OpenInventoryCommand, OutboxEventRecord, PasswordHasher, PaymentStatusProvider, PhotoProcessor,
+    ProcessedPhoto, ProductCursor, ProductListQuery, ProductPage, ProductRepository,
+    ProductSortField, ProductWithStock, PurchaseOrderCursor, PurchaseOrderListQuery,
+    PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork, ReceiveLineCommand,
+    ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecordAdjustmentCommand,
+    RecordInventoryCountsCommand, RecordOutputCommand, RefreshTokenRepository, SaleLineCommand,
+    SettlePurchaseOrderCommand, SortOrder, StockLevelFilter, StockMovementCursor,
+    StockMovementPage, StockMovementQuery, StockRepository, StockScope, StockUnitOfWork,
+    SupplierCursor, SupplierListQuery, SupplierPage, SupplierRepository, TokenService,
+    TransferLineCommand, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
+    ValidatePurchaseOrderCommand, VersionedCiphertext, WarehouseAccessRepository,
 };
 pub use purchasing_service::{
     ListPurchaseOrdersParams, ListSuppliersParams, PurchasingService, to_supplier_dto,
+};
+pub use stock_service::{
+    ListStockLevelsParams, ListStockMovementsParams, ListTransfersParams, StockService,
 };
 
 use std::sync::Arc;
