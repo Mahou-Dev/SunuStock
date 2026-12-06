@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            product_id,\n            (quantity * 1000)::BIGINT AS \"quantity_millis!\"\n        FROM stock_levels\n        WHERE product_id = ANY($1)\n        ORDER BY product_id ASC, warehouse_id ASC, batch_id ASC NULLS FIRST\n        FOR UPDATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_levels",
+            "name": "product_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "quantity_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "9db23a5623052eaf4e72965d2f1032c511920bdb71f54f23e4b8942367954728"
+}

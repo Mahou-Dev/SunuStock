@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, is_perishable, is_archived, avg_purchase_price_centimes\n        FROM products\n        WHERE id = ANY($1)\n        ORDER BY id ASC\n        FOR NO KEY UPDATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_perishable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "is_perishable"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_archived",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "is_archived"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "avg_purchase_price_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "avg_purchase_price_centimes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "839336562f42f8f4c4968b14241ceec63d4f6cc0a77ce3931b3e00ea1a1efc1e"
+}

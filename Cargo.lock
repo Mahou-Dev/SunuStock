@@ -2062,6 +2062,7 @@ dependencies = [
  "sqlx",
  "sunustock-application",
  "sunustock-domain",
+ "sunustock-shared",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE purchase_order_lines\n        SET received_quantity = received_quantity + ($2::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3)\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "973811efce973086002a541d50755cce737056edd92d6be380d7598ca8f59735"
+}

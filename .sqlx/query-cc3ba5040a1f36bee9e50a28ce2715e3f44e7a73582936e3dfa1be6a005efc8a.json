@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            id,\n            product_id,\n            (ordered_quantity * 1000)::BIGINT AS \"ordered_millis!\",\n            (received_quantity * 1000)::BIGINT AS \"received_millis!\",\n            unit_cost_centimes,\n            vat_rate_bps\n        FROM purchase_order_lines\n        WHERE purchase_order_id = $1\n        ORDER BY product_id ASC\n        FOR NO KEY UPDATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "product_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "product_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ordered_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "received_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "unit_cost_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "unit_cost_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "vat_rate_bps",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "vat_rate_bps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "cc3ba5040a1f36bee9e50a28ce2715e3f44e7a73582936e3dfa1be6a005efc8a"
+}

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO goods_receipts (\n            id, purchase_order_id, warehouse_id, received_by, delivery_note_ref, notes, received_at\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07a07fb1329350549a41b89605e2dd09f3e1cce8cc11ca8824d6205e13b8e8da"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT (\n                    EXISTS (SELECT 1 FROM purchase_orders WHERE supplier_id = $1)\n                    OR EXISTS (SELECT 1 FROM supplier_payments WHERE supplier_id = $1)\n                ) AS \"has_history!\"\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_history!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d4bb6c4c59d26e645c7bff39082f3e6805877228cfda28147b9617a94c732895"
+}

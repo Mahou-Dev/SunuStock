@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE purchase_orders\n                SET supplier_id = $2,\n                    warehouse_id = $3,\n                    subtotal_centimes = $4,\n                    vat_centimes = $5,\n                    total_centimes = $6,\n                    version = $7\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12c8103de1a7b80048d8eb223dbc678c99a690127db45653e1661286b8dabed8"
+}

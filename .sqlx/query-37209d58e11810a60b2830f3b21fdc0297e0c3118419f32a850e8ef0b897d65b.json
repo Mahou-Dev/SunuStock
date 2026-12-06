@@ -1,0 +1,323 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            po.id,\n            po.order_number,\n            po.status::TEXT AS \"status!\",\n            po.version,\n            po.supplier_id,\n            s.code AS supplier_code,\n            s.name AS supplier_name,\n            s.phone AS supplier_phone,\n            s.address AS supplier_address,\n            po.warehouse_id,\n            w.code AS warehouse_code,\n            w.name AS warehouse_name,\n            po.subtotal_centimes,\n            po.vat_centimes,\n            po.total_centimes,\n            po.created_by,\n            uc.full_name AS created_by_name,\n            po.validated_by,\n            uv.full_name AS \"validated_by_name?\",\n            po.validated_at,\n            po.received_at,\n            po.settled_at,\n            po.cancelled_at,\n            po.cancellation_reason,\n            po.created_at,\n            po.updated_at\n        FROM purchase_orders po\n        INNER JOIN suppliers s ON s.id = po.supplier_id\n        INNER JOIN warehouses w ON w.id = po.warehouse_id\n        INNER JOIN users uc ON uc.id = po.created_by\n        LEFT JOIN users uv ON uv.id = po.validated_by\n        WHERE po.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "order_number",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "order_number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "supplier_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "supplier_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "supplier_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "supplier_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "supplier_phone",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "phone"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "supplier_address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "warehouse_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "warehouse_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "subtotal_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "subtotal_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "vat_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "vat_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "total_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "total_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "created_by_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "validated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "validated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "validated_by_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "validated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "validated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "received_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "settled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "settled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "cancelled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "cancelled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "cancellation_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "cancellation_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "37209d58e11810a60b2830f3b21fdc0297e0c3118419f32a850e8ef0b897d65b"
+}

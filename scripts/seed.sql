@@ -494,8 +494,8 @@ BEGIN
     );
     INSERT INTO purchase_order_lines (purchase_order_id, product_id, ordered_quantity, received_quantity, unit_cost_centimes, vat_rate_bps)
     VALUES (v_po_id, v_products[1], 100.000, 100.000, 410000, 1800);
-    INSERT INTO goods_receipts (purchase_order_id, received_by, delivery_note_ref, received_at)
-    VALUES (v_po_id, v_manager_id, 'BL-SOCOCIM-2026-081', now() - INTERVAL '58 days');
+    INSERT INTO goods_receipts (purchase_order_id, warehouse_id, received_by, delivery_note_ref, received_at)
+    VALUES (v_po_id, v_wh_depot_id, v_manager_id, 'BL-SOCOCIM-2026-081', now() - INTERVAL '58 days');
 
     v_pay_id := '01930000-0000-7000-8810-000000000001';
     INSERT INTO supplier_payments (
