@@ -4,9 +4,16 @@ use crate::error::AppError;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sunustock_domain::{
-    AuditEntry, BoxFuture, Email, RefreshTokenRecord, Role, UserAccount, UserId,
+    AuditEvent, BoxFuture, Email, RefreshTokenRecord, Role, UserAccount, UserId,
 };
 use uuid::Uuid;
+
+pub use crate::audit_ports::{
+    AuditCursor, AuditExportFilter, AuditListQuery, AuditLogRepository, AuditPage,
+    AuditQueryRepository, AuditRecordView, CSV_EXPORT_BATCH_SIZE, DEFAULT_AUDIT_LIMIT,
+    DEFAULT_VERIFY_BATCH_SIZE, DEFAULT_VERIFY_MAX_ROWS, MAX_AUDIT_LIMIT, MAX_VERIFY_BATCH_SIZE,
+    MAX_VERIFY_ROWS, MIN_VERIFY_BATCH_SIZE,
+};
 
 pub use crate::catalog_ports::{
     ArchivedFilter, CategoryRepository, DEFAULT_PRODUCTS_LIMIT, FileStorage, LoadedFile,
@@ -167,62 +174,101 @@ pub struct NewUserRecord {
 }
 
 /// Port de persistance des utilisateurs (`users`).
+///
+/// Toutes les opérations d'écriture prennent obligatoirement un ou plusieurs [`AuditEvent`]
+/// afin que la mutation métier et l'inscription dans `audit_log` s'exécutent dans la **même
+/// transaction ACID** (règle d'atomicité `RG-24`).
 pub trait UserRepository: Send + Sync {
     fn find_by_id(&self, id: UserId) -> BoxFuture<'_, Result<Option<UserAccount>, AppError>>;
     fn find_by_email(&self, email: &Email) -> BoxFuture<'_, Result<Option<UserAccount>, AppError>>;
     fn list_all(&self) -> BoxFuture<'_, Result<Vec<UserAccount>, AppError>>;
     fn count_active_admins(&self) -> BoxFuture<'_, Result<i64, AppError>>;
-    fn create(&self, new_user: NewUserRecord) -> BoxFuture<'_, Result<UserAccount, AppError>>;
+    fn create(
+        &self,
+        new_user: NewUserRecord,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>>;
     fn update_login_state(
         &self,
         id: UserId,
         failed_attempts: i16,
         locked_until: Option<DateTime<Utc>>,
         last_login_at: Option<DateTime<Utc>>,
+        audit_events: &[AuditEvent],
     ) -> BoxFuture<'_, Result<(), AppError>>;
+    /// Finalise atomiquement une connexion réussie (mise à jour `users` + insertion `refresh_tokens`
+    /// + écriture `audit_log` dans une seule transaction).
+    fn complete_login_success(
+        &self,
+        id: UserId,
+        last_login_at: DateTime<Utc>,
+        refresh_record: RefreshTokenRecord,
+        audit_events: &[AuditEvent],
+    ) -> BoxFuture<'_, Result<(), AppError>>;
+    /// Met à jour le hash mot de passe (optionnellement révoque tous les refresh tokens) et audite
+    /// dans une unique transaction.
     fn update_password(
         &self,
         id: UserId,
         new_password_hash: &str,
         clear_lockout: bool,
+        revoke_tokens_at: Option<DateTime<Utc>>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>>;
-    fn update_role(&self, id: UserId, role: Role) -> BoxFuture<'_, Result<UserAccount, AppError>>;
+    fn update_role(
+        &self,
+        id: UserId,
+        role: Role,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>>;
+    /// Active ou désactive un compte (en révoquant tous ses refresh tokens lors d'une désactivation)
+    /// et audite dans une unique transaction.
     fn update_active(
         &self,
         id: UserId,
         is_active: bool,
+        revoke_tokens_at: Option<DateTime<Utc>>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<UserAccount, AppError>>;
 }
 
 /// Port de persistance des refresh tokens (`refresh_tokens`).
+///
+/// Toutes les mutations de jetons écrivent leur [`AuditEvent`] dans la même transaction ACID.
 pub trait RefreshTokenRepository: Send + Sync {
-    fn insert(&self, record: RefreshTokenRecord) -> BoxFuture<'_, Result<(), AppError>>;
     fn find_by_hash(
         &self,
         token_hash: &str,
     ) -> BoxFuture<'_, Result<Option<RefreshTokenRecord>, AppError>>;
-    /// Révoque l'ancien jeton et insère le nouveau jeton dans une même transaction atomique.
+    /// Révoque l'ancien jeton, insère le nouveau jeton et audite dans une même transaction atomique.
     fn rotate(
         &self,
         old_token_id: Uuid,
         new_record: RefreshTokenRecord,
         revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>>;
-    /// Révoque toute la famille de jetons (en cas de logout ou réutilisation détectée).
+    /// Révoque toute la famille de jetons et audite dans une même transaction (logout / expiration).
     fn revoke_family(
         &self,
         family_id: Uuid,
         revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<u64, AppError>>;
-    /// Révoque tous les jetons actifs d'un utilisateur (changement/reset mot de passe, désactivation).
+    /// Révoque la famille et tous les jetons actifs de l'utilisateur + audite en une transaction
+    /// lors d'une détection de réutilisation suspecte.
+    fn revoke_reuse_incident(
+        &self,
+        family_id: Uuid,
+        user_id: UserId,
+        revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<u64, AppError>>;
+    /// Révoque tous les jetons actifs d'un utilisateur et audite dans la même transaction (logout global).
     fn revoke_all_for_user(
         &self,
         user_id: UserId,
         revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<u64, AppError>>;
-}
-
-/// Port d'écriture dans la piste d'audit immuable et chaînée (`audit_log`).
-pub trait AuditLogRepository: Send + Sync {
-    fn append(&self, entry: AuditEntry) -> BoxFuture<'_, Result<(), AppError>>;
 }

@@ -7,7 +7,7 @@
 
 use crate::auth_service::{AuthenticatedPrincipal, RequestContext};
 use crate::error::AppError;
-use crate::ports::{AuditLogRepository, Clock};
+use crate::ports::Clock;
 use crate::purchasing_ports::{
     CancelPurchaseOrderCommand, CreatePurchaseOrderCommand, DEFAULT_PURCHASING_LIMIT,
     MAX_PURCHASING_LIMIT, NewOrderLineCommand, PaymentStatusProvider, PurchaseOrderCursor,
@@ -21,10 +21,10 @@ use std::collections::HashSet;
 use std::str::FromStr;
 use std::sync::Arc;
 use sunustock_domain::{
-    AuditEntry, BatchNumber, DomainError, Email, Money, OrderLine, Permission, PhoneNumber,
-    ProductId, PurchaseOrderId, PurchaseOrderLineId, PurchaseOrderStatus, Quantity, Role, Supplier,
-    SupplierCode, SupplierDeletionMode, SupplierId, SupplierName, TaxRate, WarehouseId,
-    compute_purchase_order_totals, validate_mandatory_reason,
+    AuditAction, AuditResourceType, BatchNumber, DomainError, Email, Money, OrderLine, Permission,
+    PhoneNumber, ProductId, PurchaseOrderId, PurchaseOrderLineId, PurchaseOrderStatus, Quantity,
+    Role, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName, TaxRate,
+    WarehouseId, compute_purchase_order_totals, validate_mandatory_reason,
 };
 use sunustock_shared::{
     CancelPurchaseOrderRequest, CreatePurchaseOrderRequest, CreateSupplierRequest,
@@ -82,7 +82,6 @@ pub struct PurchasingService {
     purchase_orders: Arc<dyn PurchaseOrderRepository>,
     uow: Arc<dyn PurchasingUnitOfWork>,
     payment_status: Arc<dyn PaymentStatusProvider>,
-    audit_log: Arc<dyn AuditLogRepository>,
     clock: Arc<dyn Clock>,
 }
 
@@ -94,7 +93,6 @@ impl PurchasingService {
         purchase_orders: Arc<dyn PurchaseOrderRepository>,
         uow: Arc<dyn PurchasingUnitOfWork>,
         payment_status: Arc<dyn PaymentStatusProvider>,
-        audit_log: Arc<dyn AuditLogRepository>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
@@ -102,7 +100,6 @@ impl PurchasingService {
             purchase_orders,
             uow,
             payment_status,
-            audit_log,
             clock,
         }
     }
@@ -204,18 +201,16 @@ impl PurchasingService {
             deleted_at: None,
         };
 
-        let created = self.suppliers.create(&supplier).await?;
-        self.record_audit(
-            principal,
-            ctx,
-            "supplier.create",
-            "supplier",
-            created.id.as_uuid(),
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::SupplierCreated,
+            AuditResourceType::Supplier,
+            Some(supplier.id.as_uuid()),
             None,
-            Some(supplier_audit_snapshot(&created)),
-        )
-        .await?;
-
+            Some(supplier_audit_snapshot(&supplier)),
+            now,
+        );
+        let created = self.suppliers.create(&supplier, &audit).await?;
         Ok(to_supplier_dto(&created))
     }
 
@@ -281,20 +276,18 @@ impl PurchasingService {
                 updated.deleted_at = Some(self.clock.now());
             }
         }
-        updated.updated_at = self.clock.now();
-
-        let saved = self.suppliers.update(&updated).await?;
-        self.record_audit(
-            principal,
-            ctx,
-            "supplier.update",
-            "supplier",
-            saved.id.as_uuid(),
+        let now = self.clock.now();
+        updated.updated_at = now;
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::SupplierUpdated,
+            AuditResourceType::Supplier,
+            Some(updated.id.as_uuid()),
             Some(before),
-            Some(supplier_audit_snapshot(&saved)),
-        )
-        .await?;
-
+            Some(supplier_audit_snapshot(&updated)),
+            now,
+        );
+        let saved = self.suppliers.update(&updated, &audit).await?;
         Ok(to_supplier_dto(&saved))
     }
 
@@ -322,31 +315,32 @@ impl PurchasingService {
 
         let deleted_at = match mode {
             SupplierDeletionMode::Archive => {
-                self.suppliers.archive(id, now).await?;
+                let audit = ctx.build_audit_event(
+                    Some(principal.user_id),
+                    AuditAction::SupplierArchived,
+                    AuditResourceType::Supplier,
+                    Some(id.as_uuid()),
+                    Some(before),
+                    Some(json!({ "mode": mode.as_str(), "deleted_at": now })),
+                    now,
+                );
+                self.suppliers.archive(id, now, &audit).await?;
                 Some(now)
             }
             SupplierDeletionMode::Delete => {
-                self.suppliers.delete_physically(id).await?;
+                let audit = ctx.build_audit_event(
+                    Some(principal.user_id),
+                    AuditAction::SupplierDeleted,
+                    AuditResourceType::Supplier,
+                    Some(id.as_uuid()),
+                    Some(before),
+                    Some(json!({ "mode": mode.as_str(), "deleted_at": Value::Null })),
+                    now,
+                );
+                self.suppliers.delete_physically(id, &audit).await?;
                 None
             }
         };
-
-        self.record_audit(
-            principal,
-            ctx,
-            match mode {
-                SupplierDeletionMode::Archive => "supplier.archive",
-                SupplierDeletionMode::Delete => "supplier.delete",
-            },
-            "supplier",
-            id.as_uuid(),
-            Some(before),
-            Some(json!({
-                "mode": mode.as_str(),
-                "deleted_at": deleted_at,
-            })),
-        )
-        .await?;
 
         Ok(SupplierDeletionResponse {
             id: id.as_uuid(),
@@ -462,7 +456,7 @@ impl PurchasingService {
             totals,
             actor_id: principal.user_id,
             now: self.clock.now(),
-            actor_ip: ctx.actor_ip.clone(),
+            request_ctx: ctx.clone(),
         };
 
         self.uow.create_purchase_order(cmd).await
@@ -497,7 +491,7 @@ impl PurchasingService {
             totals,
             actor_id: principal.user_id,
             now: self.clock.now(),
-            actor_ip: ctx.actor_ip.clone(),
+            request_ctx: ctx.clone(),
         };
 
         self.uow.update_purchase_order(cmd).await
@@ -519,7 +513,7 @@ impl PurchasingService {
             expected_version: req.expected_version,
             actor_id: principal.user_id,
             now: self.clock.now(),
-            actor_ip: ctx.actor_ip.clone(),
+            request_ctx: ctx.clone(),
         };
 
         self.uow.validate_purchase_order(cmd).await
@@ -544,7 +538,7 @@ impl PurchasingService {
             reason,
             actor_id: principal.user_id,
             now: self.clock.now(),
-            actor_ip: ctx.actor_ip.clone(),
+            request_ctx: ctx.clone(),
         };
 
         self.uow.cancel_purchase_order(cmd).await
@@ -626,7 +620,7 @@ impl PurchasingService {
             close_remainder_reason,
             actor_id: principal.user_id,
             now: self.clock.now(),
-            actor_ip: ctx.actor_ip.clone(),
+            request_ctx: ctx.clone(),
         };
 
         self.uow.receive_purchase_order(cmd).await
@@ -678,34 +672,10 @@ impl PurchasingService {
             expected_version: req.expected_version,
             actor_id: principal.user_id,
             now: self.clock.now(),
-            actor_ip: ctx.actor_ip.clone(),
+            request_ctx: ctx.clone(),
         };
 
         self.uow.settle_purchase_order(cmd).await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn record_audit(
-        &self,
-        principal: &AuthenticatedPrincipal,
-        ctx: &RequestContext,
-        action: &str,
-        resource_type: &str,
-        resource_id: Uuid,
-        before_state: Option<Value>,
-        after_state: Option<Value>,
-    ) -> Result<(), AppError> {
-        self.audit_log
-            .append(AuditEntry {
-                actor_id: Some(principal.user_id),
-                actor_ip: ctx.actor_ip.clone(),
-                action: action.to_owned(),
-                resource_type: resource_type.to_owned(),
-                resource_id: Some(resource_id),
-                before_state,
-                after_state,
-            })
-            .await
     }
 }
 
@@ -875,19 +845,6 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct InMemoryAudit(Mutex<Vec<AuditEntry>>);
-    impl AuditLogRepository for InMemoryAudit {
-        fn append(&self, entry: AuditEntry) -> BoxFuture<'_, Result<(), AppError>> {
-            let mut guard = self
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.push(entry);
-            Box::pin(async { Ok(()) })
-        }
-    }
-
     struct InMemorySuppliers {
         items: Mutex<Vec<Supplier>>,
         has_history: Mutex<bool>,
@@ -932,7 +889,11 @@ mod tests {
             })
         }
 
-        fn create(&self, supplier: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+        fn create(
+            &self,
+            supplier: &Supplier,
+            _audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<Supplier, AppError>> {
             let mut guard = self
                 .items
                 .lock()
@@ -945,7 +906,11 @@ mod tests {
             Box::pin(async move { Ok(cloned) })
         }
 
-        fn update(&self, supplier: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+        fn update(
+            &self,
+            supplier: &Supplier,
+            _audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<Supplier, AppError>> {
             let mut guard = self
                 .items
                 .lock()
@@ -974,6 +939,7 @@ mod tests {
             &self,
             id: SupplierId,
             deleted_at: DateTime<Utc>,
+            _audit: &sunustock_domain::AuditEvent,
         ) -> BoxFuture<'_, Result<(), AppError>> {
             let mut guard = self
                 .items
@@ -986,7 +952,11 @@ mod tests {
             Box::pin(async { Ok(()) })
         }
 
-        fn delete_physically(&self, id: SupplierId) -> BoxFuture<'_, Result<(), AppError>> {
+        fn delete_physically(
+            &self,
+            id: SupplierId,
+            _audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<(), AppError>> {
             let mut guard = self
                 .items
                 .lock()
@@ -1258,7 +1228,6 @@ mod tests {
                 fail_receive,
             }),
             payment,
-            Arc::new(InMemoryAudit::default()),
             Arc::new(FixedClock(now)),
         )
     }

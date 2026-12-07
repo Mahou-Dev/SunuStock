@@ -1,6 +1,7 @@
 //! Ports (traits) hexagonaux, commandes transactionnelles, pagination et outbox
 //! du sous-domaine **Stock, Ventes comptoir, Transferts & Inventaires**.
 
+use crate::auth_service::RequestContext;
 use crate::error::AppError;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -128,7 +129,7 @@ pub struct CreateSaleCommand {
     pub canonical_request_payload: String,
     pub actor_id: UserId,
     pub actor_role: Role,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub include_cost_warnings: bool,
     pub now: DateTime<Utc>,
 }
@@ -147,7 +148,7 @@ pub struct RecordOutputCommand {
     pub idempotency_key: Option<String>,
     pub canonical_request_payload: String,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -162,7 +163,7 @@ pub struct RecordAdjustmentCommand {
     pub delta: SignedQuantity,
     pub reason: MovementReason,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -182,7 +183,7 @@ pub struct CreateTransferCommand {
     pub notes: Option<String>,
     pub lines: Vec<TransferLineCommand>,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -192,7 +193,7 @@ pub struct ReceiveTransferCommand {
     pub transfer_id: TransferId,
     pub notes: Option<String>,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -202,7 +203,7 @@ pub struct CancelTransferCommand {
     pub transfer_id: TransferId,
     pub reason: MovementReason,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -212,7 +213,7 @@ pub struct OpenInventoryCommand {
     pub warehouse_id: WarehouseId,
     pub notes: Option<String>,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -233,6 +234,7 @@ pub struct RecordInventoryCountsCommand {
     pub session_id: InventorySessionId,
     pub lines: Vec<InventoryCountLineCommand>,
     pub actor_id: UserId,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -242,7 +244,7 @@ pub struct ValidateInventoryCommand {
     pub session_id: InventorySessionId,
     pub notes: Option<String>,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 
@@ -252,7 +254,7 @@ pub struct CancelInventoryCommand {
     pub session_id: InventorySessionId,
     pub reason: MovementReason,
     pub actor_id: UserId,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
     pub now: DateTime<Utc>,
 }
 

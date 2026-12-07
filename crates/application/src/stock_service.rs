@@ -173,7 +173,7 @@ impl StockService {
                 canonical_request_payload,
                 actor_id: actor.user_id,
                 actor_role: actor.role,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 include_cost_warnings,
                 now: self.clock.now(),
             })
@@ -240,7 +240,7 @@ impl StockService {
                 idempotency_key: validated_idem,
                 canonical_request_payload,
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -292,7 +292,7 @@ impl StockService {
                 delta,
                 reason,
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -508,7 +508,7 @@ impl StockService {
                     .map(ToOwned::to_owned),
                 lines: parsed_lines,
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -533,7 +533,7 @@ impl StockService {
                     .filter(|s| !s.is_empty())
                     .map(ToOwned::to_owned),
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -557,7 +557,7 @@ impl StockService {
                 transfer_id,
                 reason,
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -619,7 +619,7 @@ impl StockService {
                     .filter(|s| !s.is_empty())
                     .map(ToOwned::to_owned),
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -631,6 +631,7 @@ impl StockService {
         actor: &AuthenticatedPrincipal,
         session_id: InventorySessionId,
         req: &RecordInventoryCountsRequest,
+        ctx: &RequestContext,
     ) -> Result<InventorySessionDto, AppError> {
         ensure_permission(actor, Permission::StockLossAndAdjustment)?;
         if req.lines.is_empty() {
@@ -691,6 +692,7 @@ impl StockService {
                 session_id,
                 lines: parsed_lines,
                 actor_id: actor.user_id,
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -715,7 +717,7 @@ impl StockService {
                     .filter(|s| !s.is_empty())
                     .map(ToOwned::to_owned),
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await
@@ -739,7 +741,7 @@ impl StockService {
                 session_id,
                 reason,
                 actor_id: actor.user_id,
-                actor_ip: ctx.actor_ip.clone(),
+                request_ctx: ctx.clone(),
                 now: self.clock.now(),
             })
             .await

@@ -18,8 +18,8 @@ pub use audit::{
     redact_json_value,
 };
 pub use auth::{
-    AuditEntry, Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy,
-    Permission, RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
+    Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy, Permission,
+    RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
 };
 pub use catalog::{
     Category, CategoryCode, CategoryDeletionMode, CategoryId, CategoryName, CategoryUsageCounts,
