@@ -40,7 +40,7 @@
 | Annuler un bon de commande (`brouillon`/`validé → annulé`) | ✅ | ✅ | ❌ | Uniquement si `received_qty == 0` + motif (`RG-14`) |
 | Enregistrer une réception (totale ou partielle) | ✅ | ✅ | ❌ | Lot + péremption obligatoires si périssable (`RG-08`, `RG-15`) |
 | Clôturer manuellement un reliquat de bon de commande (`close_remainder`) | ✅ | ❌ | ❌ | Motif ≥ 5 car. obligatoire, tracé dans `purchase_order_status_history` & `audit_log` (arbitrage `P4`) |
-| Exporter un bon de commande en PDF | ✅ | ✅ | ❌ | — |
+| Exporter un bon de commande en PDF (`GET /api/v1/purchase-orders/{id}/pdf`) | ✅ | ✅ | ❌ | `Permission::ReportsExport` — `Seller -> 403` ; `StockManager` cloisonné **fail-closed** au dépôt destinataire du bon via `user_warehouses` ; audité (`purchase_order.export_pdf`) |
 
 ### 3. Stock, Multi-dépôts & Ventes comptoir (`EP-03`)
 
@@ -75,6 +75,8 @@
 | Consulter Top produits, Marge brute HT, Tendances MA7/MA30, Produits dormants et Prévisions (`GET /api/v1/analytics/{top-products,margin,trends,dormant-products,reorder-forecast}`) | ✅ | ✅ | ❌ | `Permission::AnalyticsDashboardRead` — `403 Forbidden` strict pour le Vendeur (`AN1`, `AN4`, `AN5`) |
 | Consulter son résumé KPI & CA journalier/mensuel (`GET /api/v1/analytics/summary`, `/api/v1/analytics/sales`) | ✅ | ✅ | ⚠️ | `Permission::OwnSalesSummaryRead` — Vendeur cloisonné **fail-closed** à ses propres ventes et dépôts `user_warehouses` (`scope = "seller_own"`), **zéro CUMP, marge, stock ni BC** (`403` sur autre dépôt) |
 | Exporter les rapports analytiques en CSV streaming (`?format=csv` sur `/api/v1/analytics/*`) | ✅ | ✅ | ❌ | `Permission::ReportsExport` — streaming RFC 4180, `Cache-Control: no-store`, neutralisation de formules sur texte seul (`403` pour le Vendeur — `AN7`) |
+| Exporter l'état d'inventaire CUMP en PDF / `.xlsx` (`GET /api/v1/reports/inventory.{pdf,xlsx}`) | ✅ | ✅ | ❌ | `Permission::ReportsExport` — `Seller -> 403` ; `StockManager` cloisonné **fail-closed** (`user_warehouses`, `403` si affectation vide ou autre dépôt) ; `Cache-Control: no-store`, `Vary: Authorization` ; audité (`P12`) |
+| Exporter catalogue, mouvements, bons de commande ou classeur analytique `.xlsx` (`GET /api/v1/reports/{products,stock-movements,purchase-orders,analytics}.xlsx`) | ✅ | ✅ | ❌ | `Permission::ReportsExport` — `Seller -> 403` ; `StockManager` cloisonné **fail-closed** (`user_warehouses`) ; streaming 64 Kio, plafonds `2 000` PDF / `10 000` XLSX, sémaphore `503` ; audité (`P12`) |
 
 ### 6. Paiements fournisseurs — Wave Sandbox (`EP-06`)
 

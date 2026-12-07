@@ -1,7 +1,7 @@
 # SunuStock — Matrice de Couverture d'Audit & Non-Répudiation (`RG-24`)
 
-> **Branches** : `feature/audit` (P9), `feature/alerts` (P10) · **Migrations** : `20261207104500_audit_consolidation`, `20261207121005_alerts_consolidation`  
-> **Catalogue typé** : `AuditAction` (64 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
+> **Branches** : `feature/audit` (P9), `feature/alerts` (P10), `feature/reports` (P12) · **Migrations** : `20261207104500_audit_consolidation`, `20261207121005_alerts_consolidation`  
+> **Catalogue typé** : `AuditAction` (71 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
 
 ---
 
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. Tableau exhaustif des actions auditées (64 actions × modules × tests)
+## 2. Tableau exhaustif des actions auditées (71 actions × modules × tests)
 
 | # | Action canonique (`AuditAction`) | Module | Ressource | Même TX (atomique) | `before_state` / `after_state` | Preuve / Test automatisé |
 | :---: | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -92,6 +92,15 @@
 | 62 | `alert.opened_auto` | Worker Alertes (P10) | `alert` | Oui (TX moteur `PgAlertEvaluationEngine`, **acteur système `actor_id = NULL`**, écrit en dernier `ADR-0004`) | `after`: `alert_type`, `severity`, `product_id`, `warehouse_id`, `batch_id`, `dedup_key` | `alerts::expiry_clock_advancement_*`, `alerts::deduplication_100_concurrent_*` |
 | 63 | `alert.resolved_auto` | Worker Alertes (P10) | `alert` | Oui (TX moteur `PgAlertEvaluationEngine`, **acteur système `actor_id = NULL`**, écrit en dernier `ADR-0004`) | `before`: `status`, `alert_type` · `after`: `status: "resolved"`, `reason` | `alerts::expiry_clock_advancement_*`, `alerts::po_reception_resolves_alert_*` |
 | 64 | `notification.retried` | Notifications (P10) | `notification` | Oui (`AuditedTx`, Admin uniquement) | `before`: `status: "failed"`, `attempts` · `after`: `status: "pending"`, `attempts: 0` | `alerts::sms_retry_wiremock_*` |
+| 65 | `report.inventory.export_pdf` | Exports (P12) | `report` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append` en succès ou échec) | `after`: `format: "pdf"`, `as_of_date`, `warehouse_id`, `category_id`, `row_count`, `bytes_len` (ou `error` + `outcome = "failure"`) | `reports::inventory_pdf_xlsx_*`, `reports::row_bounds_*` |
+| 66 | `report.inventory.export_xlsx` | Exports (P12) | `report` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append`) | `after`: `format: "xlsx"`, `as_of_date`, `warehouse_id`, `category_id`, `row_count`, `bytes_len` | `reports::inventory_pdf_xlsx_*`, `reports::rbac_seller_403_*` |
+| 67 | `purchase_order.export_pdf` | Exports (P12) | `purchase_order` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append`) | `after`: `format: "pdf"`, `order_number`, `status`, `warehouse_id`, `row_count`, `bytes_len` | `reports::po_pdf_watermarks_glyphs_*` |
+| 68 | `report.products.export_xlsx` | Exports (P12) | `report` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append`) | `after`: `format: "xlsx"`, `include_archived`, `category_id`, `warehouse_id`, `row_count`, `bytes_len` | `reports::all_xlsx_exports_*`, `reports::row_bounds_*` |
+| 69 | `report.stock_movements.export_xlsx` | Exports (P12) | `report` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append`) | `after`: `format: "xlsx"`, `from`, `to`, `warehouse_id`, `product_id`, `movement_type`, `row_count`, `bytes_len` | `reports::all_xlsx_exports_*` |
+| 70 | `report.purchase_orders.export_xlsx` | Exports (P12) | `report` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append`) | `after`: `format: "xlsx"`, `from`, `to`, `warehouse_id`, `supplier_id`, `status`, `row_count`, `bytes_len` | `reports::all_xlsx_exports_*` |
+| 71 | `report.analytics.export_xlsx` | Exports (P12) | `report` | Non (agrégation P11 `AnalyticsService` puis `audit_log.append`) | `after`: `format: "xlsx"`, `from`, `to`, `warehouse_id`, `dormant_days`, `forecast_window_days`, `row_count`, `bytes_len` | `reports::all_xlsx_exports_*` |
+
+> **Note sur la traçabilité des exports PDF / XLSX (P12)** : chaque génération s'appuie sur un cliché PostgreSQL `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` (sans verrou d'écriture), suivi d'un enregistrement `audit_log` daté contenant les filtres appliqués, le nombre de lignes et la taille binaire produite (`outcome = 'success'`). Si le rendu binaire échoue après lecture du snapshot, l'échec est journalisé via `tracing::error!` ET persisté dans `audit_log` sous la même action avec `outcome = 'failure'` et le détail d'erreur expurgé.
 
 > **Note sur les acteurs système (`actor_id = NULL`, Amendement 10)** : les créations (`alert.opened_auto`) et résolutions automatiques (`alert.resolved_auto`) déclenchées par le worker d'arrière-plan (`sunustock-worker`, outbox `domain_events_outbox` ou balayage quotidien `07:00 Africa/Dakar`) sont enregistrées dans la même transaction PostgreSQL avec `actor_id = NULL` et `insert_audit_event_in_tx` exécuté en dernier avant `COMMIT` (conformément à l'ordre canonique de verrouillage `ADR-0004` : `products FOR KEY SHARE` → `stock_levels` → `alerts` → `notification_outbox` → `audit_log`).
 
