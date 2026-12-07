@@ -3458,6 +3458,7 @@ dependencies = [
  "image",
  "jsonwebtoken",
  "lopdf 0.48.0",
+ "printpdf",
  "rcgen",
  "reqwest",
  "rustls",
