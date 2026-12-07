@@ -1,0 +1,93 @@
+# SunuStock — Matrice de Couverture d'Audit & Non-Répudiation (`RG-24`)
+
+> **Branche** : `feature/audit` · **Migration** : `20261207104500_audit_consolidation`  
+> **Catalogue typé** : `AuditAction` (57 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
+
+---
+
+## 1. Principes architecturaux garantis
+
+1. **Catalogue typé exhaustif (`AuditAction` / `AuditResourceType`)** : toute écriture dans `audit_log` passe obligatoirement par `AuditEvent::new(NewAuditEvent { ... })`. Aucune chaîne libre n'est acceptée au compilateur.
+2. **Atomicité transactionnelle obligatoire (`AuditedTx`)** : toute mutation métier (`Auth`, `Utilisateurs`, `Catalogue`, `Fournisseurs`, `Bons de commande`, `Stock / Ventes / Transferts / Inventaires`) écrit son événement d'audit **dans la même transaction PostgreSQL**, toujours **en dernier avant `COMMIT`** afin de respecter strictement l'ordre de verrouillage global ([ADR-0004](adr/0004-gestion-concurrence-stock.md)) et minimiser la fenêtre de maintien du verrou de chaîne (`pg_advisory_xact_lock`). Si l'opération métier échoue → `0` ligne d'audit ; si l'écriture d'audit échoue → rollback intégral de l'opération métier.
+3. **Rédaction obligatoire (`redact_json_value`)** : appliquée automatiquement et récursivement dans `AuditEvent::new` sur `before_state` et `after_state`. Toute clé contenant `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`, `private_key`, `signing_key`, `authorization`, `cookie`, `credential`, `hmac`, `passphrase`, `pepper` ou `salt` (insensible à la casse) voit sa valeur remplacée par `"[REDACTED]"`.
+4. **Chaînage cryptographique déterministe v2 (`SHA-256`)** :
+   - Format : `SHA-256(prev_hash || canonical_json_utf8)` où `canonical_json_utf8` est un objet JSON canonique sans espace superflu, clés triées récursivement par ordre binaire UTF-8 (`BTreeMap` en Rust / `COLLATE "C"` dans `canonical_jsonb_text` en PostgreSQL), horodatage UTC fixe `YYYY-MM-DDTHH:MM:SS.ffffffZ` et IP sans masque CIDR (`host(actor_ip)`).
+   - **Parité bit-à-bit prouvée** entre `sunustock_domain::compute_audit_hash_v2` (Rust) et `compute_audit_log_hash_v2` (PostgreSQL).
+   - **Sérialisation concurrente** par `pg_advisory_xact_lock(hashtextextended('sunustock.audit_log.chain', 0))` dans le trigger `BEFORE INSERT` (`seq` strictement contigu `1..=N`, zéro trou, zéro fourche).
+   - **Rétrocompatibilité sans mutation** : colonne `hash_version SMALLINT` (`1` pour les rares lignes historiques pré-migration 15, `2` par défaut pour toutes les nouvelles entrées).
+5. **Défense en profondeur contre l'effacement** :
+   - Triggers `BEFORE UPDATE OR DELETE` (`trg_audit_log_immutable`) et `BEFORE TRUNCATE` (`trg_audit_log_no_truncate`) sur `audit_log` (ainsi que `trg_stock_movements_no_truncate` sur `stock_movements`).
+   - Rôle applicatif dédié non privilégié `sunustock_app` (`NOLOGIN NOSUPERUSER`) muni uniquement de `SELECT, INSERT` sur `audit_log` avec `REVOKE UPDATE, DELETE, TRUNCATE ON TABLE audit_log FROM sunustock_app, PUBLIC` (SQLSTATE `42501` `permission denied` avant même le trigger).
+6. **API strictement lecture seule, Admin uniquement & auto-auditée** :
+   - Routes `/api/v1/audit`, `/api/v1/audit/{id}`, `/api/v1/audit/verify`, `/api/v1/audit/export.csv` réservées à `Permission::AuditLogRead` (`Admin` uniquement → `403` pour `StockManager` et `Seller`, `405` sur `POST`/`PUT`/`PATCH`/`DELETE`).
+   - Export CSV streaming O(1) (`Body::from_stream`, lots de 500 lignes, snapshot figé à `max_seq`) avec neutralisation OWASP anti-injection de formules (`=`, `+`, `-`, `@`, `\t`, `\r` préfixés par `'`).
+
+---
+
+## 2. Tableau exhaustif des actions auditées (57 actions × modules × tests)
+
+| # | Action canonique (`AuditAction`) | Module | Ressource | Même TX (atomique) | `before_state` / `after_state` | Preuve / Test automatisé |
+| :---: | :--- | :--- | :--- | :---: | :--- | :--- |
+| 1 | `auth.login.success` | Auth (P5) | `user` | Oui (`complete_login_success`) | `after`: `role`, `family_id` | `auth_rbac::full_auth_lifecycle_*`, `audit::redaction_*` |
+| 2 | `auth.login.failed` | Auth (P5) | `user` | Oui si utilisateur existant (`update_login_state`) ; autonome si email inconnu | `after`: `reason`, `failed_attempts` | `auth_rbac::full_auth_lifecycle_*`, `auth_rbac::lockout_*` |
+| 3 | `auth.login.disabled` | Auth (P5) | `user` | Autonome (aucune mutation DB) | `after`: `reason: "account_disabled"` | `auth_rbac::rbac_denies_*` |
+| 4 | `auth.login.locked` | Auth (P5) | `user` | Autonome (aucune mutation DB) | `after`: `locked_until` | `auth_rbac::lockout_*` |
+| 5 | `auth.account.locked` | Auth (P5) | `user` | Oui (`update_login_state`, même TX que `auth.login.failed`) | `after`: `failed_attempts`, `locked_until` | `auth_rbac::lockout_*` |
+| 6 | `auth.password.rehashed` | Auth / PQ | `user` | Oui (`update_password`) | `before`: `algorithm` · `after`: `algorithm` | `crypto_agility::transparent_argon2id_password_rehash_*` |
+| 7 | `auth.refresh.rotated` | Auth (P5) | `refresh_token` | Oui (`rotate`) | `after`: `family_id` | `auth_rbac::full_auth_lifecycle_*` |
+| 8 | `auth.refresh.invalid` | Auth (P5) | `refresh_token` | Autonome (aucune mutation DB) | `after`: `reason` | `auth_rbac::full_auth_lifecycle_*` |
+| 9 | `auth.refresh.expired` | Auth (P5) | `refresh_token` | Autonome (aucune mutation DB) | `after`: `family_id`, `expires_at` | `application::auth_service::tests` |
+| 10 | `auth.refresh.reuse_detected` | Auth (P5) | `refresh_token` | Oui (`revoke_reuse_incident`) | `after`: `family_id`, `user_id`, `sessions_revoked` | `auth_rbac::full_auth_lifecycle_*` |
+| 11 | `auth.logout` | Auth (P5) | `refresh_token` | Oui (`revoke_family`) | `after`: `family_id`, `sessions_revoked` | `auth_rbac::full_auth_lifecycle_*` |
+| 12 | `auth.password.changed` | Auth (P5) | `user` | Oui (`update_password` + révocation sessions) | `after`: `self_service: true`, `sessions_revoked` | `auth_rbac::lockout_change_password_*` |
+| 13 | `auth.password.change_failed` | Auth (P5) | `user` | Autonome (aucune mutation DB) | `after`: `reason: "invalid_current_password"` | `auth_rbac::lockout_change_password_*` |
+| 14 | `user.created` | Utilisateurs (P5) | `user` | Oui (`create`) | `after`: `email`, `full_name`, `role`, `is_active` | `auth_rbac::rbac_denies_*`, `audit::redaction_*` |
+| 15 | `user.role.changed` | Utilisateurs (P5) | `user` | Oui (`update_role`) | `before`: `role` · `after`: `role` | `auth_rbac::rbac_denies_*`, `audit::redaction_*`, `audit::bidirectional_atomicity_*` |
+| 16 | `user.activated` | Utilisateurs (P5) | `user` | Oui (`update_active`) | `before`: `is_active: false` · `after`: `is_active: true` | `auth_rbac::rbac_denies_*` |
+| 17 | `user.deactivated` | Utilisateurs (P5) | `user` | Oui (`update_active` + révocation sessions) | `before`: `is_active: true` · `after`: `is_active: false` | `auth_rbac::rbac_denies_*` |
+| 18 | `user.password.reset` | Utilisateurs (P5) | `user` | Oui (`update_password` + révocation sessions) | `after`: `must_change_password: true`, `sessions_revoked` | `auth_rbac::lockout_change_password_*` |
+| 19 | `user.admin_created_cli` | Utilisateurs (P5) | `user` | Oui (`create`) | `after`: `email`, `role: "admin"`, `source: "cli"` | `auth_rbac::full_auth_lifecycle_*`, `audit::redaction_*` |
+| 20 | `category.created` | Catalogue (P6) | `category` | Oui (`AuditedTx`) | `after`: `code`, `name`, `parent_id` | `catalog::catalog_categories_crud_*`, `audit::fifty_concurrent_*` |
+| 21 | `category.updated` | Catalogue (P6) | `category` | Oui (`AuditedTx`) | `before` / `after`: `code`, `name`, `parent_id` | `catalog::catalog_categories_crud_*` |
+| 22 | `category.archived` | Catalogue (P6) | `category` | Oui (`AuditedTx`) | `before`: `archived_at: null` · `after`: `archived_at` | `catalog::catalog_categories_crud_*` |
+| 23 | `category.deleted` | Catalogue (P6) | `category` | Oui (`AuditedTx`) | `before`: `code`, `name` · `after`: `deleted: true` | `catalog::catalog_categories_crud_*` |
+| 24 | `product.created` | Catalogue (P6) | `product` | Oui (`AuditedTx`) | `after`: `sku`, `name`, `sale_price_centimes`, `vat_rate_bps` | `catalog::catalog_products_crud_*`, `audit::bidirectional_atomicity_*` |
+| 25 | `product.updated` | Catalogue (P6) | `product` | Oui (`AuditedTx`) | `before` / `after`: champs métier produit | `catalog::catalog_products_crud_*` |
+| 26 | `product.archived` | Catalogue (P6) | `product` | Oui (`AuditedTx`) | `before`: `is_archived: false` · `after`: `is_archived: true` | `catalog::catalog_products_crud_*` |
+| 27 | `product.restored` | Catalogue (P6) | `product` | Oui (`AuditedTx`) | `before`: `is_archived: true` · `after`: `is_archived: false` | `catalog::catalog_products_crud_*` |
+| 28 | `product.photo.updated` | Catalogue (P6) | `product` | Oui (`AuditedTx`) | `before`: `photo_url` · `after`: `photo_url` | `catalog::photo_upload_security_*` |
+| 29 | `product.photo.deleted` | Catalogue (P6) | `product` | Oui (`AuditedTx`) | `before`: `photo_url` · `after`: `photo_url: null` | `catalog::photo_upload_security_*` |
+| 30 | `supplier.created` | Approvisionnement (P7) | `supplier` | Oui (`AuditedTx`) | `after`: `code`, `name`, `phone`, `email` | `purchasing::suppliers_crud_*`, `audit::bidirectional_atomicity_*` |
+| 31 | `supplier.updated` | Approvisionnement (P7) | `supplier` | Oui (`AuditedTx`) | `before` / `after`: champs fournisseur | `purchasing::suppliers_crud_*` |
+| 32 | `supplier.archived` | Approvisionnement (P7) | `supplier` | Oui (`AuditedTx`) | `before`: `archived_at: null` · `after`: `archived_at` | `purchasing::suppliers_crud_*` |
+| 33 | `supplier.deleted` | Approvisionnement (P7) | `supplier` | Oui (`AuditedTx`) | `before`: `code`, `name` · `after`: `deleted: true` | `purchasing::suppliers_crud_*` |
+| 34 | `purchase_order.created` | Approvisionnement (P7) | `purchase_order` | Oui (`PgPurchasingUnitOfWork`) | `after`: `order_number`, `status`, `total_ttc_centimes` | `purchasing::full_purchase_order_lifecycle_*`, `audit::full_audit_scenario_*` |
+| 35 | `purchase_order.updated` | Approvisionnement (P7) | `purchase_order` | Oui (`PgPurchasingUnitOfWork`) | `before` / `after`: `version`, `total_ttc_centimes`, `lines_count` | `purchasing::full_purchase_order_lifecycle_*` |
+| 36 | `purchase_order.validated` | Approvisionnement (P7) | `purchase_order` | Oui (`PgPurchasingUnitOfWork`) | `before`: `status: "draft"` · `after`: `status: "validated"` | `purchasing::full_purchase_order_lifecycle_*`, `audit::full_audit_scenario_*` |
+| 37 | `purchase_order.cancelled` | Approvisionnement (P7) | `purchase_order` | Oui (`PgPurchasingUnitOfWork`) | `before`: `status` · `after`: `status: "cancelled"`, `reason` | `purchasing::illegal_transitions_*` |
+| 38 | `purchase_order.received` | Approvisionnement (P7) | `purchase_order` | Oui (`PgPurchasingUnitOfWork`) | `before`: `status` · `after`: `status`, `receipt_id`, `lines` | `purchasing::full_purchase_order_lifecycle_*`, `audit::full_audit_scenario_*` |
+| 39 | `purchase_order.receive_close_remainder` | Approvisionnement (P7) | `purchase_order` | Oui (`PgPurchasingUnitOfWork`) | `before`: `status` · `after`: `close_remainder_reason`, `ordered_vs_received` | `purchasing::illegal_transitions_close_remainder_*` |
+| 40 | `purchase_order.settled` | Approvisionnement (P7) | `purchase_order` | Oui (`PgPurchasingUnitOfWork`) | `before`: `status: "received"` · `after`: `status: "settled"` | `purchasing::illegal_transitions_close_remainder_*` |
+| 41 | `sale.created` | Stock & Ventes (P8/P9) | `sale` | Oui (`PgStockUnitOfWork`) | `after`: `sale_number`, `warehouse_id`, `payment_method`, `total_ttc_centimes`, `lines_count` | `audit::full_audit_scenario_*`, `audit::bidirectional_atomicity_*` |
+| 42 | `sale.below_cump_discount` | Stock & Ventes (P8) | `sale` | Oui (`PgStockUnitOfWork`, même TX que `sale.created`) | `after`: `product_id`, `effective_unit_price_centimes`, `cump_centimes` | `stock::rbac_seller_scope_cump_hidden_discount_and_archived_product` |
+| 43 | `stock.output.breakage` | Stock (P8/P9) | `stock_level` | Oui (`PgStockUnitOfWork`) | `before`: `warehouse_balance_millis` · `after`: `signed_quantity_millis`, `warehouse_balance_millis`, `reason`, `comment` | `audit::full_audit_scenario_*`, `stock::fefo_allocates_*` |
+| 44 | `stock.output.theft` | Stock (P8/P9) | `stock_level` | Oui (`PgStockUnitOfWork`) | `before`: `warehouse_balance_millis` · `after`: `signed_quantity_millis`, `warehouse_balance_millis`, `reason`, `comment` | `stock::rbac_seller_scope_*` |
+| 45 | `stock.adjustment` | Stock (P8/P9) | `stock_level` | Oui (`PgStockUnitOfWork`) | `before`: `warehouse_balance_millis` · `after`: `quantity_delta_millis`, `warehouse_balance_millis`, `reason` | `audit::bidirectional_atomicity_*`, `stock::seed_and_mixed_operations_*` |
+| 46 | `transfer.created` | Transferts (P8) | `transfer` | Oui (`PgStockUnitOfWork`) | `after`: `transfer_number`, `source_warehouse_id`, `dest_warehouse_id`, `status` | `stock::transfer_and_inventory_atomicity_rollback_*` |
+| 47 | `transfer.received` | Transferts (P8) | `transfer` | Oui (`PgStockUnitOfWork`) | `before`: `status: "in_transit"` · `after`: `status: "received"` | `stock::crossed_concurrent_transfers_*` |
+| 48 | `transfer.cancelled` | Transferts (P8) | `transfer` | Oui (`PgStockUnitOfWork`) | `before`: `status: "in_transit"` · `after`: `status: "cancelled"`, `reason` | `stock::seed_and_mixed_operations_*` |
+| 49 | `inventory.opened` | Inventaires (P8) | `inventory_session` | Oui (`PgStockUnitOfWork`) | `after`: `session_number`, `warehouse_id`, `status: "open"` | `audit::full_audit_scenario_*`, `stock::transfer_and_inventory_*` |
+| 50 | `inventory.counts_recorded` | Inventaires (P8/P9) | `inventory_session` | Oui (`PgStockUnitOfWork`) | `before`: `status` · `after`: `status: "counting"`, `counted_lines` | `audit::full_audit_scenario_*` |
+| 51 | `inventory.validated` | Inventaires (P8) | `inventory_session` | Oui (`PgStockUnitOfWork`) | `before`: `status: "counting"` · `after`: `status: "validated"`, `total_variance_value_centimes` | `stock::seed_and_mixed_operations_*` |
+| 52 | `inventory.cancelled` | Inventaires (P8) | `inventory_session` | Oui (`PgStockUnitOfWork`) | `before`: `status` · `after`: `status: "cancelled"`, `reason` | `stock::seed_and_mixed_operations_*` |
+| 53 | `audit.list` | Audit (P9) | `audit_log` | Auto-audit (`AuditService::list_events`) | `after`: filtres appliqués, `order`, `limit`, `returned_count` | `audit::full_audit_scenario_*` |
+| 54 | `audit.read` | Audit (P9) | `audit_log` | Auto-audit (`AuditService::get_event_detail`) | `after`: `viewed_seq`, `viewed_action`, `viewed_resource_type` | `audit::full_audit_scenario_*`, `audit::redaction_*` |
+| 55 | `audit.verify` | Audit (P9) | `audit_log` | Auto-audit (`AuditService::verify_integrity`) | `after`: `from_seq`, `to_seq`, `status`, `checked_count`, `first_anomaly_seq` | `audit::tampering_detection_*`, `audit::full_audit_scenario_*` |
+| 56 | `audit.export_csv` | Audit (P9) | `audit_log` | Auto-audit (`AuditService::prepare_csv_export`) | `after`: filtres appliqués, `order`, `snapshot_max_seq` | `audit::csv_export_neutralizes_*` |
+| 57 | `system.seed_initialized` | Système / Seed | `system` | Transaction SQL `scripts/seed.sql` | `after`: métadonnées d'initialisation | `audit::audit_log_rejects_*`, `stock::seed_and_mixed_operations_*` |
+
+---
+
+## 3. Modules à venir (extensions prévues)
+
+Les futurs modules (Paiements fournisseurs Wave — P13, Synchronisation hors-ligne — P11) ajouteront leurs variantes dédiées directement dans `AuditAction` (ex. `payment.initiated`, `payment.webhook.verified`, `payment.completed`, `sync.conflict.resolved`) et utiliseront obligatoirement `AuditedTx` / `insert_audit_event_in_tx` dans la transaction métier correspondante.
