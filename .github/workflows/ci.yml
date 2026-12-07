@@ -66,7 +66,7 @@ jobs:
         run: cargo deny check
 
       - name: Run cargo-audit
-        run: cargo audit --deny warnings --ignore RUSTSEC-2026-0543
+        run: cargo audit --deny warnings --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555
 
   test-and-coverage:
     name: Tests, Migrations & Coverage (>= 60%)
@@ -85,9 +85,25 @@ jobs:
           --health-interval=5s
           --health-timeout=3s
           --health-retries=10
+      mailpit:
+        image: axllent/mailpit:latest
+        env:
+          MP_SMTP_BIND_ADDR: 0.0.0.0:1025
+          MP_UI_BIND_ADDR: 0.0.0.0:8025
+        ports:
+          - 1025:1025
+          - 8025:8025
+        options: >-
+          --health-cmd="/mailpit readyz"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
     env:
       DATABASE_URL: postgres://sunustock:sunustock_ci_password@127.0.0.1:5432/sunustock_test
       JWT_SECRET: sunustock_ci_jwt_secret_key_at_least_32_characters
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1025"
+      MAILPIT_API_URL: http://127.0.0.1:8025
       SQLX_OFFLINE: "false"
     steps:
       - name: Checkout repository

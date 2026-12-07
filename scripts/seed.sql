@@ -41,10 +41,19 @@ DECLARE
     v_batch2_id     UUID;
     v_po_id         UUID;
     v_pay_id        UUID;
-    v_sale_id       UUID;
     v_trf_id        UUID;
     v_rule_id       UUID;
     v_alert_id      UUID;
+
+    v_sale_m1_id    UUID;
+    v_sale_m2_id    UUID;
+    v_sale_m3_id    UUID;
+    v_sale_m4_id    UUID;
+    v_ts_m1         TIMESTAMPTZ;
+    v_ts_m2         TIMESTAMPTZ;
+    v_ts_m3         TIMESTAMPTZ;
+    v_ts_m4         TIMESTAMPTZ;
+    v_today_dakar   TIMESTAMPTZ;
 
     v_sku           TEXT;
     v_base12        TEXT;
@@ -65,10 +74,18 @@ DECLARE
     v_sold_m1       NUMERIC(14, 3);
     v_sold_m2       NUMERIC(14, 3);
     v_sold_m3       NUMERIC(14, 3);
+    v_sold_m4       NUMERIC(14, 3);
     v_bal_store     NUMERIC(14, 3);
     v_bal_depot     NUMERIC(14, 3);
+    v_batch_cur     UUID;
     v_line_total    BIGINT;
     v_vat           BIGINT;
+    v_step_idx      INT;
+    v_step_id       UUID;
+    v_step_idem     UUID;
+    v_step_qty      NUMERIC(14, 3);
+    v_step_ts       TIMESTAMPTZ;
+    v_step_pm       payment_method;
 
     v_existing_users INT;
 
@@ -154,15 +171,15 @@ BEGIN
         '01930000-0000-7000-8300-000000000008'::UUID
     ];
 
-    INSERT INTO suppliers (id, code, name, contact_name, phone, email, address, wave_phone, payment_terms_days) VALUES
-        (v_suppliers[1], 'FRN-SOCOCIM', 'SOCOCIM Industries Distribution', 'Ibrahima Ndiaye', '+221775101001', 'ventes@sococim-dist.sn', 'Rufisque / Dépôt Ziguinchor', '+221775101001', 30),
-        (v_suppliers[2], 'FRN-DANGOTE', 'Dangote Cement Sénégal', 'Cheikh Fall', '+221775101002', 'commandes@dangote-sn.sn', 'Pout / Relais Casamance', '+221775101002', 30),
-        (v_suppliers[3], 'FRN-ACIER', 'Casamance Fer & Acier SARL', 'Lamine Coly', '+221775101003', 'contact@casamance-acier.sn', 'Zone Industrielle Ziguinchor', '+221775101003', 15),
-        (v_suppliers[4], 'FRN-PVC', 'Plastiques & PVC du Sud', 'Mariama Diédhiou', '+221775101004', 'commercial@pvc-sud.sn', 'Quartier Kandé, Ziguinchor', '+221775101004', 15),
-        (v_suppliers[5], 'FRN-CABLES', 'Sénégal Câbles & Électricité', 'Modou Diop', '+221775101005', 'pro@senegal-cables.sn', 'Zone Franche Dakar', '+221775101005', 30),
-        (v_suppliers[6], 'FRN-PEINT', 'Seigneurie Peintures Sénégal', 'Fatou Bâ', '+221775101006', 'pro@seigneurie-sn.sn', 'Route de Rufisque, Dakar', '+221775101006', 30),
-        (v_suppliers[7], 'FRN-CHIM', 'Sika & Colles Afrique Ouest', 'Abdoulaye Gomis', '+221775101007', 'orders@colles-ao.sn', 'Dakar Plateau', '+221775101007', 15),
-        (v_suppliers[8], 'FRN-OUTIL', 'Outillage Pro Ziguinchor', 'Samba Tendeng', '+221775101008', 'ventes@outillage-zig.sn', 'Marché Saint-Maur, Ziguinchor', '+221775101008', 0);
+    INSERT INTO suppliers (id, code, name, contact_name, phone, email, address, wave_phone, payment_terms_days, lead_time_days) VALUES
+        (v_suppliers[1], 'FRN-SOCOCIM', 'SOCOCIM Industries Distribution', 'Ibrahima Ndiaye', '+221775101001', 'ventes@sococim-dist.sn', 'Rufisque / Dépôt Ziguinchor', '+221775101001', 30, 5),
+        (v_suppliers[2], 'FRN-DANGOTE', 'Dangote Cement Sénégal', 'Cheikh Fall', '+221775101002', 'commandes@dangote-sn.sn', 'Pout / Relais Casamance', '+221775101002', 30, 7),
+        (v_suppliers[3], 'FRN-ACIER', 'Casamance Fer & Acier SARL', 'Lamine Coly', '+221775101003', 'contact@casamance-acier.sn', 'Zone Industrielle Ziguinchor', '+221775101003', 15, 3),
+        (v_suppliers[4], 'FRN-PVC', 'Plastiques & PVC du Sud', 'Mariama Diédhiou', '+221775101004', 'commercial@pvc-sud.sn', 'Quartier Kandé, Ziguinchor', '+221775101004', 15, 2),
+        (v_suppliers[5], 'FRN-CABLES', 'Sénégal Câbles & Électricité', 'Modou Diop', '+221775101005', 'pro@senegal-cables.sn', 'Zone Franche Dakar', '+221775101005', 30, 7),
+        (v_suppliers[6], 'FRN-PEINT', 'Seigneurie Peintures Sénégal', 'Fatou Bâ', '+221775101006', 'pro@seigneurie-sn.sn', 'Route de Rufisque, Dakar', '+221775101006', 30, 8),
+        (v_suppliers[7], 'FRN-CHIM', 'Sika & Colles Afrique Ouest', 'Abdoulaye Gomis', '+221775101007', 'orders@colles-ao.sn', 'Dakar Plateau', '+221775101007', 15, 10),
+        (v_suppliers[8], 'FRN-OUTIL', 'Outillage Pro Ziguinchor', 'Samba Tendeng', '+221775101008', 'ventes@outillage-zig.sn', 'Marché Saint-Maur, Ziguinchor', '+221775101008', 0, 2);
 
     -- -------------------------------------------------------------------------
     -- 4. Catégories (20 : 5 familles + 15 sous-familles, profondeur max 2)
@@ -337,23 +354,52 @@ BEGIN
             format('/media/products/%s.webp', lower(v_sku))
         );
 
-        -- Stock initial cohérent il y a 90 jours + ventes sur 3 mois (J-75, J-45, J-10)
-        -- Produits 1..10 volontairement abaissés sous seuil dans le Magasin Principal pour tester les alertes !
+        -- Horodatage garanti sur le jour civil Africa/Dakar courant (<= now())
+        v_today_dakar := GREATEST(
+            date_trunc('day', now() AT TIME ZONE 'Africa/Dakar') AT TIME ZONE 'Africa/Dakar',
+            now() - INTERVAL '10 minutes'
+        );
+
+        -- Stock initial cohérent il y a 90 jours + ventes réparties sur 3 mois
+        -- * Produits 1..10 : abaissés sous seuil dans Boucotte (tests alertes P10)
+        -- * Produits 11..140 : actifs avec ventes M1 (J-75), M2 (J-45), M3 (J-10 ou J-0 pour 126..140)
+        --   + M4 (J-3) sur 11..35 pour maintenir > 750 mouvements globaux
+        -- * Produits 141..150 : dormants sans sortie depuis 75 jours (1 vente M1 uniquement)
         IF v_i <= 10 THEN
             v_init_store := v_min_thresh + 8.000;
             v_sold_m1 := 4.000;
             v_sold_m2 := 4.000;
             v_sold_m3 := 3.000; -- reste (min_thresh - 3) >= 0 et < min_thresh
-        ELSE
+            v_sold_m4 := 0.000;
+        ELSIF v_i <= 35 THEN
+            v_init_store := v_min_thresh * 3.000 + 21.000;
+            v_sold_m1 := GREATEST(2.000, floor(v_min_thresh / 2));
+            v_sold_m2 := GREATEST(2.000, floor(v_min_thresh / 2));
+            v_sold_m3 := GREATEST(1.000, floor(v_min_thresh / 3));
+            v_sold_m4 := 1.000;
+        ELSIF v_i <= 140 THEN
             v_init_store := v_min_thresh * 3.000 + 20.000;
             v_sold_m1 := GREATEST(2.000, floor(v_min_thresh / 2));
             v_sold_m2 := GREATEST(2.000, floor(v_min_thresh / 2));
             v_sold_m3 := GREATEST(1.000, floor(v_min_thresh / 3));
+            v_sold_m4 := 0.000;
+        ELSE
+            -- Produits 141..150 : dormants depuis 75 jours (aucune sortie récente)
+            v_init_store := v_min_thresh * 3.000 + 20.000;
+            v_sold_m1 := GREATEST(2.000, floor(v_min_thresh / 2));
+            v_sold_m2 := 0.000;
+            v_sold_m3 := 0.000;
+            v_sold_m4 := 0.000;
         END IF;
         v_init_depot := v_min_thresh * 4.000 + 30.000;
 
+        v_ts_m1 := now() - INTERVAL '75 days';
+        v_ts_m2 := now() - INTERVAL '45 days';
+        v_ts_m3 := CASE WHEN v_i BETWEEN 126 AND 140 THEN v_today_dakar ELSE now() - INTERVAL '10 days' END;
+        v_ts_m4 := now() - INTERVAL '3 days';
+
         IF v_perishable THEN
-            -- Lot 1 : proche péremption (J+5 pour les 5 premiers périssables -> alerte J-7 ; J+20 pour les 5 suivants -> alerte J-30 ; sinon J+150)
+            -- Lot 1 : proche péremption (J+5 pour 91..95 -> J-7 ; J+20 pour 96..100 -> J-30 ; sinon J+150)
             v_batch_id := ('01930000-0000-7000-8500-' || lpad(v_i::TEXT, 12, '0'))::UUID;
             v_batch2_id := ('01930000-0000-7000-8510-' || lpad(v_i::TEXT, 12, '0'))::UUID;
 
@@ -369,96 +415,109 @@ BEGIN
                  (CURRENT_DATE + INTERVAL '270 days')::DATE,
                  v_init_depot, v_cost);
 
-            -- Réception initiale Magasin (J-90) & Entrepôt (J-90)
             v_bal_store := v_init_store;
             v_bal_depot := v_init_depot;
+            v_batch_cur := v_batch_id;
 
             INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at) VALUES
                 ('reception', v_init_store, v_cost, v_bal_store, v_prod_id, v_wh_store_id, v_batch_id, 'seed_init', v_manager_id, now() - INTERVAL '90 days'),
                 ('reception', v_init_depot, v_cost, v_bal_depot, v_prod_id, v_wh_depot_id, v_batch2_id, 'seed_init', v_manager_id, now() - INTERVAL '90 days');
-
-            -- 3 mois de sorties (ventes FEFO sur le lot A)
-            v_bal_store := v_bal_store - v_sold_m1;
-            INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, unit_price_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at)
-            VALUES ('sale', -v_sold_m1, v_cost, v_price, v_bal_store, v_prod_id, v_wh_store_id, v_batch_id, 'sale', v_seller_id, now() - INTERVAL '75 days');
-
-            v_bal_store := v_bal_store - v_sold_m2;
-            INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, unit_price_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at)
-            VALUES ('sale', -v_sold_m2, v_cost, v_price, v_bal_store, v_prod_id, v_wh_store_id, v_batch_id, 'sale', v_seller_id, now() - INTERVAL '45 days');
-
-            v_bal_store := v_bal_store - v_sold_m3;
-            INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, unit_price_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at)
-            VALUES ('sale', -v_sold_m3, v_cost, v_price, v_bal_store, v_prod_id, v_wh_store_id, v_batch_id, 'sale', v_seller_id, now() - INTERVAL '10 days');
-
-            INSERT INTO stock_levels (product_id, warehouse_id, batch_id, quantity) VALUES
-                (v_prod_id, v_wh_store_id, v_batch_id, v_bal_store),
-                (v_prod_id, v_wh_depot_id, v_batch2_id, v_bal_depot);
         ELSE
             -- Produit non périssable : batch_id IS NULL
             v_bal_store := v_init_store;
             v_bal_depot := v_init_depot;
+            v_batch_cur := NULL;
 
             INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at) VALUES
                 ('reception', v_init_store, v_cost, v_bal_store, v_prod_id, v_wh_store_id, NULL, 'seed_init', v_manager_id, now() - INTERVAL '90 days'),
                 ('reception', v_init_depot, v_cost, v_bal_depot, v_prod_id, v_wh_depot_id, NULL, 'seed_init', v_manager_id, now() - INTERVAL '90 days');
+        END IF;
 
-            v_bal_store := v_bal_store - v_sold_m1;
-            INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, unit_price_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at)
-            VALUES ('sale', -v_sold_m1, v_cost, v_price, v_bal_store, v_prod_id, v_wh_store_id, NULL, 'sale', v_seller_id, now() - INTERVAL '75 days');
-
-            v_bal_store := v_bal_store - v_sold_m2;
-            INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, unit_price_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at)
-            VALUES ('sale', -v_sold_m2, v_cost, v_price, v_bal_store, v_prod_id, v_wh_store_id, NULL, 'sale', v_seller_id, now() - INTERVAL '45 days');
-
-            v_bal_store := v_bal_store - v_sold_m3;
-            INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, unit_price_centimes, balance_after, product_id, warehouse_id, batch_id, reference_type, user_id, occurred_at)
-            VALUES ('sale', -v_sold_m3, v_cost, v_price, v_bal_store, v_prod_id, v_wh_store_id, NULL, 'sale', v_seller_id, now() - INTERVAL '10 days');
-
-            -- Casse / ajustement réalistes sur quelques articles (stock reste >= 0)
-            IF v_i IN (15, 35, 55) AND v_bal_store >= 2.000 THEN
-                v_bal_store := v_bal_store - 1.000;
-                INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, balance_after, product_id, warehouse_id, batch_id, reason, reference_type, user_id, occurred_at)
-                VALUES ('breakage', -1.000, v_cost, v_bal_store, v_prod_id, v_wh_store_id, NULL, 'Article endommagé lors de la manutention', 'manual', v_manager_id, now() - INTERVAL '20 days');
+        -- Ventes M1..M4 alignées : chaque mouvement 'sale' est lié par reference_id à sa vente + sale_lines (AN2)
+        FOR v_step_idx IN 1..4 LOOP
+            IF v_step_idx = 1 THEN
+                v_step_qty := v_sold_m1;
+                v_step_ts  := v_ts_m1;
+                v_step_id  := ('01930000-0000-7000-8601-' || lpad(v_i::TEXT, 12, '0'))::UUID;
+                v_step_idem := ('01930000-0000-7000-8611-' || lpad(v_i::TEXT, 12, '0'))::UUID;
+            ELSIF v_step_idx = 2 THEN
+                v_step_qty := v_sold_m2;
+                v_step_ts  := v_ts_m2;
+                v_step_id  := ('01930000-0000-7000-8602-' || lpad(v_i::TEXT, 12, '0'))::UUID;
+                v_step_idem := ('01930000-0000-7000-8612-' || lpad(v_i::TEXT, 12, '0'))::UUID;
+            ELSIF v_step_idx = 3 THEN
+                v_step_qty := v_sold_m3;
+                v_step_ts  := v_ts_m3;
+                v_step_id  := ('01930000-0000-7000-8603-' || lpad(v_i::TEXT, 12, '0'))::UUID;
+                v_step_idem := ('01930000-0000-7000-8613-' || lpad(v_i::TEXT, 12, '0'))::UUID;
+            ELSE
+                v_step_qty := v_sold_m4;
+                v_step_ts  := v_ts_m4;
+                v_step_id  := ('01930000-0000-7000-8604-' || lpad(v_i::TEXT, 12, '0'))::UUID;
+                v_step_idem := ('01930000-0000-7000-8614-' || lpad(v_i::TEXT, 12, '0'))::UUID;
             END IF;
 
+            IF v_step_qty > 0 THEN
+                v_line_total := ROUND(v_step_qty * v_price)::BIGINT;
+                v_vat := v_line_total - ROUND(v_line_total::NUMERIC / 1.18)::BIGINT;
+                v_step_pm := CASE ((v_i + v_step_idx) % 4)
+                    WHEN 0 THEN 'cash'::payment_method
+                    WHEN 1 THEN 'wave'::payment_method
+                    WHEN 2 THEN 'orange_money'::payment_method
+                    ELSE 'card'::payment_method
+                END;
+
+                INSERT INTO sales (
+                    id, receipt_number, warehouse_id, seller_id, payment_method, status,
+                    subtotal_centimes, discount_centimes, vat_centimes, total_centimes,
+                    idempotency_key, origin, sold_at
+                ) VALUES (
+                    v_step_id,
+                    format('VNT-2026-%s-%s', v_step_idx, lpad(v_i::TEXT, 4, '0')),
+                    v_wh_store_id,
+                    v_seller_id,
+                    v_step_pm,
+                    'completed',
+                    v_line_total, 0, v_vat, v_line_total,
+                    v_step_idem,
+                    'online',
+                    v_step_ts
+                );
+
+                INSERT INTO sale_lines (
+                    sale_id, product_id, quantity, unit_price_centimes, unit_cost_centimes,
+                    vat_rate_bps, discount_bps, line_total_centimes
+                ) VALUES (
+                    v_step_id, v_prod_id, v_step_qty, v_price, v_cost, 1800, 0, v_line_total
+                );
+
+                v_bal_store := v_bal_store - v_step_qty;
+                INSERT INTO stock_movements (
+                    movement_type, quantity, unit_cost_centimes, unit_price_centimes, balance_after,
+                    product_id, warehouse_id, batch_id, reference_type, reference_id, user_id, occurred_at
+                ) VALUES (
+                    'sale', -v_step_qty, v_cost, v_price, v_bal_store,
+                    v_prod_id, v_wh_store_id, v_batch_cur, 'sale', v_step_id, v_seller_id, v_step_ts
+                );
+            END IF;
+        END LOOP;
+
+        -- Casse réaliste sur quelques articles non périssables (stock reste >= 0)
+        IF (NOT v_perishable) AND v_i IN (15, 35, 55) AND v_bal_store >= 2.000 THEN
+            v_bal_store := v_bal_store - 1.000;
+            INSERT INTO stock_movements (movement_type, quantity, unit_cost_centimes, balance_after, product_id, warehouse_id, batch_id, reason, reference_type, user_id, occurred_at)
+            VALUES ('breakage', -1.000, v_cost, v_bal_store, v_prod_id, v_wh_store_id, NULL, 'Article endommagé lors de la manutention', 'manual', v_manager_id, now() - INTERVAL '20 days');
+        END IF;
+
+        IF v_perishable THEN
+            INSERT INTO stock_levels (product_id, warehouse_id, batch_id, quantity) VALUES
+                (v_prod_id, v_wh_store_id, v_batch_id, v_bal_store),
+                (v_prod_id, v_wh_depot_id, v_batch2_id, v_bal_depot);
+        ELSE
             INSERT INTO stock_levels (product_id, warehouse_id, batch_id, quantity) VALUES
                 (v_prod_id, v_wh_store_id, NULL, v_bal_store),
                 (v_prod_id, v_wh_depot_id, NULL, v_bal_depot);
         END IF;
-
-        -- Enregistrement d'une vente comptoir correspondante (alimente v_daily_sales)
-        v_sale_id := ('01930000-0000-7000-8600-' || lpad(v_i::TEXT, 12, '0'))::UUID;
-        v_line_total := (v_sold_m3 * v_price)::BIGINT;
-        v_vat := v_line_total - ROUND(v_line_total / 1.18)::BIGINT;
-
-        INSERT INTO sales (
-            id, receipt_number, warehouse_id, seller_id, payment_method, status,
-            subtotal_centimes, discount_centimes, vat_centimes, total_centimes,
-            idempotency_key, origin, sold_at
-        ) VALUES (
-            v_sale_id,
-            format('VNT-2026-%s', lpad(v_i::TEXT, 4, '0')),
-            v_wh_store_id,
-            v_seller_id,
-            CASE (v_i % 4)
-                WHEN 0 THEN 'cash'::payment_method
-                WHEN 1 THEN 'wave'::payment_method
-                WHEN 2 THEN 'orange_money'::payment_method
-                ELSE 'card'::payment_method
-            END,
-            'completed',
-            v_line_total, 0, v_vat, v_line_total,
-            ('01930000-0000-7000-8610-' || lpad(v_i::TEXT, 12, '0'))::UUID,
-            'online',
-            now() - ((v_i % 85) || ' days')::INTERVAL
-        );
-
-        INSERT INTO sale_lines (
-            sale_id, product_id, quantity, unit_price_centimes, unit_cost_centimes,
-            vat_rate_bps, discount_bps, line_total_centimes
-        ) VALUES (
-            v_sale_id, v_prod_id, v_sold_m3, v_price, v_cost, 1800, 0, v_line_total
-        );
     END LOOP;
 
     -- -------------------------------------------------------------------------
@@ -537,26 +596,46 @@ BEGIN
     INSERT INTO purchase_order_lines (purchase_order_id, product_id, ordered_quantity, received_quantity, unit_cost_centimes, vat_rate_bps)
     VALUES ('01930000-0000-7000-8800-000000000003', v_products[91], 20.000, 0.000, 220000, 1800);
 
+    -- BC 4 : Validé en attente de livraison (alimente in_order_quantity_millis & open_purchase_orders_count)
+    INSERT INTO purchase_orders (
+        id, order_number, supplier_id, warehouse_id, status,
+        subtotal_centimes, vat_centimes, total_centimes,
+        created_by, validated_by, validated_at, created_at
+    ) VALUES (
+        '01930000-0000-7000-8800-000000000004', '', v_suppliers[1], v_wh_store_id, 'validated',
+        10625000, 1912500, 12537500,
+        v_manager_id, v_admin_id, now() - INTERVAL '1 day', now() - INTERVAL '2 days'
+    );
+    INSERT INTO purchase_order_lines (purchase_order_id, product_id, ordered_quantity, received_quantity, unit_cost_centimes, vat_rate_bps)
+    VALUES ('01930000-0000-7000-8800-000000000004', v_products[2], 25.000, 0.000, 425000, 1800);
+
     -- -------------------------------------------------------------------------
     -- 8. Règles d'alertes, alertes ouvertes (seuil bas + péremption J-7 / J-30) & Outbox
     -- -------------------------------------------------------------------------
     v_rule_id := '01930000-0000-7000-8900-000000000001';
-    INSERT INTO alert_rules (id, rule_type, category_id, warehouse_id, min_threshold, days_before_expiry, channels, recipients) VALUES
-        (v_rule_id, 'low_stock', v_subcats[1], v_wh_store_id, 20.000, NULL,
-         ARRAY['email'::notification_channel, 'sms'::notification_channel],
-         ARRAY['gestionnaire@sunustock.sn', '+221771001002']),
-        ('01930000-0000-7000-8900-000000000002', 'expiry', v_subcats[10], NULL, NULL, 7,
-         ARRAY['email'::notification_channel],
-         ARRAY['gestionnaire@sunustock.sn', 'admin@sunustock.sn']);
+    INSERT INTO alert_rules (
+        id, rule_type, category_id, warehouse_id, min_threshold,
+        expiry_warning_days, expiry_critical_days, channels, recipient_roles, recipient_user_ids
+    ) VALUES
+        (v_rule_id, 'low_stock', v_subcats[1], v_wh_store_id, 20.000,
+         NULL, NULL,
+         ARRAY['email'::notification_channel, 'sms'::notification_channel, 'in_app'::notification_channel],
+         ARRAY['admin'::user_role, 'stock_manager'::user_role],
+         ARRAY[]::UUID[]),
+        ('01930000-0000-7000-8900-000000000002', 'expiry', v_subcats[10], NULL, NULL,
+         30, 7,
+         ARRAY['email'::notification_channel, 'in_app'::notification_channel],
+         ARRAY['admin'::user_role, 'stock_manager'::user_role],
+         ARRAY[]::UUID[]);
 
     -- Alerte seuil bas ouverte sur le produit #1 (Ciment sous seuil à Boucotte)
     v_alert_id := '01930000-0000-7000-8910-000000000001';
     INSERT INTO alerts (id, alert_rule_id, alert_type, severity, status, product_id, warehouse_id, deduplication_key, message)
     VALUES (
-        v_alert_id, v_rule_id, 'low_stock', 'critical', 'open',
+        v_alert_id, v_rule_id, 'low_stock', 'warning', 'open',
         v_products[1], v_wh_store_id,
         format('low_stock:%s:%s', v_products[1], v_wh_store_id),
-        'Stock sous seuil minimum pour Ciment Portland au Magasin Principal Boucotte'
+        'Stock bas pour Ciment Portland au Magasin Principal Boucotte'
     );
 
     -- Alerte péremption J-7 ouverte sur le lot #91 (Colle expirant dans 5 jours)
@@ -564,25 +643,33 @@ BEGIN
     VALUES (
         '01930000-0000-7000-8910-000000000002',
         '01930000-0000-7000-8900-000000000002',
-        'expiry', 'critical', 'open',
+        'expiry_j7', 'critical', 'open',
         v_products[91], v_wh_store_id,
         '01930000-0000-7000-8500-000000000091',
-        'expiry_j7:01930000-0000-7000-8500-000000000091',
+        format('expiry_j7:%s:%s:01930000-0000-7000-8500-000000000091', v_products[91], v_wh_store_id),
         'Lot LOT-2026-091-A expire dans 5 jours (alerte J-7)'
     );
 
-    INSERT INTO notification_outbox (alert_id, channel, recipient, payload, status) VALUES
+    INSERT INTO notification_outbox (alert_id, channel, recipient, payload, status, idempotency_key) VALUES
         (v_alert_id, 'email', 'gestionnaire@sunustock.sn',
-         jsonb_build_object('subject', '[SunuStock] Alerte stock bas', 'product_sku', 'SUNU-01-001', 'warehouse', 'MAG-BOUCOTTE'),
-         'pending');
+         jsonb_build_object(
+             'alert_type', 'low_stock',
+             'severity', 'warning',
+             'product_sku', 'SUNU-01-001',
+             'product_name', 'Ciment Portland CEM II 32.5R 50kg',
+             'warehouse_name', 'Magasin Principal Boucotte',
+             'message', 'Stock bas pour Ciment Portland au Magasin Principal Boucotte'
+         ),
+         'pending',
+         format('alert:%s:email:gestionnaire@sunustock.sn', v_alert_id));
 
     -- -------------------------------------------------------------------------
     -- 9. Entrées initiales audit_log chaînées SHA-256
     -- -------------------------------------------------------------------------
     INSERT INTO audit_log (actor_id, actor_ip, action, resource_type, resource_id, after_state) VALUES
-        (v_admin_id, '127.0.0.1'::INET, 'SEED_INITIALIZED', 'system', NULL,
+        (v_admin_id, '127.0.0.1'::INET, 'system.seed_initialized', 'system', NULL,
          jsonb_build_object('store', 'Quincaillerie SunuStock Ziguinchor', 'products', 150, 'categories', 20, 'suppliers', 8)),
-        (v_admin_id, '127.0.0.1'::INET, 'PO_SETTLED', 'purchase_order', v_po_id,
+        (v_admin_id, '127.0.0.1'::INET, 'purchase_order.settled', 'purchase_order', v_po_id,
          jsonb_build_object('status', 'settled', 'wave_reference', 'WAVE-SBX-2026-0001'));
 
     IF NOT verify_audit_log_chain() THEN

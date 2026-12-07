@@ -1,13 +1,13 @@
-//! Implémentations PostgreSQL (`SQLx`) des dépôts d'identité, sessions et audit.
+//! Implémentations PostgreSQL (`SQLx`) des dépôts d'identité et sessions,
+//! garantissant l'écriture atomique dans `audit_log` via [`AuditedTx`].
 
+use crate::audit_repos::{AuditWriteFaultHook, AuditedTx};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use std::str::FromStr;
-use sunustock_application::{
-    AppError, AuditLogRepository, NewUserRecord, RefreshTokenRepository, UserRepository,
-};
+use sunustock_application::{AppError, NewUserRecord, RefreshTokenRepository, UserRepository};
 use sunustock_domain::{
-    AuditEntry, BoxFuture, Email, RefreshTokenRecord, Role, UserAccount, UserId,
+    AuditEvent, BoxFuture, Email, RefreshTokenRecord, Role, UserAccount, UserId,
 };
 use uuid::Uuid;
 
@@ -51,17 +51,28 @@ impl TryFrom<UserDbRow> for UserAccount {
     }
 }
 
-/// Dépôt PostgreSQL des utilisateurs (`users`).
+/// Dépôt PostgreSQL des utilisateurs (`users`) avec atomicité d'audit (`AuditedTx`).
 #[derive(Clone)]
 pub struct PgUserRepository {
     pool: PgPool,
+    audit_fault_hook: Option<AuditWriteFaultHook>,
 }
 
 impl PgUserRepository {
     /// Crée le dépôt à partir du pool `SQLx`.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            audit_fault_hook: None,
+        }
+    }
+
+    /// Attache un hook d'injection d'erreur d'audit (tests d'atomicité uniquement).
+    #[must_use]
+    pub fn with_audit_fault_hook(mut self, hook: AuditWriteFaultHook) -> Self {
+        self.audit_fault_hook = Some(hook);
+        self
     }
 }
 
@@ -175,8 +186,15 @@ impl UserRepository for PgUserRepository {
         })
     }
 
-    fn create(&self, new_user: NewUserRecord) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn create(
+        &self,
+        new_user: NewUserRecord,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let role_str = new_user.role.as_str().to_owned();
             let email_str = new_user.email.as_str().to_owned();
             let row = sqlx::query_as!(
@@ -205,7 +223,7 @@ impl UserRepository for PgUserRepository {
                 new_user.password_hash,
                 role_str
             )
-            .fetch_one(&self.pool)
+            .fetch_one(tx.conn())
             .await
             .map_err(|err| {
                 if let sqlx::Error::Database(db_err) = &err
@@ -218,7 +236,9 @@ impl UserRepository for PgUserRepository {
                 AppError::Internal(err.to_string())
             })?;
 
-            UserAccount::try_from(row)
+            let account = UserAccount::try_from(row)?;
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(account)
         })
     }
 
@@ -228,8 +248,12 @@ impl UserRepository for PgUserRepository {
         failed_attempts: i16,
         locked_until: Option<DateTime<Utc>>,
         last_login_at: Option<DateTime<Utc>>,
+        audit_events: &[AuditEvent],
     ) -> BoxFuture<'_, Result<(), AppError>> {
+        let events = audit_events.to_vec();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             sqlx::query!(
                 r#"
                 UPDATE users
@@ -243,10 +267,57 @@ impl UserRepository for PgUserRepository {
                 locked_until,
                 last_login_at
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
-            .map(|_| ())
-            .map_err(|err| AppError::Internal(err.to_string()))
+            .map_err(|err| AppError::Internal(err.to_string()))?;
+
+            tx.commit_with_audit(&events).await
+        })
+    }
+
+    fn complete_login_success(
+        &self,
+        id: UserId,
+        last_login_at: DateTime<Utc>,
+        refresh_record: RefreshTokenRecord,
+        audit_events: &[AuditEvent],
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        let events = audit_events.to_vec();
+        Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
+            sqlx::query!(
+                r#"
+                UPDATE users
+                SET failed_login_attempts = 0,
+                    locked_until = NULL,
+                    last_login_at = $2
+                WHERE id = $1
+                "#,
+                id.as_uuid(),
+                last_login_at
+            )
+            .execute(tx.conn())
+            .await
+            .map_err(|err| AppError::Internal(err.to_string()))?;
+
+            sqlx::query!(
+                r#"
+                INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                "#,
+                refresh_record.id,
+                refresh_record.user_id.as_uuid(),
+                refresh_record.token_hash,
+                refresh_record.family_id,
+                refresh_record.expires_at,
+                refresh_record.created_at
+            )
+            .execute(tx.conn())
+            .await
+            .map_err(|err| AppError::Internal(err.to_string()))?;
+
+            tx.commit_with_audit(&events).await
         })
     }
 
@@ -255,9 +326,14 @@ impl UserRepository for PgUserRepository {
         id: UserId,
         new_password_hash: &str,
         clear_lockout: bool,
+        revoke_tokens_at: Option<DateTime<Utc>>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>> {
         let hash = new_password_hash.to_owned();
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             if clear_lockout {
                 sqlx::query!(
                     r#"
@@ -270,7 +346,7 @@ impl UserRepository for PgUserRepository {
                     id.as_uuid(),
                     hash
                 )
-                .execute(&self.pool)
+                .execute(tx.conn())
                 .await
             } else {
                 sqlx::query!(
@@ -282,16 +358,40 @@ impl UserRepository for PgUserRepository {
                     id.as_uuid(),
                     hash
                 )
-                .execute(&self.pool)
+                .execute(tx.conn())
                 .await
             }
-            .map(|_| ())
-            .map_err(|err| AppError::Internal(err.to_string()))
+            .map_err(|err| AppError::Internal(err.to_string()))?;
+
+            if let Some(revoked_at) = revoke_tokens_at {
+                sqlx::query!(
+                    r#"
+                    UPDATE refresh_tokens
+                    SET revoked_at = $2
+                    WHERE user_id = $1 AND revoked_at IS NULL
+                    "#,
+                    id.as_uuid(),
+                    revoked_at
+                )
+                .execute(tx.conn())
+                .await
+                .map_err(|err| AppError::Internal(err.to_string()))?;
+            }
+
+            tx.commit_with_audit(&[audit]).await
         })
     }
 
-    fn update_role(&self, id: UserId, role: Role) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn update_role(
+        &self,
+        id: UserId,
+        role: Role,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let role_str = role.as_str().to_owned();
             let row = sqlx::query_as!(
                 UserDbRow,
@@ -316,14 +416,16 @@ impl UserRepository for PgUserRepository {
                 id.as_uuid(),
                 role_str
             )
-            .fetch_optional(&self.pool)
+            .fetch_optional(tx.conn())
             .await
             .map_err(|err| AppError::Internal(err.to_string()))?
             .ok_or(AppError::NotFound {
                 resource: "utilisateur",
             })?;
 
-            UserAccount::try_from(row)
+            let account = UserAccount::try_from(row)?;
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(account)
         })
     }
 
@@ -331,8 +433,13 @@ impl UserRepository for PgUserRepository {
         &self,
         id: UserId,
         is_active: bool,
+        revoke_tokens_at: Option<DateTime<Utc>>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let row = sqlx::query_as!(
                 UserDbRow,
                 r#"
@@ -356,54 +463,61 @@ impl UserRepository for PgUserRepository {
                 id.as_uuid(),
                 is_active
             )
-            .fetch_optional(&self.pool)
+            .fetch_optional(tx.conn())
             .await
             .map_err(|err| AppError::Internal(err.to_string()))?
             .ok_or(AppError::NotFound {
                 resource: "utilisateur",
             })?;
 
-            UserAccount::try_from(row)
+            if let Some(revoked_at) = revoke_tokens_at {
+                sqlx::query!(
+                    r#"
+                    UPDATE refresh_tokens
+                    SET revoked_at = $2
+                    WHERE user_id = $1 AND revoked_at IS NULL
+                    "#,
+                    id.as_uuid(),
+                    revoked_at
+                )
+                .execute(tx.conn())
+                .await
+                .map_err(|err| AppError::Internal(err.to_string()))?;
+            }
+
+            let account = UserAccount::try_from(row)?;
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(account)
         })
     }
 }
 
-/// Dépôt PostgreSQL des refresh tokens hachés (`refresh_tokens`).
+/// Dépôt PostgreSQL des refresh tokens hachés (`refresh_tokens`) avec atomicité d'audit.
 #[derive(Clone)]
 pub struct PgRefreshTokenRepository {
     pool: PgPool,
+    audit_fault_hook: Option<AuditWriteFaultHook>,
 }
 
 impl PgRefreshTokenRepository {
     /// Crée le dépôt à partir du pool `SQLx`.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            audit_fault_hook: None,
+        }
+    }
+
+    /// Attache un hook d'injection d'erreur d'audit (tests d'atomicité uniquement).
+    #[must_use]
+    pub fn with_audit_fault_hook(mut self, hook: AuditWriteFaultHook) -> Self {
+        self.audit_fault_hook = Some(hook);
+        self
     }
 }
 
 impl RefreshTokenRepository for PgRefreshTokenRepository {
-    fn insert(&self, record: RefreshTokenRecord) -> BoxFuture<'_, Result<(), AppError>> {
-        Box::pin(async move {
-            sqlx::query!(
-                r#"
-                INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6)
-                "#,
-                record.id,
-                record.user_id.as_uuid(),
-                record.token_hash,
-                record.family_id,
-                record.expires_at,
-                record.created_at
-            )
-            .execute(&self.pool)
-            .await
-            .map(|_| ())
-            .map_err(|err| AppError::Internal(err.to_string()))
-        })
-    }
-
     fn find_by_hash(
         &self,
         token_hash: &str,
@@ -448,13 +562,12 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
         old_token_id: Uuid,
         new_record: RefreshTokenRecord,
         revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
-            let mut tx = self
-                .pool
-                .begin()
-                .await
-                .map_err(|err| AppError::Internal(err.to_string()))?;
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
 
             sqlx::query!(
                 r#"
@@ -468,7 +581,7 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
                 new_record.expires_at,
                 new_record.created_at
             )
-            .execute(&mut *tx)
+            .execute(tx.conn())
             .await
             .map_err(|err| AppError::Internal(err.to_string()))?;
 
@@ -483,18 +596,15 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
                 revoked_at,
                 new_record.id
             )
-            .execute(&mut *tx)
+            .execute(tx.conn())
             .await
             .map_err(|err| AppError::Internal(err.to_string()))?;
 
             if updated.rows_affected() != 1 {
-                let _ = tx.rollback().await;
                 return Err(AppError::InvalidToken);
             }
 
-            tx.commit()
-                .await
-                .map_err(|err| AppError::Internal(err.to_string()))
+            tx.commit_with_audit(&[audit]).await
         })
     }
 
@@ -502,9 +612,13 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
         &self,
         family_id: Uuid,
         revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<u64, AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
-            sqlx::query!(
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
+            let res = sqlx::query!(
                 r#"
                 UPDATE refresh_tokens
                 SET revoked_at = $2
@@ -513,10 +627,42 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
                 family_id,
                 revoked_at
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
-            .map(|res| res.rows_affected())
-            .map_err(|err| AppError::Internal(err.to_string()))
+            .map_err(|err| AppError::Internal(err.to_string()))?;
+
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(res.rows_affected())
+        })
+    }
+
+    fn revoke_reuse_incident(
+        &self,
+        family_id: Uuid,
+        user_id: UserId,
+        revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<u64, AppError>> {
+        let audit = audit.clone();
+        Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
+            let res = sqlx::query!(
+                r#"
+                UPDATE refresh_tokens
+                SET revoked_at = $3
+                WHERE (family_id = $1 OR user_id = $2) AND revoked_at IS NULL
+                "#,
+                family_id,
+                user_id.as_uuid(),
+                revoked_at
+            )
+            .execute(tx.conn())
+            .await
+            .map_err(|err| AppError::Internal(err.to_string()))?;
+
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(res.rows_affected())
         })
     }
 
@@ -524,9 +670,13 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
         &self,
         user_id: UserId,
         revoked_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<u64, AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
-            sqlx::query!(
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
+            let res = sqlx::query!(
                 r#"
                 UPDATE refresh_tokens
                 SET revoked_at = $2
@@ -535,57 +685,12 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
                 user_id.as_uuid(),
                 revoked_at
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
-            .map(|res| res.rows_affected())
-            .map_err(|err| AppError::Internal(err.to_string()))
-        })
-    }
-}
+            .map_err(|err| AppError::Internal(err.to_string()))?;
 
-/// Dépôt PostgreSQL du journal d'audit chaîné SHA-256 (`audit_log`).
-#[derive(Clone)]
-pub struct PgAuditLogRepository {
-    pool: PgPool,
-}
-
-impl PgAuditLogRepository {
-    /// Crée le dépôt à partir du pool `SQLx`.
-    #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
-}
-
-impl AuditLogRepository for PgAuditLogRepository {
-    fn append(&self, entry: AuditEntry) -> BoxFuture<'_, Result<(), AppError>> {
-        Box::pin(async move {
-            let actor_uuid = entry.actor_id.map(UserId::as_uuid);
-            let validated_ip: Option<String> = entry
-                .actor_ip
-                .as_deref()
-                .and_then(|raw| raw.parse::<std::net::IpAddr>().ok())
-                .map(|ip| ip.to_string());
-
-            sqlx::query!(
-                r#"
-                INSERT INTO audit_log (
-                    actor_id, actor_ip, action, resource_type, resource_id, before_state, after_state
-                )
-                VALUES ($1, $2::TEXT::INET, $3, $4, $5, $6, $7)
-                "#,
-                actor_uuid,
-                validated_ip,
-                entry.action,
-                entry.resource_type,
-                entry.resource_id,
-                entry.before_state,
-                entry.after_state
-            )
-            .execute(&self.pool)
-            .await
-            .map(|_| ())
-            .map_err(|err| AppError::Internal(err.to_string()))
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(res.rows_affected())
         })
     }
 }

@@ -31,6 +31,10 @@ Plateforme de gestion intelligente des stocks pour quincailleries, pharmacies et
 - [Diagrammes UML](docs/uml/README.md)
 - [Architecture Decision Records (ADR)](docs/adr/README.md)
 - [Matrice des permissions RBAC](docs/permissions-matrix.md)
+- [Couverture d'audit & non-répudiation](docs/audit-coverage.md)
+- [Analytique, Tableaux de bord & Prévisions (`P11`)](docs/analytics.md)
+- [Guide de déploiement (API, Worker, PgBouncer/Neon, SMTP/SMS)](docs/deployment.md)
+- [Scénario d'alertes & notifications (Mailpit / SMS)](docs/scenarios/alerts.md)
 - [Inventaire cryptographique & PQ](docs/crypto-inventory.md)
 - [Revue de sécurité (OWASP ASVS & PQ)](docs/security-review.md)
 - [Roadmap 6 sprints](docs/roadmap.md)
@@ -51,10 +55,19 @@ SunuStock adopte une approche **pragmatique, mesurée et sans surpromesse** docu
   - Les **sauvegardes et exports longue durée** ne sont pas encore chiffrés automatiquement en production par `HybridPqBackupCipher` (prévu après stabilisation/audit `1.0` des crates PQ et implémentation des exports P12).
   - La chaîne `SHA-256` d'`audit_log` ne dispose pas encore d'un **ancrage cryptographique externe** contre une compromission `SUPERUSER` PostgreSQL.
 
+## Alertes automatiques, Worker CRON & Notifications (`P10`)
+
+- **Worker asynchrone (`crates/worker`)** : consomme `domain_events_outbox` en quasi temps réel (< 1 s), exécute le balayage quotidien à `07:00 Africa/Dakar` (`J-30`, `J-7`, `expired` + seuils) et expédie `notification_outbox` avec reprise après crash, digest SMS, plafond journalier (avec bascule email/`in_app`, sans suppression silencieuse des alertes critiques) et backoff exponentiel + jitter.
+- **Compatibilité poolers PostgreSQL (PgBouncer / Neon)** : les verrous consultatifs de **session** (`pg_advisory_lock`) étant incompatibles avec les poolers en mode transaction, le balayage quotidien utilise exclusivement un verrou consultatif **transactionnel** (`pg_try_advisory_xact_lock`) libéré automatiquement au `COMMIT`/`ROLLBACK` (détails dans [docs/deployment.md](docs/deployment.md)).
+- **Fournisseurs Email / SMS** :
+  - **Email** : `lettre` (`rustls`), **Mailpit** en local (`SMTP 127.0.0.1:1025`, UI `http://127.0.0.1:8025`) et CI, `STARTTLS` en production.
+  - **SMS** : `console` (défaut local), **`twilio`** (**référence officielle vérifiée**) et `sendflash` (**format non vérifié, à valider sur la documentation officielle `SendFlash` avant toute mise en production**).
+- **Sémantique `seuil = 0`** : un produit dont `min_stock_threshold = 0` (sans règle dédiée > 0) ne génère aucune alerte, y compris en rupture (avertissement à afficher côté interface produit).
+
 ## Démarrage rapide
 
 ```bash
 cp .env.example .env
-just up        # Démarre PostgreSQL 16, Mailpit et SunuStock API via Docker Compose
+just up        # Démarre PostgreSQL 16, Mailpit (http://127.0.0.1:8025), API et Worker via Docker Compose
 just lint test cov
 ```

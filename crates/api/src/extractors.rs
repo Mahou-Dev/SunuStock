@@ -70,7 +70,31 @@ pub fn extract_refresh_cookie(parts: &Parts) -> Option<String> {
     None
 }
 
-/// Extracteur du contexte de requête (IP client pour l'audit).
+/// Extrait l'en-tête HTTP optionnel `User-Agent`.
+#[must_use]
+pub fn extract_user_agent(parts: &Parts) -> Option<String> {
+    parts
+        .headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Extrait l'identifiant de corrélation de la requête (`X-Request-Id` généré par `SetRequestIdLayer`).
+#[must_use]
+pub fn extract_correlation_id(parts: &Parts) -> Option<String> {
+    parts
+        .headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Extracteur du contexte de requête (IP client, User-Agent et identifiant de corrélation pour l'audit).
 pub struct ClientContext(pub RequestContext);
 
 impl FromRequestParts<AppState> for ClientContext {
@@ -82,6 +106,8 @@ impl FromRequestParts<AppState> for ClientContext {
     ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
         std::future::ready(Ok(Self(RequestContext {
             actor_ip: extract_client_ip(parts),
+            user_agent: extract_user_agent(parts),
+            correlation_id: extract_correlation_id(parts),
         })))
     }
 }
@@ -237,6 +263,48 @@ impl PermissionRequirement for PermStockLossAndAdjustment {
 pub struct PermStockTransfer;
 impl PermissionRequirement for PermStockTransfer {
     const REQUIRED: Permission = Permission::StockTransfer;
+}
+
+/// Exige la permission `Permission::AuditLogRead` (Administrateur uniquement — `RG-24`).
+pub struct PermAuditLogRead;
+impl PermissionRequirement for PermAuditLogRead {
+    const REQUIRED: Permission = Permission::AuditLogRead;
+}
+
+/// Exige la permission `Permission::AlertBannerRead` (`Admin`, `StockManager`, et `Seller` en lecture seule cloisonnée).
+pub struct PermAlertBannerRead;
+impl PermissionRequirement for PermAlertBannerRead {
+    const REQUIRED: Permission = Permission::AlertBannerRead;
+}
+
+/// Exige la permission `Permission::AlertManage` (`Admin` & `StockManager` — acquittement et règles).
+pub struct PermAlertManage;
+impl PermissionRequirement for PermAlertManage {
+    const REQUIRED: Permission = Permission::AlertManage;
+}
+
+/// Exige la permission `Permission::NotificationsManage` (Administrateur uniquement — file d'envoi et retry).
+pub struct PermNotificationsManage;
+impl PermissionRequirement for PermNotificationsManage {
+    const REQUIRED: Permission = Permission::NotificationsManage;
+}
+
+/// Exige la permission `Permission::AnalyticsDashboardRead` (`Admin` & `StockManager`).
+pub struct PermAnalyticsDashboardRead;
+impl PermissionRequirement for PermAnalyticsDashboardRead {
+    const REQUIRED: Permission = Permission::AnalyticsDashboardRead;
+}
+
+/// Exige la permission `Permission::OwnSalesSummaryRead` (`Admin`, `StockManager`, et `Seller` cloisonné).
+pub struct PermOwnSalesSummaryRead;
+impl PermissionRequirement for PermOwnSalesSummaryRead {
+    const REQUIRED: Permission = Permission::OwnSalesSummaryRead;
+}
+
+/// Exige la permission `Permission::ReportsExport` (`Admin` & `StockManager` — exports CSV).
+pub struct PermReportsExport;
+impl PermissionRequirement for PermReportsExport {
+    const REQUIRED: Permission = Permission::ReportsExport;
 }
 
 /// Extrait l'en-tête HTTP optionnel `Idempotency-Key`.

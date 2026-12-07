@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            c.id AS \"category_id!\",\n            c.name AS \"category_name!\",\n            COALESCE(SUM(CASE\n                WHEN pb.id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date >= $3::DATE\n                THEN ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"sellable_val!: i64\",\n            COALESCE(SUM(CASE\n                WHEN pb.expiry_date IS NOT NULL AND pb.expiry_date < $3::DATE\n                THEN ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"expired_val!: i64\",\n            COALESCE(SUM(ROUND(sl.quantity * p.avg_purchase_price_centimes))::BIGINT, 0)::BIGINT AS \"total_val!: i64\",\n            COALESCE(SUM((sl.quantity * 1000)::BIGINT), 0)::BIGINT AS \"total_qty_millis!: i64\",\n            COUNT(DISTINCT p.id)::BIGINT AS \"product_count!: i64\"\n        FROM stock_levels sl\n        JOIN warehouses w\n            ON w.id = sl.warehouse_id\n           AND w.deleted_at IS NULL\n           AND w.is_active = TRUE\n        JOIN products p\n            ON p.id = sl.product_id\n           AND p.is_archived = FALSE\n           AND p.deleted_at IS NULL\n        JOIN categories c\n            ON c.id = p.category_id\n           AND c.deleted_at IS NULL\n        LEFT JOIN product_batches pb\n            ON pb.id = sl.batch_id\n        WHERE sl.quantity > 0\n          AND ($1::BOOL = FALSE OR sl.warehouse_id = ANY($2::UUID[]))\n        GROUP BY c.id, c.name\n        ORDER BY 5 DESC, c.name ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "category_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "category_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sellable_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "expired_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "total_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "total_qty_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "product_count!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "92e558330f458a540d9c1f4a7b6d4e7692c0ff096b7868dfd610413287c9a3d5"
+}

@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH stock_agg AS (\n            SELECT\n                COALESCE(SUM(CASE\n                    WHEN pb.id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date >= $3::DATE\n                    THEN ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT\n                    ELSE 0\n                END), 0)::BIGINT AS sellable_val,\n                COALESCE(SUM(CASE\n                    WHEN pb.expiry_date IS NOT NULL AND pb.expiry_date < $3::DATE\n                    THEN ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT\n                    ELSE 0\n                END), 0)::BIGINT AS expired_val,\n                COALESCE(SUM(ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT), 0)::BIGINT AS total_val\n            FROM stock_levels sl\n            JOIN warehouses w ON w.id = sl.warehouse_id AND w.deleted_at IS NULL AND w.is_active = TRUE\n            JOIN products p ON p.id = sl.product_id AND p.is_archived = FALSE AND p.deleted_at IS NULL\n            LEFT JOIN product_batches pb ON pb.id = sl.batch_id\n            WHERE sl.quantity > 0\n              AND ($1::BOOL = FALSE OR sl.warehouse_id = ANY($2::UUID[]))\n        ),\n        prod_counts AS (\n            SELECT\n                p.id,\n                (p.min_stock_threshold * 1000)::BIGINT AS min_t,\n                COALESCE(SUM((sl.quantity * 1000)::BIGINT), 0)::BIGINT AS qty_m\n            FROM products p\n            LEFT JOIN stock_levels sl\n                ON sl.product_id = p.id\n               AND ($1::BOOL = FALSE OR sl.warehouse_id = ANY($2::UUID[]))\n            WHERE p.is_archived = FALSE\n              AND p.deleted_at IS NULL\n            GROUP BY p.id, p.min_stock_threshold\n        ),\n        dormant_cnt AS (\n            SELECT COUNT(*)::BIGINT AS cnt\n            FROM prod_counts pc\n            WHERE pc.qty_m > 0\n              AND NOT EXISTS (\n                SELECT 1\n                FROM sale_lines sl\n                JOIN sales s ON s.id = sl.sale_id\n                WHERE sl.product_id = pc.id\n                  AND s.status <> 'returned'::sale_status\n                  AND s.sold_at >= $4::TIMESTAMPTZ\n                  AND ($1::BOOL = FALSE OR s.warehouse_id = ANY($2::UUID[]))\n            )\n        ),\n        alert_cnts AS (\n            SELECT\n                COUNT(*)::BIGINT AS open_alerts,\n                COUNT(*) FILTER (WHERE a.alert_type IN ('low_stock'::alert_type_kind, 'out_of_stock'::alert_type_kind))::BIGINT AS reorder_alerts\n            FROM alerts a\n            WHERE a.status IN ('open'::alert_status, 'acknowledged'::alert_status)\n              AND ($1::BOOL = FALSE OR a.warehouse_id = ANY($2::UUID[]))\n        ),\n        po_cnt AS (\n            SELECT COUNT(*)::BIGINT AS cnt\n            FROM purchase_orders po\n            WHERE po.status IN ('draft'::purchase_order_status, 'validated'::purchase_order_status, 'partially_received'::purchase_order_status)\n              AND ($1::BOOL = FALSE OR po.warehouse_id = ANY($2::UUID[]))\n        )\n        SELECT\n            sa.sellable_val AS \"sellable_val!: i64\",\n            sa.expired_val AS \"expired_val!: i64\",\n            sa.total_val AS \"total_val!: i64\",\n            (SELECT COUNT(*) FROM prod_counts WHERE qty_m > 0 AND min_t > 0 AND qty_m <= min_t)::BIGINT AS \"low_stock_cnt!: i64\",\n            (SELECT COUNT(*) FROM prod_counts WHERE qty_m <= 0)::BIGINT AS \"out_of_stock_cnt!: i64\",\n            (SELECT open_alerts FROM alert_cnts)::BIGINT AS \"open_alerts_cnt!: i64\",\n            (SELECT cnt FROM dormant_cnt)::BIGINT AS \"dormant_cnt!: i64\",\n            (SELECT reorder_alerts FROM alert_cnts)::BIGINT AS \"reorder_alerts_cnt!: i64\",\n            (SELECT cnt FROM po_cnt)::BIGINT AS \"pending_po_cnt!: i64\"\n        FROM stock_agg sa\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sellable_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "expired_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "total_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "low_stock_cnt!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "out_of_stock_cnt!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "open_alerts_cnt!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "dormant_cnt!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "reorder_alerts_cnt!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "pending_po_cnt!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray",
+        "Date",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ef7edb4816f1dbd3cf47a09f1572090f794b4de1e8e0123c0caf6c3d68b54146"
+}

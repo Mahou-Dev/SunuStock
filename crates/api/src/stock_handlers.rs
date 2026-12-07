@@ -423,12 +423,13 @@ pub async fn create_inventory_handler(
 pub async fn record_inventory_counts_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
+    ClientContext(ctx): ClientContext,
     Path(id): Path<Uuid>,
     Json(payload): Json<RecordInventoryCountsRequest>,
 ) -> Result<Json<InventorySessionDto>, ApiError> {
     let dto = state
         .stock()
-        .record_inventory_counts(&actor, InventorySessionId::from_uuid(id), &payload)
+        .record_inventory_counts(&actor, InventorySessionId::from_uuid(id), &payload, &ctx)
         .await?;
     Ok(Json(dto))
 }

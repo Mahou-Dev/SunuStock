@@ -27,8 +27,10 @@ hex.workspace = true
 hkdf = { workspace = true, optional = true }
 image.workspace = true
 jsonwebtoken.workspace = true
+lettre.workspace = true
 ml-dsa = { workspace = true, optional = true }
 ml-kem = { workspace = true, optional = true }
+reqwest.workspace = true
 rustls.workspace = true
 rustls-pki-types.workspace = true
 serde.workspace = true

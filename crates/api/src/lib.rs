@@ -1,5 +1,8 @@
 //! Adaptateur HTTP entrant (`Axum`), sécurité RBAC, rate-limiting et contrat `OpenAPI` (`utoipa`) de `SunuStock`.
 
+pub mod alert_handlers;
+pub mod analytics_handlers;
+pub mod audit_handlers;
 pub mod catalog_handlers;
 pub mod error;
 pub mod extractors;
@@ -10,11 +13,13 @@ pub mod tls_server;
 
 pub use error::ApiError;
 pub use extractors::{
-    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermCatalogArchive, PermCatalogRead,
-    PermCatalogWrite, PermPurchaseOrderRead, PermPurchaseOrderReceive, PermPurchaseOrderWrite,
-    PermSaleCreate, PermStockLossAndAdjustment, PermStockMovementsRead, PermStockRead,
-    PermStockTransfer, PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite,
-    PermUsersManage, PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
+    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermAlertBannerRead, PermAlertManage,
+    PermAnalyticsDashboardRead, PermAuditLogRead, PermCatalogArchive, PermCatalogRead,
+    PermCatalogWrite, PermNotificationsManage, PermOwnSalesSummaryRead, PermPurchaseOrderRead,
+    PermPurchaseOrderReceive, PermPurchaseOrderWrite, PermReportsExport, PermSaleCreate,
+    PermStockLossAndAdjustment, PermStockMovementsRead, PermStockRead, PermStockTransfer,
+    PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite, PermUsersManage,
+    PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
 };
 pub use tls_server::serve_tls;
 
@@ -28,29 +33,38 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PurchasingService, StockService,
+    AlertService, AnalyticsService, AuditService, AuthService, CatalogService, HealthService,
+    PurchasingService, StockService,
 };
 use sunustock_infrastructure::{AppConfig, AppEnv};
 use sunustock_shared::{
-    AuthTokensResponse, BatchAllocationDto, CancelInventoryRequest, CancelPurchaseOrderRequest,
-    CancelTransferRequest, CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto,
-    CategoryTreeResponse, ChangePasswordRequest, CreateCategoryRequest,
+    AlertDto, AlertListResponse, AlertRuleDto, AlertRuleListResponse, AnalyticsSummaryResponse,
+    AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto, AuditFieldDiffDto,
+    AuditListResponse, AuditVerifyResponse, AuthTokensResponse, BatchAllocationDto,
+    CancelInventoryRequest, CancelPurchaseOrderRequest, CancelTransferRequest,
+    CategoryDeletionResponse, CategoryDto, CategoryMarginDto, CategoryTreeNodeDto,
+    CategoryTreeResponse, ChangePasswordRequest, CreateAlertRuleRequest, CreateCategoryRequest,
     CreateInventorySessionRequest, CreateProductRequest, CreatePurchaseOrderRequest,
     CreateSaleRequest, CreateSupplierRequest, CreateTransferRequest, CreateUserRequest,
-    DependencyCheck, FieldValidationError, GoodsReceiptDto, HealthResponse, InventoryCountLineDto,
-    InventoryCountLineInput, InventorySessionDto, LoginRequest, LogoutRequest, MeResponse,
+    DependencyCheck, DormantProductItemDto, DormantProductsResponse, FieldValidationError,
+    GoodsReceiptDto, HealthResponse, InventoryCountLineDto, InventoryCountLineInput,
+    InventorySessionDto, LoginRequest, LogoutRequest, MarginAnalyticsResponse,
+    MarginSeriesPointDto, MeResponse, NotificationListResponse, NotificationOutboxDto,
     ProblemDetails, ProductDto, ProductListResponse, ProductPhotoResponse, PurchaseOrderDto,
     PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse, PurchaseOrderLineDto,
     PurchaseOrderLineInput, PurchaseOrderListResponse, PurchaseOrderSummaryDto, ReadinessResponse,
     ReceiveLineInput, ReceivePurchaseOrderRequest, ReceiveTransferRequest,
     RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest,
-    RefreshRequest, ResetPasswordRequest, SaleDto, SaleLineDto, SaleLineInput,
+    RefreshRequest, ReorderForecastItemDto, ReorderForecastResponse, ResetPasswordRequest, SaleDto,
+    SaleLineDto, SaleLineInput, SalesAnalyticsResponse, SalesSeriesPointDto, SalesTrendsResponse,
     SettlePurchaseOrderRequest, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
-    StockMovementDto, StockMovementListResponse, StockMutationResponse, SupplierDeletionResponse,
-    SupplierDto, SupplierListResponse, TransferDto, TransferLineDto, TransferLineInput,
-    TransferListResponse, UpdateCategoryRequest, UpdateProductRequest, UpdatePurchaseOrderRequest,
-    UpdateSupplierRequest, UpdateUserRoleRequest, UpdateUserStatusRequest, UserDto,
-    UserListResponse, ValidateInventoryRequest, ValidatePurchaseOrderRequest,
+    StockMovementDto, StockMovementListResponse, StockMutationResponse, StockValueCategoryDto,
+    StockValueResponse, StockValueWarehouseDto, SupplierDeletionResponse, SupplierDto,
+    SupplierListResponse, TopProductItemDto, TopProductsResponse, TransferDto, TransferLineDto,
+    TransferLineInput, TransferListResponse, TrendPointDto, UpdateAlertRuleRequest,
+    UpdateCategoryRequest, UpdateProductRequest, UpdatePurchaseOrderRequest, UpdateSupplierRequest,
+    UpdateUserRoleRequest, UpdateUserStatusRequest, UserDto, UserListResponse,
+    ValidateInventoryRequest, ValidatePurchaseOrderRequest,
 };
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
@@ -156,6 +170,27 @@ impl Modify for SecurityAddon {
         stock_handlers::validate_inventory_handler,
         stock_handlers::cancel_inventory_handler,
         stock_handlers::get_inventory_handler,
+        audit_handlers::list_audit_events_handler,
+        audit_handlers::get_audit_event_detail_handler,
+        audit_handlers::verify_audit_chain_handler,
+        audit_handlers::export_audit_csv_handler,
+        alert_handlers::list_alerts_handler,
+        alert_handlers::get_alert_handler,
+        alert_handlers::acknowledge_alert_handler,
+        alert_handlers::list_alert_rules_handler,
+        alert_handlers::create_alert_rule_handler,
+        alert_handlers::update_alert_rule_handler,
+        alert_handlers::delete_alert_rule_handler,
+        alert_handlers::list_notifications_handler,
+        alert_handlers::retry_notification_handler,
+        analytics_handlers::stock_value_handler,
+        analytics_handlers::top_products_handler,
+        analytics_handlers::sales_analytics_handler,
+        analytics_handlers::margin_analytics_handler,
+        analytics_handlers::trends_analytics_handler,
+        analytics_handlers::dormant_products_handler,
+        analytics_handlers::reorder_forecast_handler,
+        analytics_handlers::analytics_summary_handler,
     ),
     components(schemas(
         HealthResponse,
@@ -234,6 +269,37 @@ impl Modify for SecurityAddon {
         CancelInventoryRequest,
         InventoryCountLineDto,
         InventorySessionDto,
+        AuditEntrySummaryDto,
+        AuditListResponse,
+        AuditFieldDiffDto,
+        AuditEntryDetailDto,
+        AuditAnomalyDto,
+        AuditVerifyResponse,
+        AlertDto,
+        AlertListResponse,
+        AlertRuleDto,
+        AlertRuleListResponse,
+        CreateAlertRuleRequest,
+        UpdateAlertRuleRequest,
+        NotificationOutboxDto,
+        NotificationListResponse,
+        StockValueWarehouseDto,
+        StockValueCategoryDto,
+        StockValueResponse,
+        TopProductItemDto,
+        TopProductsResponse,
+        SalesSeriesPointDto,
+        SalesAnalyticsResponse,
+        MarginSeriesPointDto,
+        CategoryMarginDto,
+        MarginAnalyticsResponse,
+        TrendPointDto,
+        SalesTrendsResponse,
+        DormantProductItemDto,
+        DormantProductsResponse,
+        ReorderForecastItemDto,
+        ReorderForecastResponse,
+        AnalyticsSummaryResponse,
     )),
     tags(
         (name = "health", description = "Sondes de vivacité et de disponibilité"),
@@ -245,7 +311,12 @@ impl Modify for SecurityAddon {
         (name = "purchase-orders", description = "Bons de commande fournisseurs, machine à états stricte, réceptions atomiques et recalcul CUMP"),
         (name = "stock", description = "Moteur de stock, ventes comptoir FEFO, casse/vol, ajustements, niveaux multi-dépôts et grand livre"),
         (name = "transfers", description = "Transferts inter-dépôts en transit, réception et annulation avec conservation de lots"),
-        (name = "inventories", description = "Sessions d'inventaire physique, saisie des comptages, écarts valorisés au CUMP et validation atomique")
+        (name = "inventories", description = "Sessions d'inventaire physique, saisie des comptages, écarts valorisés au CUMP et validation atomique"),
+        (name = "audit", description = "Piste d'audit immuable chaînée SHA-256, vérification d'intégrité et export CSV streaming (Administrateur uniquement)"),
+        (name = "alerts", description = "Alertes automatiques de stock bas, rupture et péremption de lots (FEFO / Africa/Dakar)"),
+        (name = "alert-rules", description = "Règles de seuils et de péremption, canaux et destinataires validés"),
+        (name = "notifications", description = "File persistée d'expédition Email/SMS, suivi des quotas journaliers et relance manuelle (Administrateur uniquement)"),
+        (name = "analytics", description = "Indicateurs temps réel, valorisation CUMP, marge brute HT, tendances MA7/MA30, prévisions de réapprovisionnement et exports CSV")
     )
 )]
 pub struct ApiDoc;
@@ -299,18 +370,25 @@ pub struct AppState {
     catalog: CatalogService,
     purchasing: PurchasingService,
     stock: StockService,
+    audit: AuditService,
+    alerts: AlertService,
+    analytics: AnalyticsService,
     security: SecurityHttpConfig,
 }
 
 impl AppState {
     /// Construit l'état HTTP complet.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub const fn new(
         health: HealthService,
         auth: AuthService,
         catalog: CatalogService,
         purchasing: PurchasingService,
         stock: StockService,
+        audit: AuditService,
+        alerts: AlertService,
+        analytics: AnalyticsService,
         security: SecurityHttpConfig,
     ) -> Self {
         Self {
@@ -319,6 +397,9 @@ impl AppState {
             catalog,
             purchasing,
             stock,
+            audit,
+            alerts,
+            analytics,
             security,
         }
     }
@@ -345,6 +426,24 @@ impl AppState {
     #[must_use]
     pub const fn stock(&self) -> &StockService {
         &self.stock
+    }
+
+    /// Accès au service d'audit, de vérification d'intégrité et d'export CSV.
+    #[must_use]
+    pub const fn audit(&self) -> &AuditService {
+        &self.audit
+    }
+
+    /// Accès au service d'alertes, règles de seuils/péremption et file de notifications.
+    #[must_use]
+    pub const fn alerts(&self) -> &AlertService {
+        &self.alerts
+    }
+
+    /// Accès au service analytique, tableaux de bord et prévisions de réapprovisionnement.
+    #[must_use]
+    pub const fn analytics(&self) -> &AnalyticsService {
+        &self.analytics
     }
 
     /// Durée de vie du refresh token en secondes.
@@ -574,6 +673,61 @@ fn build_stock_routes() -> (Router<AppState>, Router<AppState>, Router<AppState>
     (stock_routes, transfer_routes, inventory_routes)
 }
 
+fn build_alert_routes() -> (Router<AppState>, Router<AppState>, Router<AppState>) {
+    let alert_routes = Router::new()
+        .route("/", get(alert_handlers::list_alerts_handler))
+        .route("/{id}", get(alert_handlers::get_alert_handler))
+        .route(
+            "/{id}/acknowledge",
+            post(alert_handlers::acknowledge_alert_handler),
+        );
+
+    let alert_rule_routes = Router::new()
+        .route(
+            "/",
+            get(alert_handlers::list_alert_rules_handler)
+                .post(alert_handlers::create_alert_rule_handler),
+        )
+        .route(
+            "/{id}",
+            patch(alert_handlers::update_alert_rule_handler)
+                .delete(alert_handlers::delete_alert_rule_handler),
+        );
+
+    let notification_routes = Router::new()
+        .route("/", get(alert_handlers::list_notifications_handler))
+        .route(
+            "/{id}/retry",
+            post(alert_handlers::retry_notification_handler),
+        );
+
+    (alert_routes, alert_rule_routes, notification_routes)
+}
+
+fn build_analytics_routes() -> Router<AppState> {
+    Router::new()
+        .route("/stock-value", get(analytics_handlers::stock_value_handler))
+        .route(
+            "/top-products",
+            get(analytics_handlers::top_products_handler),
+        )
+        .route("/sales", get(analytics_handlers::sales_analytics_handler))
+        .route("/margin", get(analytics_handlers::margin_analytics_handler))
+        .route("/trends", get(analytics_handlers::trends_analytics_handler))
+        .route(
+            "/dormant-products",
+            get(analytics_handlers::dormant_products_handler),
+        )
+        .route(
+            "/reorder-forecast",
+            get(analytics_handlers::reorder_forecast_handler),
+        )
+        .route(
+            "/summary",
+            get(analytics_handlers::analytics_summary_handler),
+        )
+}
+
 /// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
 /// en-têtes de sécurité et `/swagger-ui`.
 pub fn build_router(state: AppState) -> Router {
@@ -624,6 +778,13 @@ pub fn build_router(state: AppState) -> Router {
     let (category_routes, product_routes) = build_catalog_routes();
     let (supplier_routes, purchase_order_routes) = build_purchasing_routes();
     let (stock_routes, transfer_routes, inventory_routes) = build_stock_routes();
+    let audit_routes = Router::new()
+        .route("/", get(audit_handlers::list_audit_events_handler))
+        .route("/verify", get(audit_handlers::verify_audit_chain_handler))
+        .route("/export.csv", get(audit_handlers::export_audit_csv_handler))
+        .route("/{id}", get(audit_handlers::get_audit_event_detail_handler));
+    let (alert_routes, alert_rule_routes, notification_routes) = build_alert_routes();
+    let analytics_routes = build_analytics_routes();
 
     Router::new()
         .route("/health", get(health_handler))
@@ -637,6 +798,11 @@ pub fn build_router(state: AppState) -> Router {
         .nest("/api/v1/stock", stock_routes)
         .nest("/api/v1/transfers", transfer_routes)
         .nest("/api/v1/inventories", inventory_routes)
+        .nest("/api/v1/audit", audit_routes)
+        .nest("/api/v1/alerts", alert_routes)
+        .nest("/api/v1/alert-rules", alert_rule_routes)
+        .nest("/api/v1/notifications", notification_routes)
+        .nest("/api/v1/analytics", analytics_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .with_state(state)
         .layer(SetResponseHeaderLayer::overriding(

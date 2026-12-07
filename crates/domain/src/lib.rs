@@ -3,14 +3,47 @@
 //! Ce crate ne possède aucune dépendance vers un framework HTTP, une base de données
 //! ou un runtime asynchrone particulier (architecture hexagonale stricte).
 
+pub mod alerts;
+pub mod analytics;
+pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod purchasing;
 pub mod stock;
 
+pub use alerts::{
+    Alert, AlertChannel, AlertId, AlertRule, AlertRuleId, AlertRuleType, AlertSeverity,
+    AlertStatus, AlertType, DEFAULT_EXPIRY_CRITICAL_DAYS, DEFAULT_EXPIRY_WARNING_DAYS,
+    DEFAULT_NOTIFICATION_MAX_ATTEMPTS, DEFAULT_RETRY_BASE_SECONDS, DEFAULT_RETRY_MAX_SECONDS,
+    DedupKey, ExpiryEvaluation, ExpiryThreshold, MAX_EXPIRY_THRESHOLD_DAYS, MAX_RETRY_JITTER_BPS,
+    NotificationId, NotificationStatus, PhoneNumberE164, classify_batch_expiry,
+    compute_retry_delay_seconds, dakar_date, dakar_day_start_utc, escape_html,
+    evaluate_stock_alert, format_expiry_alert_message, format_quantity_millis_fr,
+    format_stock_alert_message,
+};
+pub use analytics::{
+    CsvCell, DEFAULT_DORMANT_DAYS, DEFAULT_FORECAST_WINDOW_DAYS, DEFAULT_SAFETY_DAYS,
+    DEFAULT_TOP_PRODUCTS_LIMIT, DailyStockObservation, DakarDateRange, LeadTimeSource,
+    LineMarginHt, MAX_DAILY_RANGE_DAYS, MAX_DORMANT_DAYS, MAX_FORECAST_WINDOW_DAYS,
+    MAX_MONTHLY_RANGE_DAYS, MAX_SAFETY_DAYS, MAX_TOP_PRODUCTS_LIMIT, ReorderForecastComputation,
+    ReorderForecastInput, ReorderPriority, SeriesSummaryStats, TimeGranularity, TopProductsSortBy,
+    compute_line_margin_ht, compute_margin_rate_bps, compute_moving_average,
+    compute_moving_average_with_warmup, compute_reorder_forecast, compute_series_summary,
+    compute_variation_bps, dakar_naive_date_start_utc, format_typed_csv_row, is_full_day_stockout,
+    round_half_away_from_zero_i128_to_i64,
+};
+
+pub use audit::{
+    AuditAction, AuditAnomalyKind, AuditChainAnomaly, AuditChainRow, AuditDiffKind, AuditEvent,
+    AuditEventId, AuditFieldDiff, AuditOutcome, AuditResourceType, ChainVerifyCursor,
+    GENESIS_PREV_HASH, MAX_CORRELATION_ID_LEN, MAX_USER_AGENT_LEN, NewAuditEvent, REDACTED_VALUE,
+    SENSITIVE_KEY_TOKENS, canonical_audit_json_v2, canonicalize_json_value, compute_audit_hash_v2,
+    compute_json_diff, escape_csv_cell, format_canonical_utc, format_csv_row, is_sensitive_key,
+    redact_json_value,
+};
 pub use auth::{
-    AuditEntry, Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy,
-    Permission, RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
+    Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy, Permission,
+    RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
 };
 pub use catalog::{
     Category, CategoryCode, CategoryDeletionMode, CategoryId, CategoryName, CategoryUsageCounts,
@@ -18,7 +51,8 @@ pub use catalog::{
     UnitOfMeasure, VatRate, WarehouseId, evaluate_stock_status,
 };
 pub use purchasing::{
-    BatchNumber, MIN_PURCHASING_REASON_LEN, OrderLine, PhoneNumber, PurchaseOrder, PurchaseOrderId,
+    BatchNumber, DEFAULT_SUPPLIER_LEAD_TIME_DAYS, MAX_SUPPLIER_LEAD_TIME_DAYS,
+    MIN_PURCHASING_REASON_LEN, OrderLine, PhoneNumber, PurchaseOrder, PurchaseOrderId,
     PurchaseOrderLineId, PurchaseOrderNumber, PurchaseOrderStatus, PurchaseOrderStatusHistoryEntry,
     PurchaseOrderTotals, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName,
     TaxRate, compute_purchase_order_totals, recalculate_cump, validate_mandatory_reason,
@@ -248,6 +282,59 @@ pub enum DomainError {
     /// Rôle RBAC inconnu.
     #[error("rôle utilisateur invalide: {0}")]
     InvalidRole(String),
+    /// Action d'audit inconnue (hors catalogue typé `AuditAction`).
+    #[error("action d'audit invalide: {0}")]
+    InvalidAuditAction(String),
+    /// Type de ressource d'audit inconnu (`AuditResourceType`).
+    #[error("type de ressource d'audit invalide: {0}")]
+    InvalidAuditResourceType(String),
+    /// Résultat d'audit inconnu (`success` ou `failure`).
+    #[error("résultat d'audit invalide (attendu success ou failure): {0}")]
+    InvalidAuditOutcome(String),
+    /// Type de règle d'alerte inconnu (`low_stock` ou `expiry`).
+    #[error("type de règle d'alerte invalide: {0}")]
+    InvalidAlertRuleType(String),
+    /// Type d'alerte inconnu.
+    #[error("type d'alerte invalide: {0}")]
+    InvalidAlertType(String),
+    /// Sévérité d'alerte inconnue.
+    #[error("sévérité d'alerte invalide: {0}")]
+    InvalidAlertSeverity(String),
+    /// Statut d'alerte inconnu.
+    #[error("statut d'alerte invalide: {0}")]
+    InvalidAlertStatus(String),
+    /// Transition de statut illégale sur une alerte (`open -> acknowledged -> resolved`).
+    #[error("transition de statut interdite sur l'alerte : {from} -> {to}")]
+    InvalidAlertTransition { from: AlertStatus, to: AlertStatus },
+    /// Canal d'alerte inconnu (`email`, `sms`, `in_app`).
+    #[error("canal d'alerte invalide: {0}")]
+    InvalidAlertChannel(String),
+    /// Statut de notification outbox inconnu.
+    #[error("statut de notification invalide: {0}")]
+    InvalidNotificationStatus(String),
+    /// Seuils de péremption invalides (`warning_days > critical_days >= 1`).
+    #[error(
+        "seuils de péremption invalides (warning={warning_days} j, critical={critical_days} j ; requis 1 <= critical < warning <= {MAX_EXPIRY_THRESHOLD_DAYS})"
+    )]
+    InvalidExpiryThreshold {
+        warning_days: u16,
+        critical_days: u16,
+    },
+    /// Règle d'alerte incohérente.
+    #[error("règle d'alerte invalide: {0}")]
+    InvalidAlertRule(String),
+    /// Granularité analytique inconnue (`daily` ou `monthly`).
+    #[error("granularité analytique invalide (attendu daily ou monthly): {0}")]
+    InvalidAnalyticsGranularity(String),
+    /// Critère de tri analytique inconnu (`revenue` ou `quantity`).
+    #[error("critère de tri analytique invalide (attendu revenue ou quantity): {0}")]
+    InvalidAnalyticsSort(String),
+    /// Plage de dates analytique invalide.
+    #[error("période analytique invalide: {0}")]
+    InvalidAnalyticsDateRange(String),
+    /// Paramètre analytique hors bornes.
+    #[error("paramètre analytique invalide: {0}")]
+    InvalidAnalyticsParameter(String),
     /// Mot de passe non conforme à `PasswordPolicy`.
     #[error("mot de passe non conforme: {0}")]
     WeakPassword(String),

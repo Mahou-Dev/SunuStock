@@ -9,29 +9,39 @@ use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
 use sunustock_application::{
-    AppError, AuditLogRepository, AuthService, CancelInventoryCommand, CancelPurchaseOrderCommand,
-    CancelTransferCommand, CatalogService, CategoryRepository, CreatePurchaseOrderCommand,
-    CreateSaleCommand, CreateTransferCommand, FileStorage, HealthService, InventoryRepository,
-    LoadedFile, NewUserRecord, OpenInventoryCommand, PhotoProcessor, ProcessedPhoto,
-    ProductListQuery, ProductPage, ProductRepository, ProductWithStock, PurchaseOrderListQuery,
-    PurchaseOrderPage, PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork,
-    ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecordAdjustmentCommand,
-    RecordInventoryCountsCommand, RecordOutputCommand, RefreshTokenRepository,
+    AlertListQuery, AlertPage, AlertRepository, AlertRuleRepository, AlertService,
+    AnalyticsRepository, AnalyticsService, AppError, AuditCursor, AuditExportFilter,
+    AuditListQuery, AuditLogRepository, AuditPage, AuditQueryRepository, AuditRecordView,
+    AuditService, AuthService, CancelInventoryCommand, CancelPurchaseOrderCommand,
+    CancelTransferCommand, CatalogService, CategoryRepository, ClaimedNotification,
+    CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand, DormantProductsQuery,
+    FileStorage, HealthService, InventoryRepository, LoadedFile, MarginQuery,
+    NewOutboxNotification, NewUserRecord, NotificationListQuery, NotificationOutboxRepository,
+    NotificationPage, OpenInventoryCommand, PhotoProcessor, ProcessedPhoto, ProductListQuery,
+    ProductPage, ProductRepository, ProductWithStock, PurchaseOrderListQuery, PurchaseOrderPage,
+    PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork, RawDormantProductRow,
+    RawMarginProjection, RawReorderDataset, RawSalesBucketRow, RawStockValueProjection,
+    RawSummaryMetrics, RawTopProductRow, ReceivePurchaseOrderCommand, ReceiveTransferCommand,
+    RecipientResolver, RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand,
+    RefreshTokenRepository, ReorderForecastQuery, ResolvedRecipient, SalesSeriesQuery,
     SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage, StockMovementQuery,
-    StockRepository, StockScope, StockService, StockUnitOfWork, SupplierListQuery, SupplierPage,
-    SupplierRepository, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    StockRepository, StockScope, StockService, StockUnitOfWork, StockValueQuery,
+    SummaryMetricsQuery, SupplierListQuery, SupplierPage, SupplierRepository, TopProductsQuery,
+    TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
     UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
     ValidatePurchaseOrderCommand, WarehouseAccessRepository,
 };
 use sunustock_domain::{
-    AuditEntry, Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, DomainError, Email,
-    InventorySessionId, Product, ProductId, PurchaseOrderId, ReadinessProbe, RefreshTokenRecord,
-    Role, Supplier, SupplierId, TransferId, UserAccount, UserId, WarehouseId,
+    AlertChannel, AlertId, AlertRule, AlertRuleId, AuditChainRow, AuditEvent, AuditEventId,
+    Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, DomainError, Email,
+    InventorySessionId, NotificationId, Product, ProductId, PurchaseOrderId, ReadinessProbe,
+    RefreshTokenRecord, Role, Supplier, SupplierId, TransferId, UserAccount, UserId, WarehouseId,
 };
 use sunustock_infrastructure::{Argon2PasswordHasher, JwtTokenService, SystemClock};
 use sunustock_shared::{
-    HealthResponse, InventorySessionDto, PurchaseOrderDto, PurchaseOrderHistoryResponse,
-    ReadinessResponse, SaleDto, StockLevelDto, StockMutationResponse, TransferDto,
+    AlertDto, HealthResponse, InventorySessionDto, NotificationOutboxDto, PurchaseOrderDto,
+    PurchaseOrderHistoryResponse, ReadinessResponse, SaleDto, StockLevelDto, StockMutationResponse,
+    TransferDto,
 };
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -75,7 +85,11 @@ impl UserRepository for NoopUsers {
     fn count_active_admins(&self) -> BoxFuture<'_, Result<i64, AppError>> {
         Box::pin(async { Ok(0) })
     }
-    fn create(&self, _: NewUserRecord) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn create(
+        &self,
+        _: NewUserRecord,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn update_login_state(
@@ -84,25 +98,50 @@ impl UserRepository for NoopUsers {
         _: i16,
         _: Option<DateTime<Utc>>,
         _: Option<DateTime<Utc>>,
+        _: &[AuditEvent],
     ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn update_password(&self, _: UserId, _: &str, _: bool) -> BoxFuture<'_, Result<(), AppError>> {
+    fn complete_login_success(
+        &self,
+        _: UserId,
+        _: DateTime<Utc>,
+        _: RefreshTokenRecord,
+        _: &[AuditEvent],
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn update_role(&self, _: UserId, _: Role) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn update_password(
+        &self,
+        _: UserId,
+        _: &str,
+        _: bool,
+        _: Option<DateTime<Utc>>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn update_role(
+        &self,
+        _: UserId,
+        _: Role,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update_active(&self, _: UserId, _: bool) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn update_active(
+        &self,
+        _: UserId,
+        _: bool,
+        _: Option<DateTime<Utc>>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
 }
 
 struct NoopTokens;
 impl RefreshTokenRepository for NoopTokens {
-    fn insert(&self, _: RefreshTokenRecord) -> BoxFuture<'_, Result<(), AppError>> {
-        Box::pin(async { Ok(()) })
-    }
     fn find_by_hash(&self, _: &str) -> BoxFuture<'_, Result<Option<RefreshTokenRecord>, AppError>> {
         Box::pin(async { Ok(None) })
     }
@@ -111,16 +150,32 @@ impl RefreshTokenRepository for NoopTokens {
         _: Uuid,
         _: RefreshTokenRecord,
         _: DateTime<Utc>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn revoke_family(&self, _: Uuid, _: DateTime<Utc>) -> BoxFuture<'_, Result<u64, AppError>> {
+    fn revoke_family(
+        &self,
+        _: Uuid,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<u64, AppError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn revoke_reuse_incident(
+        &self,
+        _: Uuid,
+        _: UserId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<u64, AppError>> {
         Box::pin(async { Ok(0) })
     }
     fn revoke_all_for_user(
         &self,
         _: UserId,
         _: DateTime<Utc>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<u64, AppError>> {
         Box::pin(async { Ok(0) })
     }
@@ -128,8 +183,50 @@ impl RefreshTokenRepository for NoopTokens {
 
 struct NoopAudit;
 impl AuditLogRepository for NoopAudit {
-    fn append(&self, _: AuditEntry) -> BoxFuture<'_, Result<(), AppError>> {
+    fn append(&self, _: AuditEvent) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
+    }
+}
+impl AuditQueryRepository for NoopAudit {
+    fn list(&self, _: &AuditListQuery) -> BoxFuture<'_, Result<AuditPage, AppError>> {
+        Box::pin(async {
+            Ok(AuditPage {
+                items: vec![],
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn find_by_id(
+        &self,
+        _: AuditEventId,
+    ) -> BoxFuture<'_, Result<Option<AuditRecordView>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn max_seq(&self) -> BoxFuture<'_, Result<Option<i64>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn fetch_hash_at_seq(&self, _: i64) -> BoxFuture<'_, Result<Option<String>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn fetch_chain_batch(
+        &self,
+        _: i64,
+        _: Option<i64>,
+        _: u32,
+    ) -> BoxFuture<'_, Result<Vec<AuditChainRow>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn recompute_v1_hash(&self, _: i64) -> BoxFuture<'_, Result<Option<String>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn fetch_export_batch(
+        &self,
+        _: &AuditExportFilter,
+        _: Option<&AuditCursor>,
+        _: u32,
+    ) -> BoxFuture<'_, Result<Vec<AuditRecordView>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
     }
 }
 
@@ -141,19 +238,28 @@ impl CategoryRepository for NoopCategories {
     fn list_active(&self) -> BoxFuture<'_, Result<Vec<Category>, AppError>> {
         Box::pin(async { Ok(vec![]) })
     }
-    fn create(&self, _: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+    fn create(&self, _: &Category, _: &AuditEvent) -> BoxFuture<'_, Result<Category, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update(&self, _: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+    fn update(&self, _: &Category, _: &AuditEvent) -> BoxFuture<'_, Result<Category, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn usage_counts(&self, _: CategoryId) -> BoxFuture<'_, Result<CategoryUsageCounts, AppError>> {
         Box::pin(async { Ok(CategoryUsageCounts::default()) })
     }
-    fn archive(&self, _: CategoryId, _: DateTime<Utc>) -> BoxFuture<'_, Result<(), AppError>> {
+    fn archive(
+        &self,
+        _: CategoryId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn delete_physically(&self, _: CategoryId) -> BoxFuture<'_, Result<(), AppError>> {
+    fn delete_physically(
+        &self,
+        _: CategoryId,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
 }
@@ -183,10 +289,18 @@ impl ProductRepository for NoopProducts {
             })
         })
     }
-    fn create(&self, _: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+    fn create(
+        &self,
+        _: &Product,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update(&self, _: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+    fn update(
+        &self,
+        _: &Product,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn set_archived(
@@ -194,6 +308,7 @@ impl ProductRepository for NoopProducts {
         _: ProductId,
         _: bool,
         _: Option<DateTime<Utc>>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
@@ -201,6 +316,7 @@ impl ProductRepository for NoopProducts {
         &self,
         _: ProductId,
         _: Option<&str>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
@@ -253,19 +369,28 @@ impl SupplierRepository for NoopSuppliers {
             })
         })
     }
-    fn create(&self, _: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+    fn create(&self, _: &Supplier, _: &AuditEvent) -> BoxFuture<'_, Result<Supplier, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update(&self, _: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+    fn update(&self, _: &Supplier, _: &AuditEvent) -> BoxFuture<'_, Result<Supplier, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn has_history(&self, _: SupplierId) -> BoxFuture<'_, Result<bool, AppError>> {
         Box::pin(async { Ok(false) })
     }
-    fn archive(&self, _: SupplierId, _: DateTime<Utc>) -> BoxFuture<'_, Result<(), AppError>> {
+    fn archive(
+        &self,
+        _: SupplierId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn delete_physically(&self, _: SupplierId) -> BoxFuture<'_, Result<(), AppError>> {
+    fn delete_physically(
+        &self,
+        _: SupplierId,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
 }
@@ -441,6 +566,201 @@ impl StockUnitOfWork for NoopStockUow {
     }
 }
 
+struct NoopAlertRules;
+impl AlertRuleRepository for NoopAlertRules {
+    fn list_all(&self) -> BoxFuture<'_, Result<Vec<AlertRule>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn find_by_id(&self, _: AlertRuleId) -> BoxFuture<'_, Result<Option<AlertRule>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn create(&self, _: &AlertRule, _: &AuditEvent) -> BoxFuture<'_, Result<AlertRule, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn update(&self, _: &AlertRule, _: &AuditEvent) -> BoxFuture<'_, Result<AlertRule, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn delete(&self, _: AlertRuleId, _: &AuditEvent) -> BoxFuture<'_, Result<bool, AppError>> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+struct NoopAlerts;
+impl AlertRepository for NoopAlerts {
+    fn list(&self, _: &AlertListQuery) -> BoxFuture<'_, Result<AlertPage, AppError>> {
+        Box::pin(async {
+            Ok(AlertPage {
+                items: Vec::new(),
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn find_by_id(&self, _: AlertId) -> BoxFuture<'_, Result<Option<AlertDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn acknowledge(
+        &self,
+        _: AlertId,
+        _: UserId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<AlertDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+}
+
+struct NoopNotifications;
+impl NotificationOutboxRepository for NoopNotifications {
+    fn list(&self, _: &NotificationListQuery) -> BoxFuture<'_, Result<NotificationPage, AppError>> {
+        Box::pin(async {
+            Ok(NotificationPage {
+                items: Vec::new(),
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn find_by_id(
+        &self,
+        _: NotificationId,
+    ) -> BoxFuture<'_, Result<Option<NotificationOutboxDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn retry_failed(
+        &self,
+        _: NotificationId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<NotificationOutboxDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn recover_stale_processing(&self, _: DateTime<Utc>) -> BoxFuture<'_, Result<u64, AppError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn claim_due_batch(
+        &self,
+        _: DateTime<Utc>,
+        _: i64,
+    ) -> BoxFuture<'_, Result<Vec<ClaimedNotification>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn count_sent_since(
+        &self,
+        _: AlertChannel,
+        _: &str,
+        _: DateTime<Utc>,
+    ) -> BoxFuture<'_, Result<u32, AppError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn mark_sent(
+        &self,
+        _: NotificationId,
+        _: DateTime<Utc>,
+        _: Option<&[Uuid]>,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn mark_merged_into_digest(
+        &self,
+        _: NotificationId,
+        _: NotificationId,
+        _: DateTime<Utc>,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn schedule_retry(
+        &self,
+        _: NotificationId,
+        _: i16,
+        _: DateTime<Utc>,
+        _: &str,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn mark_failed(
+        &self,
+        _: NotificationId,
+        _: i16,
+        _: &str,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn mark_quota_exceeded_with_fallback(
+        &self,
+        _: NotificationId,
+        _: &str,
+        _: AlertChannel,
+        _: Option<&NewOutboxNotification>,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct NoopRecipients;
+impl RecipientResolver for NoopRecipients {
+    fn validate_recipient_users(
+        &self,
+        _: &[UserId],
+    ) -> BoxFuture<'_, Result<Vec<ResolvedRecipient>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn resolve_for_warehouse(
+        &self,
+        _: WarehouseId,
+        _: &[Role],
+        _: &[UserId],
+    ) -> BoxFuture<'_, Result<Vec<ResolvedRecipient>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+struct NoopAnalytics;
+impl AnalyticsRepository for NoopAnalytics {
+    fn fetch_stock_value(
+        &self,
+        _: &StockValueQuery,
+    ) -> BoxFuture<'_, Result<RawStockValueProjection, AppError>> {
+        Box::pin(async { Ok(RawStockValueProjection::default()) })
+    }
+    fn fetch_top_products(
+        &self,
+        _: &TopProductsQuery,
+    ) -> BoxFuture<'_, Result<Vec<RawTopProductRow>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn fetch_sales_series(
+        &self,
+        _: &SalesSeriesQuery,
+    ) -> BoxFuture<'_, Result<Vec<RawSalesBucketRow>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn fetch_margin_analysis(
+        &self,
+        _: &MarginQuery,
+    ) -> BoxFuture<'_, Result<RawMarginProjection, AppError>> {
+        Box::pin(async { Ok(RawMarginProjection::default()) })
+    }
+    fn fetch_dormant_products(
+        &self,
+        _: &DormantProductsQuery,
+    ) -> BoxFuture<'_, Result<Vec<RawDormantProductRow>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn fetch_reorder_dataset(
+        &self,
+        _: &ReorderForecastQuery,
+    ) -> BoxFuture<'_, Result<RawReorderDataset, AppError>> {
+        Box::pin(async { Ok(RawReorderDataset::default()) })
+    }
+    fn fetch_summary_metrics(
+        &self,
+        _: &SummaryMetricsQuery,
+    ) -> BoxFuture<'_, Result<RawSummaryMetrics, AppError>> {
+        Box::pin(async { Ok(RawSummaryMetrics::default()) })
+    }
+}
+
 fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
     let probe = Arc::new(StubProbe {
         healthy: db_healthy,
@@ -461,7 +781,6 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopWarehouses),
         Arc::new(NoopStorage),
         Arc::new(NoopPhotoProcessor),
-        Arc::new(NoopAudit),
         Arc::new(SystemClock),
     );
     let purchasing = PurchasingService::new(
@@ -469,7 +788,6 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopPurchaseOrders),
         Arc::new(NoopPurchasingUow),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(NoopAudit),
         Arc::new(SystemClock),
     );
     let stock = StockService::new(
@@ -480,12 +798,33 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopWarehouses),
         Arc::new(SystemClock),
     );
+    let audit = AuditService::new(
+        Arc::new(NoopAudit),
+        Arc::new(NoopAudit),
+        Arc::new(SystemClock),
+    );
+    let alerts = AlertService::new(
+        Arc::new(NoopAlertRules),
+        Arc::new(NoopAlerts),
+        Arc::new(NoopNotifications),
+        Arc::new(NoopRecipients),
+        Arc::new(NoopWarehouses),
+        Arc::new(SystemClock),
+    );
+    let analytics = AnalyticsService::new(
+        Arc::new(NoopAnalytics),
+        Arc::new(NoopWarehouses),
+        Arc::new(SystemClock),
+    );
     Ok(build_router(AppState::new(
         health,
         auth,
         catalog,
         purchasing,
         stock,
+        audit,
+        alerts,
+        analytics,
         SecurityHttpConfig::default(),
     )))
 }
@@ -589,6 +928,25 @@ async fn openapi_and_swagger_ui_document_auth_and_bearer_scheme()
     assert!(doc["paths"]["/api/v1/purchase-orders/{id}/receive"].is_object());
     assert!(doc["paths"]["/api/v1/purchase-orders/{id}/settle"].is_object());
     assert!(doc["paths"]["/api/v1/purchase-orders/{id}/history"].is_object());
+    assert!(doc["paths"]["/api/v1/audit"].is_object());
+    assert!(doc["paths"]["/api/v1/audit/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/audit/verify"].is_object());
+    assert!(doc["paths"]["/api/v1/audit/export.csv"].is_object());
+    assert!(doc["paths"]["/api/v1/alerts"].is_object());
+    assert!(doc["paths"]["/api/v1/alerts/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/alerts/{id}/acknowledge"].is_object());
+    assert!(doc["paths"]["/api/v1/alert-rules"].is_object());
+    assert!(doc["paths"]["/api/v1/alert-rules/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/notifications"].is_object());
+    assert!(doc["paths"]["/api/v1/notifications/{id}/retry"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/stock-value"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/top-products"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/sales"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/margin"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/trends"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/dormant-products"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/reorder-forecast"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/summary"].is_object());
     assert_eq!(
         doc["components"]["securitySchemes"]["bearer_auth"]["scheme"],
         "bearer"

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT COUNT(*) AS \"cnt!\"\n                FROM notification_outbox\n                WHERE channel = $1::TEXT::notification_channel\n                  AND recipient = $2\n                  AND status = 'sent'::outbox_status\n                  AND sent_at >= $3\n                  AND NOT (payload ? 'digest_merged_into')\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cnt!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "27136dd7d88aeca96a0801079ffee5513de08d205aafad96ec11771c0189e2f6"
+}

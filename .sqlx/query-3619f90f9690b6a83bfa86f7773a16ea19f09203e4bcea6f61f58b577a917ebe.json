@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT COUNT(*) AS \"count!\" FROM audit_log WHERE action = 'AUTH_REFRESH_REUSE_DETECTED'",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM audit_log WHERE action = 'auth.refresh.reuse_detected'",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       null
     ]
   },
-  "hash": "8b3409d3e58b2072fae7ff960a90256dd1ea1b8583eb6aff9bf8a6c6b7c1c4f7"
+  "hash": "3619f90f9690b6a83bfa86f7773a16ea19f09203e4bcea6f61f58b577a917ebe"
 }

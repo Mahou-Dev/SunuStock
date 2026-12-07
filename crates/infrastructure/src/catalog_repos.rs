@@ -8,6 +8,7 @@
 //!   et les millièmes `i64` (zéro flottant).
 //! - `RG-09` / `RG-23` : agrégation du stock excluant les lots expirés et bornée aux dépôts autorisés.
 
+use crate::audit_repos::{AuditWriteFaultHook, AuditedTx};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use std::str::FromStr;
@@ -17,9 +18,9 @@ use sunustock_application::{
     WarehouseAccessRepository,
 };
 use sunustock_domain::{
-    Barcode, BoxFuture, Category, CategoryCode, CategoryId, CategoryName, CategoryUsageCounts,
-    Money, PackagingConversion, Product, ProductId, ProductName, Quantity, Sku, StockStatus,
-    UnitOfMeasure, UserId, VatRate, WarehouseId,
+    AuditEvent, Barcode, BoxFuture, Category, CategoryCode, CategoryId, CategoryName,
+    CategoryUsageCounts, Money, PackagingConversion, Product, ProductId, ProductName, Quantity,
+    Sku, StockStatus, UnitOfMeasure, UserId, VatRate, WarehouseId,
 };
 use uuid::Uuid;
 
@@ -194,17 +195,28 @@ fn map_catalog_sqlx_error(err: &sqlx::Error) -> AppError {
 // PgCategoryRepository
 // =============================================================================
 
-/// Dépôt PostgreSQL des catégories (`categories`).
+/// Dépôt PostgreSQL des catégories (`categories`) avec atomicité d'audit (`AuditedTx`).
 #[derive(Clone)]
 pub struct PgCategoryRepository {
     pool: PgPool,
+    audit_fault_hook: Option<AuditWriteFaultHook>,
 }
 
 impl PgCategoryRepository {
     /// Crée le dépôt à partir du pool `SQLx`.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            audit_fault_hook: None,
+        }
+    }
+
+    /// Attache un hook d'injection d'erreur d'audit (tests d'atomicité uniquement).
+    #[must_use]
+    pub fn with_audit_fault_hook(mut self, hook: AuditWriteFaultHook) -> Self {
+        self.audit_fault_hook = Some(hook);
+        self
     }
 }
 
@@ -247,15 +259,22 @@ impl CategoryRepository for PgCategoryRepository {
         })
     }
 
-    fn create(&self, category: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+    fn create(
+        &self,
+        category: &Category,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Category, AppError>> {
         let id = category.id.as_uuid();
         let code = category.code.as_str().to_owned();
         let name = category.name.as_str().to_owned();
         let parent_id = category.parent_id.map(CategoryId::as_uuid);
         let created_at = category.created_at;
         let updated_at = category.updated_at;
+        let audit = audit.clone();
 
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let row = sqlx::query_as!(
                 CategoryDbRow,
                 r#"
@@ -270,21 +289,30 @@ impl CategoryRepository for PgCategoryRepository {
                 created_at,
                 updated_at
             )
-            .fetch_one(&self.pool)
+            .fetch_one(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?;
 
-            Category::try_from(row)
+            let created = Category::try_from(row)?;
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(created)
         })
     }
 
-    fn update(&self, category: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+    fn update(
+        &self,
+        category: &Category,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Category, AppError>> {
         let id = category.id.as_uuid();
         let code = category.code.as_str().to_owned();
         let name = category.name.as_str().to_owned();
         let parent_id = category.parent_id.map(CategoryId::as_uuid);
+        let audit = audit.clone();
 
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let row = sqlx::query_as!(
                 CategoryDbRow,
                 r#"
@@ -298,14 +326,16 @@ impl CategoryRepository for PgCategoryRepository {
                 name,
                 parent_id
             )
-            .fetch_optional(&self.pool)
+            .fetch_optional(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?
             .ok_or(AppError::NotFound {
                 resource: "category",
             })?;
 
-            Category::try_from(row)
+            let saved = Category::try_from(row)?;
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(saved)
         })
     }
 
@@ -338,8 +368,12 @@ impl CategoryRepository for PgCategoryRepository {
         &self,
         id: CategoryId,
         deleted_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let affected = sqlx::query!(
                 r#"
                 UPDATE categories
@@ -349,7 +383,7 @@ impl CategoryRepository for PgCategoryRepository {
                 id.as_uuid(),
                 deleted_at
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?
             .rows_affected();
@@ -359,12 +393,19 @@ impl CategoryRepository for PgCategoryRepository {
                     resource: "category",
                 });
             }
-            Ok(())
+            tx.commit_with_audit(&[audit]).await
         })
     }
 
-    fn delete_physically(&self, id: CategoryId) -> BoxFuture<'_, Result<(), AppError>> {
+    fn delete_physically(
+        &self,
+        id: CategoryId,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let affected = sqlx::query!(
                 r#"
                 DELETE FROM categories
@@ -372,7 +413,7 @@ impl CategoryRepository for PgCategoryRepository {
                 "#,
                 id.as_uuid()
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?
             .rows_affected();
@@ -382,7 +423,7 @@ impl CategoryRepository for PgCategoryRepository {
                     resource: "category",
                 });
             }
-            Ok(())
+            tx.commit_with_audit(&[audit]).await
         })
     }
 }
@@ -436,17 +477,28 @@ impl WarehouseAccessRepository for PgWarehouseAccessRepository {
 // PgProductRepository
 // =============================================================================
 
-/// Dépôt PostgreSQL des produits avec recherche `pg_trgm`/`unaccent` et pagination keyset.
+/// Dépôt PostgreSQL des produits avec recherche `pg_trgm`/`unaccent`, pagination keyset et audit atomique.
 #[derive(Clone)]
 pub struct PgProductRepository {
     pool: PgPool,
+    audit_fault_hook: Option<AuditWriteFaultHook>,
 }
 
 impl PgProductRepository {
     /// Crée le dépôt à partir du pool `SQLx`.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            audit_fault_hook: None,
+        }
+    }
+
+    /// Attache un hook d'injection d'erreur d'audit (tests d'atomicité uniquement).
+    #[must_use]
+    pub fn with_audit_fault_hook(mut self, hook: AuditWriteFaultHook) -> Self {
+        self.audit_fault_hook = Some(hook);
+        self
     }
 }
 
@@ -1152,7 +1204,11 @@ impl ProductRepository for PgProductRepository {
         })
     }
 
-    fn create(&self, product: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+    fn create(
+        &self,
+        product: &Product,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         let id = product.id.as_uuid();
         let sku = product.sku.as_str().to_owned();
         let barcode = product.barcode.as_ref().map(|b| b.as_str().to_owned());
@@ -1176,8 +1232,11 @@ impl ProductRepository for PgProductRepository {
         let is_perishable = product.is_perishable;
         let created_at = product.created_at;
         let updated_at = product.updated_at;
+        let audit = audit.clone();
 
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             sqlx::query!(
                 r#"
                 INSERT INTO products (
@@ -1213,9 +1272,11 @@ impl ProductRepository for PgProductRepository {
                 created_at,
                 updated_at
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?;
+
+            tx.commit_with_audit(&[audit]).await?;
 
             self.find_by_id(ProductId::from_uuid(id), &StockScope::AllWarehouses)
                 .await?
@@ -1225,7 +1286,11 @@ impl ProductRepository for PgProductRepository {
         })
     }
 
-    fn update(&self, product: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+    fn update(
+        &self,
+        product: &Product,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         let id = product.id.as_uuid();
         let sku = product.sku.as_str().to_owned();
         let barcode = product.barcode.as_ref().map(|b| b.as_str().to_owned());
@@ -1247,8 +1312,11 @@ impl ProductRepository for PgProductRepository {
         let vat_rate_bps = product.vat_rate.bps();
         let min_threshold_millis = product.min_stock_threshold.millis();
         let is_perishable = product.is_perishable;
+        let audit = audit.clone();
 
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let affected = sqlx::query!(
                 r#"
                 UPDATE products
@@ -1285,7 +1353,7 @@ impl ProductRepository for PgProductRepository {
                 min_threshold_millis,
                 is_perishable
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?
             .rows_affected();
@@ -1295,6 +1363,8 @@ impl ProductRepository for PgProductRepository {
                     resource: "product",
                 });
             }
+
+            tx.commit_with_audit(&[audit]).await?;
 
             self.find_by_id(ProductId::from_uuid(id), &StockScope::AllWarehouses)
                 .await?
@@ -1309,8 +1379,12 @@ impl ProductRepository for PgProductRepository {
         id: ProductId,
         is_archived: bool,
         deleted_at: Option<DateTime<Utc>>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let affected = sqlx::query!(
                 r#"
                 UPDATE products
@@ -1321,7 +1395,7 @@ impl ProductRepository for PgProductRepository {
                 is_archived,
                 deleted_at
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?
             .rows_affected();
@@ -1331,6 +1405,8 @@ impl ProductRepository for PgProductRepository {
                     resource: "product",
                 });
             }
+
+            tx.commit_with_audit(&[audit]).await?;
 
             self.find_by_id(id, &StockScope::AllWarehouses)
                 .await?
@@ -1344,9 +1420,13 @@ impl ProductRepository for PgProductRepository {
         &self,
         id: ProductId,
         photo_key: Option<&str>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         let key = photo_key.map(ToOwned::to_owned);
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let affected = sqlx::query!(
                 r#"
                 UPDATE products
@@ -1356,7 +1436,7 @@ impl ProductRepository for PgProductRepository {
                 id.as_uuid(),
                 key
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| map_catalog_sqlx_error(&err))?
             .rows_affected();
@@ -1366,6 +1446,8 @@ impl ProductRepository for PgProductRepository {
                     resource: "product",
                 });
             }
+
+            tx.commit_with_audit(&[audit]).await?;
 
             self.find_by_id(id, &StockScope::AllWarehouses)
                 .await?

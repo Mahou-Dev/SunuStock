@@ -11,15 +11,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AuthService, CatalogService, Clock, HealthService, PurchasingService, StockService,
-    UnavailablePaymentStatusProvider,
+    AlertService, AnalyticsService, AuditService, AuthService, CatalogService, Clock,
+    HealthService, PurchasingService, StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
-    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
-    PgWarehouseAccessRepository, PostgresReadinessProbe,
+    PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository, PgAuditLogRepository,
+    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository,
+    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
+    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
 };
 use sunustock_shared::{AuthTokensResponse, MeResponse, UserDto, UserListResponse};
 use tower::ServiceExt;
@@ -60,7 +61,6 @@ fn build_test_app(
             std::env::temp_dir().join("sunustock-auth-test-media"),
         )),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let purchasing = PurchasingService::new(
@@ -68,7 +68,6 @@ fn build_test_app(
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let stock = StockService::new(
@@ -79,12 +78,27 @@ fn build_test_app(
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock.clone(),
     );
+    let audit_repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
+    let audit = AuditService::new(audit_repo.clone(), audit_repo.clone(), clock.clone());
+    let alerts = AlertService::new(
+        Arc::new(PgAlertRuleRepository::new(pool.clone())),
+        Arc::new(PgAlertRepository::new(pool.clone())),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
+        Arc::new(PgRecipientResolver::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock.clone(),
+    );
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        audit_repo,
         Arc::new(Argon2PasswordHasher::owasp_default()),
         Arc::new(tokens),
+        clock.clone(),
+    );
+    let analytics = AnalyticsService::new(
+        Arc::new(PgAnalyticsRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock,
     );
     let health = HealthService::new(
@@ -105,6 +119,9 @@ fn build_test_app(
         catalog,
         purchasing,
         stock,
+        audit,
+        alerts,
+        analytics,
         security,
     ));
     Ok((router, auth))
@@ -255,7 +272,8 @@ async fn full_auth_lifecycle_rotation_reuse_logout_and_no_secret_leak(
     assert_no_secret_leak(&me_body, "GET /auth/me");
     let me: MeResponse = serde_json::from_str(&me_body)?;
     assert_eq!(me.user.role, "admin");
-    assert_eq!(me.permissions.len(), 29);
+    assert_eq!(me.permissions.len(), 30);
+    assert!(me.permissions.iter().any(|p| p == "notifications:manage"));
 
     // 4. Expiration de l'access token après +15 min -> 401
     clock.advance(Duration::minutes(15));
@@ -358,7 +376,7 @@ async fn full_auth_lifecycle_rotation_reuse_logout_and_no_secret_leak(
     );
 
     let reuse_logged: i64 = sqlx::query_scalar!(
-        "SELECT COUNT(*) AS \"count!\" FROM audit_log WHERE action = 'AUTH_REFRESH_REUSE_DETECTED'"
+        "SELECT COUNT(*) AS \"count!\" FROM audit_log WHERE action = 'auth.refresh.reuse_detected'"
     )
     .fetch_one(&pool)
     .await?;

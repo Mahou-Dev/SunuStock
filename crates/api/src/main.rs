@@ -8,19 +8,20 @@ use sunustock_api::{
     serve_tls,
 };
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PurchasingService, StockService, TokenService,
-    UnavailablePaymentStatusProvider,
+    AlertService, AnalyticsService, AuditService, AuthService, CatalogService, HealthService,
+    PurchasingService, StockService, TokenService, UnavailablePaymentStatusProvider,
 };
 #[cfg(feature = "pq-experimental")]
 use sunustock_infrastructure::MlDsa65TokenService;
 use sunustock_infrastructure::{
     AppConfig, Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgPool, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
-    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
-    PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock, TokenSigningMode,
-    build_pq_tls_server_config_from_files, create_pool_lazy, init_tracing,
-    install_pq_crypto_provider,
+    PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository, PgAuditLogRepository,
+    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository, PgPool,
+    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
+    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
+    SystemClock, TokenSigningMode, build_pq_tls_server_config_from_files, create_pool_lazy,
+    init_tracing, install_pq_crypto_provider,
 };
 use tokio::net::TcpListener;
 
@@ -113,7 +114,6 @@ fn build_catalog_service(pool: &PgPool, config: &AppConfig) -> CatalogService {
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         Arc::new(LocalDiskFileStorage::new(&config.media_root)),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         Arc::new(SystemClock),
     )
 }
@@ -124,7 +124,6 @@ fn build_purchasing_service(pool: &PgPool) -> PurchasingService {
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         Arc::new(SystemClock),
     )
 }
@@ -135,6 +134,30 @@ fn build_stock_service(pool: &PgPool) -> StockService {
         Arc::new(PgTransferRepository::new(pool.clone())),
         Arc::new(PgInventoryRepository::new(pool.clone())),
         Arc::new(PgStockUnitOfWork::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    )
+}
+
+fn build_audit_service(pool: &PgPool) -> AuditService {
+    let repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
+    AuditService::new(repo.clone(), repo, Arc::new(SystemClock))
+}
+
+fn build_alert_service(pool: &PgPool) -> AlertService {
+    AlertService::new(
+        Arc::new(PgAlertRuleRepository::new(pool.clone())),
+        Arc::new(PgAlertRepository::new(pool.clone())),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
+        Arc::new(PgRecipientResolver::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    )
+}
+
+fn build_analytics_service(pool: &PgPool) -> AnalyticsService {
+    AnalyticsService::new(
+        Arc::new(PgAnalyticsRepository::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         Arc::new(SystemClock),
     )
@@ -180,6 +203,9 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let catalog_service = build_catalog_service(&pool, &config);
     let purchasing_service = build_purchasing_service(&pool);
     let stock_service = build_stock_service(&pool);
+    let audit_service = build_audit_service(&pool);
+    let alert_service = build_alert_service(&pool);
+    let analytics_service = build_analytics_service(&pool);
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
@@ -190,6 +216,9 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         catalog_service,
         purchasing_service,
         stock_service,
+        audit_service,
+        alert_service,
+        analytics_service,
         security_cfg,
     ));
 

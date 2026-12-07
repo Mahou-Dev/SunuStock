@@ -6,10 +6,11 @@ use super::reads::{load_inventory_detail_in_tx, load_transfer_detail_in_tx};
 use super::{
     NewMovementParams, StockMidTxHook, begin_stock_tx, collect_threshold_and_expiry_events_in_tx,
     credit_stock_level_in_tx, decrement_stock_level_in_tx, ensure_product_accepts_movement,
-    ensure_quantity_respects_fractional, insert_audit_in_tx, insert_movement_in_tx,
-    insert_outbox_events_in_tx, lock_products_in_tx, lock_stock_levels_in_tx,
-    map_stock_domain_error, next_document_number_in_tx, verify_active_warehouse_in_tx,
+    ensure_quantity_respects_fractional, insert_movement_in_tx, insert_outbox_events_in_tx,
+    insert_stock_audit_in_tx, lock_products_in_tx, lock_stock_levels_in_tx, map_stock_domain_error,
+    next_document_number_in_tx, verify_active_warehouse_in_tx,
 };
+use crate::audit_repos::AuditWriteFaultHook;
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::{BTreeMap, HashMap};
@@ -20,9 +21,9 @@ use sunustock_application::{
     ValidateInventoryCommand,
 };
 use sunustock_domain::{
-    BatchId, BatchNumber, DomainError, DomainEvent, InventorySessionStatus, Money, MovementType,
-    Quantity, SignedQuantity, TransferId, TransferStatus, WarehouseId,
-    compute_inventory_line_variance,
+    AuditAction, AuditResourceType, BatchId, BatchNumber, DomainError, DomainEvent,
+    InventorySessionStatus, Money, MovementType, Quantity, SignedQuantity, TransferId,
+    TransferStatus, WarehouseId, compute_inventory_line_variance,
 };
 use sunustock_shared::{InventorySessionDto, TransferDto};
 use uuid::Uuid;
@@ -36,6 +37,7 @@ pub(super) async fn execute_create_transfer(
     pool: &PgPool,
     cmd: CreateTransferCommand,
     mid_tx_hook: Option<&StockMidTxHook>,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<TransferDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
 
@@ -155,13 +157,11 @@ pub(super) async fn execute_create_transfer(
     }
 
     insert_outbox_events_in_tx(&mut tx, &events).await?;
-    insert_audit_in_tx(
-        &mut tx,
+    let audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        "transfer.create",
-        "transfer",
-        transfer_id.as_uuid(),
+        AuditAction::TransferCreated,
+        AuditResourceType::Transfer,
+        Some(transfer_id.as_uuid()),
         None,
         Some(json!({
             "reference": reference,
@@ -170,8 +170,9 @@ pub(super) async fn execute_create_transfer(
             "status": "in_transit",
             "line_count": line_totals.len(),
         })),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &audit).await?;
 
     let detail = load_transfer_detail_in_tx(&mut tx, transfer_id.as_uuid())
         .await?
@@ -188,6 +189,7 @@ pub(super) async fn execute_receive_transfer(
     pool: &PgPool,
     cmd: ReceiveTransferCommand,
     mid_tx_hook: Option<&StockMidTxHook>,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<TransferDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
 
@@ -297,21 +299,20 @@ pub(super) async fn execute_receive_transfer(
     .map_err(|err| AppError::Internal(format!("mise à jour transfert reçu: {err}")))?;
 
     insert_outbox_events_in_tx(&mut tx, &events).await?;
-    insert_audit_in_tx(
-        &mut tx,
+    let audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        "transfer.receive",
-        "transfer",
-        header.id,
+        AuditAction::TransferReceived,
+        AuditResourceType::Transfer,
+        Some(header.id),
         Some(json!({ "status": current.as_str(), "version": header.version })),
         Some(json!({
             "status": "received",
             "version": header.version + 1,
             "destination_warehouse_id": dst_wh.id,
         })),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &audit).await?;
 
     let detail = load_transfer_detail_in_tx(&mut tx, header.id)
         .await?
@@ -326,6 +327,7 @@ pub(super) async fn execute_receive_transfer(
 pub(super) async fn execute_cancel_transfer(
     pool: &PgPool,
     cmd: CancelTransferCommand,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<TransferDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
 
@@ -427,21 +429,20 @@ pub(super) async fn execute_cancel_transfer(
     .map_err(|err| AppError::Internal(format!("annulation transfert: {err}")))?;
 
     insert_outbox_events_in_tx(&mut tx, &events).await?;
-    insert_audit_in_tx(
-        &mut tx,
+    let audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        "transfer.cancel",
-        "transfer",
-        header.id,
+        AuditAction::TransferCancelled,
+        AuditResourceType::Transfer,
+        Some(header.id),
         Some(json!({ "status": current.as_str(), "version": header.version })),
         Some(json!({
             "status": "cancelled",
             "version": header.version + 1,
             "reason": cmd.reason.as_str(),
         })),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &audit).await?;
 
     let detail = load_transfer_detail_in_tx(&mut tx, header.id)
         .await?
@@ -529,6 +530,7 @@ async fn load_transfer_lines_for_tx(
 pub(super) async fn execute_open_inventory(
     pool: &PgPool,
     cmd: OpenInventoryCommand,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<InventorySessionDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
     let wh = verify_active_warehouse_in_tx(&mut tx, cmd.warehouse_id).await?;
@@ -566,21 +568,20 @@ pub(super) async fn execute_open_inventory(
         )));
     }
 
-    insert_audit_in_tx(
-        &mut tx,
+    let audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        "inventory.open",
-        "inventory_session",
-        session_id,
+        AuditAction::InventoryOpened,
+        AuditResourceType::InventorySession,
+        Some(session_id),
         None,
         Some(json!({
             "reference": reference,
             "warehouse_id": wh.id,
             "status": "open",
         })),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &audit).await?;
 
     let detail = load_inventory_detail_in_tx(&mut tx, session_id)
         .await?
@@ -595,6 +596,7 @@ pub(super) async fn execute_open_inventory(
 pub(super) async fn execute_record_inventory_counts(
     pool: &PgPool,
     cmd: RecordInventoryCountsCommand,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<InventorySessionDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
     let header = lock_inventory_header_in_tx(&mut tx, cmd.session_id.as_uuid()).await?;
@@ -704,6 +706,23 @@ pub(super) async fn execute_record_inventory_counts(
     let detail = load_inventory_detail_in_tx(&mut tx, header.id)
         .await?
         .ok_or_else(|| AppError::Internal("session comptage introuvable".to_owned()))?;
+
+    let counts_audit = cmd.request_ctx.build_audit_event(
+        Some(cmd.actor_id),
+        AuditAction::InventoryCountsRecorded,
+        AuditResourceType::InventorySession,
+        Some(header.id),
+        Some(json!({ "status": current.as_str(), "version": header.version })),
+        Some(json!({
+            "status": "counting",
+            "version": header.version + 1,
+            "lines_recorded": cmd.lines.len(),
+            "total_variance_value_centimes": detail.total_variance_value_centimes,
+        })),
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &counts_audit).await?;
+
     tx.commit()
         .await
         .map_err(|err| AppError::Internal(format!("commit comptages inventaire: {err}")))?;
@@ -715,6 +734,7 @@ pub(super) async fn execute_validate_inventory(
     pool: &PgPool,
     cmd: ValidateInventoryCommand,
     mid_tx_hook: Option<&StockMidTxHook>,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<InventorySessionDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
     let header = lock_inventory_header_in_tx(&mut tx, cmd.session_id.as_uuid()).await?;
@@ -898,13 +918,11 @@ pub(super) async fn execute_validate_inventory(
         .ok_or_else(|| AppError::Internal("session validée introuvable".to_owned()))?;
 
     insert_outbox_events_in_tx(&mut tx, &events).await?;
-    insert_audit_in_tx(
-        &mut tx,
+    let audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        "inventory.validate",
-        "inventory_session",
-        header.id,
+        AuditAction::InventoryValidated,
+        AuditResourceType::InventorySession,
+        Some(header.id),
         Some(json!({ "status": current.as_str(), "version": header.version })),
         Some(json!({
             "reference": detail.reference,
@@ -912,8 +930,9 @@ pub(super) async fn execute_validate_inventory(
             "adjustments_generated": adjustments_generated,
             "total_variance_value_centimes": detail.total_variance_value_centimes,
         })),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &audit).await?;
 
     tx.commit()
         .await
@@ -924,6 +943,7 @@ pub(super) async fn execute_validate_inventory(
 pub(super) async fn execute_cancel_inventory(
     pool: &PgPool,
     cmd: CancelInventoryCommand,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<InventorySessionDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
     let header = lock_inventory_header_in_tx(&mut tx, cmd.session_id.as_uuid()).await?;
@@ -952,20 +972,19 @@ pub(super) async fn execute_cancel_inventory(
     .await
     .map_err(|err| AppError::Internal(format!("annulation session inventaire: {err}")))?;
 
-    insert_audit_in_tx(
-        &mut tx,
+    let audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        "inventory.cancel",
-        "inventory_session",
-        header.id,
+        AuditAction::InventoryCancelled,
+        AuditResourceType::InventorySession,
+        Some(header.id),
         Some(json!({ "status": current.as_str(), "version": header.version })),
         Some(json!({
             "status": "cancelled",
             "reason": cmd.reason.as_str(),
         })),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &audit).await?;
 
     let detail = load_inventory_detail_in_tx(&mut tx, header.id)
         .await?

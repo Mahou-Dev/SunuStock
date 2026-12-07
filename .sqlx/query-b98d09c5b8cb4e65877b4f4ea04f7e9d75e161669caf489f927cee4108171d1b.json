@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                SELECT\n                    id,\n                    code,\n                    name,\n                    contact_name,\n                    phone,\n                    email::TEXT AS email,\n                    address,\n                    wave_phone,\n                    payment_terms_days,\n                    is_active,\n                    created_at,\n                    updated_at,\n                    deleted_at\n                FROM suppliers\n                WHERE id = $1\n                ",
+  "query": "\n                INSERT INTO suppliers (\n                    id, code, name, contact_name, phone, email, address,\n                    wave_phone, payment_terms_days, lead_time_days, is_active, created_at, updated_at, deleted_at\n                )\n                VALUES ($1, $2, $3, $4, $5, $6::TEXT::CITEXT, $7, $8, $9, $10, $11, $12, $13, $14)\n                RETURNING\n                    id, code, name, contact_name, phone, email::TEXT AS email,\n                    address, wave_phone, payment_terms_days, lead_time_days, is_active,\n                    created_at, updated_at, deleted_at\n                ",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,17 @@
       },
       {
         "ordinal": 9,
+        "name": "lead_time_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "lead_time_days"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "is_active",
         "type_info": "Bool",
         "origin": {
@@ -109,7 +120,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "deleted_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -144,7 +155,20 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Text",
+        "Varchar",
+        "Int2",
+        "Int2",
+        "Bool",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
       ]
     },
     "nullable": [
@@ -160,8 +184,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "7f7793d7e4b50837da009dc1c762cc888d77ca58c1c33407538df85b408e4b4f"
+  "hash": "b98d09c5b8cb4e65877b4f4ea04f7e9d75e161669caf489f927cee4108171d1b"
 }

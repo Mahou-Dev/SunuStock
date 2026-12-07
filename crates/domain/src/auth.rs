@@ -216,6 +216,7 @@ pub enum Permission {
     // Alertes (EP-04)
     AlertManage,
     AlertBannerRead,
+    NotificationsManage,
     // Analytique & Exports (EP-05)
     AnalyticsDashboardRead,
     OwnSalesSummaryRead,
@@ -232,7 +233,7 @@ pub enum Permission {
 
 impl Permission {
     /// Exhaustivité de toutes les permissions (utilisée pour tester chaque cellule de la matrice).
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::CatalogRead,
         Self::CatalogViewCost,
         Self::CatalogWrite,
@@ -253,6 +254,7 @@ impl Permission {
         Self::OfflineConflictResolve,
         Self::AlertManage,
         Self::AlertBannerRead,
+        Self::NotificationsManage,
         Self::AnalyticsDashboardRead,
         Self::OwnSalesSummaryRead,
         Self::ReportsExport,
@@ -288,6 +290,7 @@ impl Permission {
             Self::OfflineConflictResolve => "offline_conflict:resolve",
             Self::AlertManage => "alert:manage",
             Self::AlertBannerRead => "alert:banner_read",
+            Self::NotificationsManage => "notifications:manage",
             Self::AnalyticsDashboardRead => "analytics:dashboard_read",
             Self::OwnSalesSummaryRead => "analytics:own_sales_read",
             Self::ReportsExport => "reports:export",
@@ -314,7 +317,8 @@ pub const fn role_has_permission(role: Role, permission: Permission) -> bool {
         Role::Admin => true,
         Role::StockManager => !matches!(
             permission,
-            Permission::SupplierPaymentManage
+            Permission::NotificationsManage
+                | Permission::SupplierPaymentManage
                 | Permission::UsersManage
                 | Permission::WarehousesManage
                 | Permission::AuditLogRead
@@ -531,18 +535,6 @@ impl RefreshTokenRecord {
     }
 }
 
-/// Entrée d'audit métier à persister dans `audit_log` (`RG-24`).
-#[derive(Debug, Clone)]
-pub struct AuditEntry {
-    pub actor_id: Option<UserId>,
-    pub actor_ip: Option<String>,
-    pub action: String,
-    pub resource_type: String,
-    pub resource_id: Option<Uuid>,
-    pub before_state: Option<serde_json::Value>,
-    pub after_state: Option<serde_json::Value>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -659,7 +651,7 @@ mod tests {
     #[test]
     fn rbac_matrix_matches_every_cell_of_permissions_matrix_doc() {
         // Matrice attendue (Permission, Admin, StockManager, Seller) — 29 × 3 = 87 cellules vérifiées
-        let expected: [(Permission, bool, bool, bool); 29] = [
+        let expected: [(Permission, bool, bool, bool); 30] = [
             // EP-01 Catalogue
             (Permission::CatalogRead, true, true, true),
             (Permission::CatalogViewCost, true, true, false),
@@ -684,6 +676,7 @@ mod tests {
             // EP-04 Alertes
             (Permission::AlertManage, true, true, false),
             (Permission::AlertBannerRead, true, true, true),
+            (Permission::NotificationsManage, true, false, false),
             // EP-05 Analytique & Exports
             (Permission::AnalyticsDashboardRead, true, true, false),
             (Permission::OwnSalesSummaryRead, true, true, true),
@@ -721,7 +714,7 @@ mod tests {
         // Vérification dédiée : le Vendeur n'a aucune permission d'administration, achat, stock avancé ou paiement
         assert_eq!(Role::Seller.permissions().len(), 7);
         assert_eq!(Role::StockManager.permissions().len(), 25);
-        assert_eq!(Role::Admin.permissions().len(), 29);
+        assert_eq!(Role::Admin.permissions().len(), 30);
     }
 
     #[test]

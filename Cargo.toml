@@ -26,7 +26,14 @@ sunustock-shared = { version = "0.1.0", path = "crates/shared" }
 
 # Web & async runtime
 axum = { version = "0.8", features = ["multipart"] }
+bytes = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "fs"] }
+tokio-stream = "0.1"
+tokio-util = "0.7"
+tokio-cron-scheduler = "0.15"
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+wiremock = "0.6"
 tower = { version = "0.5", features = ["util"] }
 tower-service = "0.3"
 tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "set-header", "util"] }
@@ -84,6 +91,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 proptest = "1"
 uuid = { version = "1", features = ["v7", "v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -58,22 +58,23 @@
 | Transférer du stock entre deux dépôts | ✅ | ✅ | ❌ | Source ≠ destination, atomique (`RG-16`) |
 | Arbitrer un conflit de synchronisation hors-ligne | ✅ | ✅ | ❌ | Ajustement ou annulation tracée (`RG-22`, `RG-24`) |
 
-### 4. Alertes (`EP-04`)
+### 4. Alertes & Notifications (`EP-04`)
 
 | Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
 | :--- | :---: | :---: | :---: | :--- |
-| Configurer les seuils d'alerte (min, J-30, J-7, canaux Email/SMS) | ✅ | ✅ | ❌ | Par produit × dépôt (`RG-18`, `RG-19`) |
-| Consulter et acquitter les alertes (stock bas, péremption) | ✅ | ✅ | ❌ | Acquittement tracé (`acknowledged_by`) |
-| Voir un avertissement de stock bas / lot expiré à l'écran de vente | ✅ | ✅ | ✅ | Lecture seule au moment du scan caisse |
+| Configurer les règles d'alerte (`GET/POST/PATCH/DELETE /api/v1/alert-rules`) | ✅ | ✅ | ❌ | `Permission::AlertManage` — seuils min, J-30/J-7, canaux `email`/`sms`/`in_app`, destinataires validés actifs `Admin`/`StockManager` (`RG-18`, `RG-19`) |
+| Consulter toutes les alertes et les acquitter (`POST /api/v1/alerts/{id}/acknowledge`) | ✅ | ✅ | ❌ | `Permission::AlertManage` — multi-dépôts pour Admin & Gestionnaire (`RG-23`), acquittement audité (`alert.acknowledged`) |
+| Consulter le bandeau d'alertes en lecture seule (`GET /api/v1/alerts`, `GET /api/v1/alerts/{id}`) | ✅ | ✅ | ⚠️ | `Permission::AlertBannerRead` — Vendeur cloisonné **fail-closed** à ses dépôts `user_warehouses` (`RG-23`), **DTO minimal sans coût ni métadonnée d'administration** (`403` sur autre dépôt) |
+| Consulter la file d'expédition et relancer une notification en échec (`GET /api/v1/notifications`, `POST /api/v1/notifications/{id}/retry`) | ✅ | ❌ | ❌ | `Permission::NotificationsManage` — réservé strictement à l'Administrateur, relance auditée (`notification.retried`) |
 
 ### 5. Analytique & Exports (`EP-05`)
 
 | Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
 | :--- | :---: | :---: | :---: | :--- |
-| Consulter le tableau de bord complet (CUMP, CA, Top 10, tendances) | ✅ | ✅ | ❌ | Filtrable par dépôt et période |
-| Consulter l'analyse de démarque (casse, vol, périmés) | ✅ | ✅ | ❌ | Valorisée au CUMP |
-| Consulter son propre récapitulatif de caisse du jour | ✅ | ✅ | ⚠️ | Uniquement ses propres ventes du jour, sans CUMP/marge |
-| Exporter les rapports en PDF et Excel (`.xlsx`) | ✅ | ✅ | ❌ | Stock valorisé, mouvements, ventes |
+| Consulter la valorisation du stock CUMP (`GET /api/v1/analytics/stock-value`) | ✅ | ✅ | ❌ | `Permission::AnalyticsDashboardRead` — distingue stock vendable, périmé et physique total (`AN6`) |
+| Consulter Top produits, Marge brute HT, Tendances MA7/MA30, Produits dormants et Prévisions (`GET /api/v1/analytics/{top-products,margin,trends,dormant-products,reorder-forecast}`) | ✅ | ✅ | ❌ | `Permission::AnalyticsDashboardRead` — `403 Forbidden` strict pour le Vendeur (`AN1`, `AN4`, `AN5`) |
+| Consulter son résumé KPI & CA journalier/mensuel (`GET /api/v1/analytics/summary`, `/api/v1/analytics/sales`) | ✅ | ✅ | ⚠️ | `Permission::OwnSalesSummaryRead` — Vendeur cloisonné **fail-closed** à ses propres ventes et dépôts `user_warehouses` (`scope = "seller_own"`), **zéro CUMP, marge, stock ni BC** (`403` sur autre dépôt) |
+| Exporter les rapports analytiques en CSV streaming (`?format=csv` sur `/api/v1/analytics/*`) | ✅ | ✅ | ❌ | `Permission::ReportsExport` — streaming RFC 4180, `Cache-Control: no-store`, neutralisation de formules sur texte seul (`403` pour le Vendeur — `AN7`) |
 
 ### 6. Paiements fournisseurs — Wave Sandbox (`EP-06`)
 

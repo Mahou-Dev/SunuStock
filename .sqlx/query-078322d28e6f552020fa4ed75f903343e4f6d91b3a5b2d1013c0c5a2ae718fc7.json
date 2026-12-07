@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            u.id,\n            u.full_name,\n            u.email::TEXT AS \"email!\",\n            u.phone,\n            u.role::TEXT AS \"role!\"\n        FROM users u\n        WHERE u.is_active = TRUE\n          AND u.deleted_at IS NULL\n          AND u.role IN ('admin'::user_role, 'stock_manager'::user_role)\n          AND (\n              (cardinality($2::TEXT[]) > 0 AND u.role::TEXT = ANY($2))\n              OR (cardinality($3::UUID[]) > 0 AND u.id = ANY($3))\n          )\n          AND (\n              u.role = 'admin'::user_role\n              OR NOT EXISTS (SELECT 1 FROM user_warehouses uw WHERE uw.user_id = u.id)\n              OR EXISTS (\n                  SELECT 1 FROM user_warehouses uw\n                  WHERE uw.user_id = u.id AND uw.warehouse_id = $1\n              )\n          )\n        ORDER BY u.id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "full_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "phone",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "phone"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "078322d28e6f552020fa4ed75f903343e4f6d91b3a5b2d1013c0c5a2ae718fc7"
+}

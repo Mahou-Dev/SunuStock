@@ -6,12 +6,13 @@ use super::{
     begin_stock_tx, build_domain_lots, check_idempotency_in_tx,
     collect_threshold_and_expiry_events_in_tx, credit_stock_level_in_tx,
     decrement_stock_level_in_tx, deterministic_sale_idempotency_uuid,
-    ensure_product_accepts_movement, ensure_quantity_respects_fractional, insert_audit_in_tx,
-    insert_movement_in_tx, insert_outbox_events_in_tx, lock_products_in_tx,
+    ensure_product_accepts_movement, ensure_quantity_respects_fractional, insert_movement_in_tx,
+    insert_outbox_events_in_tx, insert_stock_audit_in_tx, lock_products_in_tx,
     lock_stock_levels_in_tx, map_stock_domain_error, next_document_number_in_tx,
     save_idempotency_in_tx, sha256_hex, upsert_perishable_batch_in_tx,
     verify_active_warehouse_in_tx,
 };
+use crate::audit_repos::AuditWriteFaultHook;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -20,9 +21,9 @@ use sunustock_application::{
     AppError, CreateSaleCommand, RecordAdjustmentCommand, RecordOutputCommand, SaleLineCommand,
 };
 use sunustock_domain::{
-    BatchId, BatchNumber, ComputedSaleLine, DomainError, DomainEvent, Money, MovementType,
-    ProductId, Quantity, SaleId, SignedQuantity, UserId, VatRate, allocate_fefo, compute_sale_line,
-    compute_sale_totals,
+    AuditAction, AuditResourceType, BatchId, BatchNumber, ComputedSaleLine, DomainError,
+    DomainEvent, Money, MovementType, OutputKind, ProductId, Quantity, SaleId, SignedQuantity,
+    UserId, VatRate, allocate_fefo, compute_sale_line, compute_sale_totals,
 };
 use sunustock_shared::{
     BatchAllocationDto, SaleDto, SaleLineDto, StockMovementDto, StockMutationResponse,
@@ -40,6 +41,7 @@ const SCOPE_OUTPUT: &str = "stock:output";
 pub(super) async fn execute_create_sale(
     pool: &PgPool,
     cmd: CreateSaleCommand,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<SaleDto, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
     let request_hash = sha256_hex(&cmd.canonical_request_payload);
@@ -256,14 +258,34 @@ pub(super) async fn execute_create_sale(
 
     insert_outbox_events_in_tx(&mut tx, &events).await?;
 
+    // Audit systématique de TOUTE vente comptoir dans la même transaction ACID (`RG-24`)
+    let sale_audit = cmd.request_ctx.build_audit_event(
+        Some(cmd.actor_id),
+        AuditAction::SaleCreated,
+        AuditResourceType::Sale,
+        Some(sale_id.as_uuid()),
+        None,
+        Some(json!({
+            "receipt_number": dto.receipt_number,
+            "warehouse_id": warehouse.id,
+            "payment_method": dto.payment_method,
+            "subtotal_centimes": dto.subtotal_centimes,
+            "discount_centimes": dto.discount_centimes,
+            "vat_centimes": dto.vat_centimes,
+            "total_centimes": dto.total_centimes,
+            "line_count": dto.lines.len(),
+            "has_below_cump_discount": !below_cump_products.is_empty(),
+        })),
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &sale_audit).await?;
+
     if !below_cump_products.is_empty() {
-        insert_audit_in_tx(
-            &mut tx,
+        let cump_audit = cmd.request_ctx.build_audit_event(
             Some(cmd.actor_id),
-            cmd.actor_ip.as_deref(),
-            "sale.below_cump_discount",
-            "sale",
-            sale_id.as_uuid(),
+            AuditAction::SaleBelowCumpDiscount,
+            AuditResourceType::Sale,
+            Some(sale_id.as_uuid()),
             None,
             Some(json!({
                 "receipt_number": dto.receipt_number,
@@ -271,8 +293,9 @@ pub(super) async fn execute_create_sale(
                 "below_cump_products": below_cump_products,
                 "total_centimes": dto.total_centimes,
             })),
-        )
-        .await?;
+            cmd.now,
+        );
+        insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &cump_audit).await?;
     }
 
     tx.commit()
@@ -290,6 +313,7 @@ pub(super) async fn execute_create_sale(
 pub(super) async fn execute_record_output(
     pool: &PgPool,
     cmd: RecordOutputCommand,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<StockMutationResponse, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
     let request_hash = sha256_hex(&cmd.canonical_request_payload);
@@ -321,6 +345,7 @@ pub(super) async fn execute_record_output(
     ensure_quantity_respects_fractional(product, cmd.quantity)?;
 
     let locked_stock = lock_stock_levels_in_tx(&mut tx, &[product.id], &[warehouse.id]).await?;
+    let balance_before_millis: i64 = locked_stock.iter().map(|r| r.quantity_millis).sum();
     let today = cmd.now.date_naive();
     let mvt_type = cmd.output_kind.to_movement_type();
     let mut events = Vec::new();
@@ -381,25 +406,32 @@ pub(super) async fn execute_record_output(
     }
 
     insert_outbox_events_in_tx(&mut tx, &events).await?;
-    insert_audit_in_tx(
-        &mut tx,
+    let output_action = match cmd.output_kind {
+        OutputKind::Breakage => AuditAction::StockOutputBreakage,
+        OutputKind::Theft => AuditAction::StockOutputTheft,
+    };
+    let output_audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        &format!("stock.output.{}", mvt_type.as_str()),
-        "stock_level",
-        product.id,
-        None,
+        output_action,
+        AuditResourceType::StockLevel,
+        Some(product.id),
+        Some(json!({
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "warehouse_balance_millis": balance_before_millis,
+        })),
         Some(json!({
             "product_id": product.id,
             "warehouse_id": warehouse.id,
             "output_type": mvt_type.as_str(),
             "signed_quantity_millis": -cmd.quantity.millis(),
-            "warehouse_balance_after_millis": wh_balance,
+            "warehouse_balance_millis": wh_balance,
             "reason": cmd.reason_category,
             "comment": cmd.comment,
         })),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &output_audit).await?;
 
     tx.commit()
         .await
@@ -415,6 +447,7 @@ pub(super) async fn execute_record_output(
 pub(super) async fn execute_record_adjustment(
     pool: &PgPool,
     cmd: RecordAdjustmentCommand,
+    audit_fault_hook: Option<&AuditWriteFaultHook>,
 ) -> Result<StockMutationResponse, AppError> {
     let mut tx = begin_stock_tx(pool).await?;
     let warehouse = verify_active_warehouse_in_tx(&mut tx, cmd.warehouse_id).await?;
@@ -432,6 +465,7 @@ pub(super) async fn execute_record_adjustment(
     ensure_quantity_respects_fractional(product, abs_qty)?;
 
     let locked_stock = lock_stock_levels_in_tx(&mut tx, &[product.id], &[warehouse.id]).await?;
+    let balance_before_millis: i64 = locked_stock.iter().map(|r| r.quantity_millis).sum();
     let today = cmd.now.date_naive();
     let mut events = Vec::new();
 
@@ -510,14 +544,16 @@ pub(super) async fn execute_record_adjustment(
     .await?;
 
     insert_outbox_events_in_tx(&mut tx, &events).await?;
-    insert_audit_in_tx(
-        &mut tx,
+    let adj_audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
-        "stock.adjustment",
-        "stock_level",
-        product.id,
-        None,
+        AuditAction::StockAdjustment,
+        AuditResourceType::StockLevel,
+        Some(product.id),
+        Some(json!({
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "balance_after_millis": balance_before_millis,
+        })),
         Some(audit_payload_summary(
             product.id,
             warehouse.id,
@@ -525,8 +561,9 @@ pub(super) async fn execute_record_adjustment(
             wh_balance,
             cmd.reason.as_str(),
         )),
-    )
-    .await?;
+        cmd.now,
+    );
+    insert_stock_audit_in_tx(&mut tx, audit_fault_hook, &adj_audit).await?;
 
     tx.commit()
         .await

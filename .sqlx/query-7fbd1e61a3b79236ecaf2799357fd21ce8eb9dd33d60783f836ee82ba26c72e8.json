@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO alerts (\n                    id, alert_rule_id, alert_type, severity, status,\n                    product_id, warehouse_id, batch_id, deduplication_key,\n                    message, created_at, updated_at\n                )\n                VALUES (\n                    $1, $2, $3::TEXT::alert_type_kind, $4::TEXT::alert_severity, 'open'::alert_status,\n                    $5, $6, $7, $8, $9, $10, $10\n                )\n                ON CONFLICT (deduplication_key)\n                    WHERE status IN ('open'::alert_status, 'acknowledged'::alert_status)\n                DO NOTHING\n                RETURNING id\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alerts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7fbd1e61a3b79236ecaf2799357fd21ce8eb9dd33d60783f836ee82ba26c72e8"
+}

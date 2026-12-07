@@ -1,0 +1,164 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT\n                    id,\n                    rule_type::TEXT AS \"rule_type!\",\n                    product_id,\n                    category_id,\n                    warehouse_id,\n                    (min_threshold * 1000)::BIGINT AS \"min_threshold_millis?\",\n                    expiry_warning_days,\n                    expiry_critical_days,\n                    channels::TEXT[] AS \"channels!\",\n                    recipient_roles::TEXT[] AS \"recipient_roles!\",\n                    recipient_user_ids AS \"recipient_user_ids!\",\n                    is_active,\n                    created_at,\n                    updated_at\n                FROM alert_rules\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rule_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "product_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "product_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "warehouse_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "warehouse_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "min_threshold_millis?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "expiry_warning_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "expiry_warning_days"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "expiry_critical_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "expiry_critical_days"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "channels!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "recipient_roles!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "recipient_user_ids!",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "recipient_user_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true,
+      null,
+      true,
+      true,
+      null,
+      null,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "55005cde8b4c9090234596e64d6bd5ebde85eb3b40a441078b77488c268873de"
+}
