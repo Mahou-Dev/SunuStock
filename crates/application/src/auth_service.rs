@@ -698,6 +698,21 @@ impl AuthService {
             })),
             now,
         );
+        let phone = req
+            .phone
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|raw| {
+                sunustock_domain::PhoneNumberE164::parse(raw)
+                    .map(|p| p.as_str().to_owned())
+                    .map_err(|err| AppError::Validation {
+                        field: "phone",
+                        message: err.to_string(),
+                    })
+            })
+            .transpose()?;
+
         let created = self
             .users
             .create(
@@ -705,12 +720,7 @@ impl AuthService {
                     id: new_id,
                     full_name,
                     email,
-                    phone: req
-                        .phone
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(ToOwned::to_owned),
+                    phone,
                     password_hash,
                     role,
                 },

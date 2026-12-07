@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            r.id,\n            r.expiry_warning_days,\n            r.expiry_critical_days,\n            r.channels::TEXT[] AS \"channels!\",\n            r.recipient_roles::TEXT[] AS \"recipient_roles!\",\n            r.recipient_user_ids AS \"recipient_user_ids!\"\n        FROM alert_rules r\n        WHERE r.rule_type = 'expiry'::alert_rule_type\n          AND r.is_active = TRUE\n          AND (\n              r.product_id = $1\n              OR r.category_id = $2\n              OR (r.product_id IS NULL AND r.category_id IS NULL)\n          )\n          AND (r.warehouse_id = $3 OR r.warehouse_id IS NULL)\n        ORDER BY\n            CASE\n                WHEN r.product_id IS NOT NULL AND r.warehouse_id IS NOT NULL THEN 1\n                WHEN r.product_id IS NOT NULL AND r.warehouse_id IS NULL THEN 2\n                WHEN r.category_id IS NOT NULL AND r.warehouse_id IS NOT NULL THEN 3\n                WHEN r.category_id IS NOT NULL AND r.warehouse_id IS NULL THEN 4\n                WHEN r.warehouse_id IS NOT NULL THEN 5\n                ELSE 6\n            END ASC,\n            r.created_at DESC\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "expiry_warning_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "expiry_warning_days"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "expiry_critical_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "expiry_critical_days"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "channels!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "recipient_roles!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "recipient_user_ids!",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "alert_rules",
+            "name": "recipient_user_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "c70bcde7e46a2373fc85ad8ad8cf9f8b0c02f800fa0f29c9fe6e399c733b4d65"
+}

@@ -141,8 +141,40 @@ pub struct AppConfig {
     pub smtp_host: String,
     /// Port SMTP.
     pub smtp_port: u16,
-    /// Fournisseur SMS configuré (ex. `sandbox`).
+    /// Identifiant SMTP optionnel (requis si authentification SMTP activée en prod).
+    pub smtp_user: Option<String>,
+    /// Mot de passe SMTP optionnel (jamais affiché dans `Debug`).
+    pub smtp_password: Option<String>,
+    /// Adresse expéditeur des alertes email (ex. `alertes@sunustock.sn`).
+    pub smtp_from: String,
+    /// Active STARTTLS sur la connexion SMTP (`false` pour Mailpit local).
+    pub smtp_use_tls: bool,
+    /// Fournisseur SMS configuré (`console`, `sandbox`, `twilio`, `sendflash`).
     pub sms_provider: String,
+    /// URL d'API du fournisseur SMS (`SMS_API_URL`, utilisée par `SendFlash` ou sandbox).
+    pub sms_api_url: String,
+    /// Clé API du fournisseur SMS (`SMS_API_KEY`, jamais affichée dans `Debug`).
+    pub sms_api_key: Option<String>,
+    /// Identifiant expéditeur SMS (`SMS_SENDER_ID`, défaut `SunuStock`).
+    pub sms_sender_id: String,
+    /// `TWILIO_ACCOUNT_SID` (référence SMS production/sandbox Twilio).
+    pub twilio_account_sid: Option<String>,
+    /// `TWILIO_AUTH_TOKEN` (jamais affiché dans `Debug`).
+    pub twilio_auth_token: Option<String>,
+    /// Numéro expéditeur Twilio (`TWILIO_FROM`, format E.164).
+    pub twilio_from: Option<String>,
+    /// URL de base Twilio (défaut `https://api.twilio.com`, surchargeable pour sandbox/tests).
+    pub twilio_base_url: String,
+    /// Plafond journalier de SMS par destinataire (défaut `20` par jour civil `Africa/Dakar`).
+    pub sms_daily_limit_per_recipient: u32,
+    /// Cadence de polling `domain_events_outbox` par `sunustock-worker` en millisecondes (défaut `500`).
+    pub worker_outbox_poll_ms: u64,
+    /// Cadence de polling `notification_outbox` par `sunustock-worker` en millisecondes (défaut `1000`).
+    pub worker_dispatch_poll_ms: u64,
+    /// Expression CRON du balayage quotidien en fuseau `Africa/Dakar` (défaut `0 0 7 * * *`).
+    pub worker_sweep_cron: String,
+    /// Durée du lease `processing` avant reprise après crash en secondes (défaut `60`).
+    pub worker_processing_lease_secs: i64,
     /// URL de base de l'API Wave Sandbox.
     pub wave_base_url: String,
     /// Origines CORS explicitement autorisées (séparées par virgules dans `CORS_ALLOWED_ORIGINS`).
@@ -169,6 +201,17 @@ impl fmt::Debug for AppConfig {
             .field("token_signing_mode", &self.token_signing_mode)
             .field("tls_enabled", &self.tls_cert_path.is_some())
             .field("log_format", &self.log_format)
+            .field("smtp_host", &self.smtp_host)
+            .field("smtp_port", &self.smtp_port)
+            .field("smtp_password", &"[REDACTED]")
+            .field("sms_provider", &self.sms_provider)
+            .field("sms_api_key", &"[REDACTED]")
+            .field("twilio_auth_token", &"[REDACTED]")
+            .field(
+                "sms_daily_limit_per_recipient",
+                &self.sms_daily_limit_per_recipient,
+            )
+            .field("worker_sweep_cron", &self.worker_sweep_cron)
             .finish_non_exhaustive()
     }
 }
@@ -236,32 +279,14 @@ impl AppConfig {
             None => LogFormat::Json,
         };
 
-        let smtp_host = get_opt(vars, "SMTP_HOST").unwrap_or("mailpit").to_owned();
-        let smtp_port = parse_or_default::<u16>(vars, "SMTP_PORT", 1025)?;
-        let sms_provider = get_opt(vars, "SMS_PROVIDER")
-            .unwrap_or("sandbox")
-            .to_owned();
+        let notif = parse_notification_and_worker_settings(vars)?;
+
         let wave_base_url = get_opt(vars, "WAVE_BASE_URL")
             .unwrap_or("https://sandbox.wave.com")
             .to_owned();
 
-        let cors_allowed_origins: Vec<String> = get_opt(vars, "CORS_ALLOWED_ORIGINS")
-            .unwrap_or("http://localhost:8081")
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .collect();
-
-        let auth_rate_limit_per_second =
-            parse_or_default::<u64>(vars, "AUTH_RATE_LIMIT_PER_SECOND", 6)?;
-        let auth_rate_limit_burst = parse_or_default::<u32>(vars, "AUTH_RATE_LIMIT_BURST", 10)?;
-        if auth_rate_limit_per_second == 0 || auth_rate_limit_burst == 0 {
-            return Err(ConfigError::InvalidValue {
-                var: "AUTH_RATE_LIMIT_BURST",
-                reason: "le débit et la rafale doivent être >= 1".to_owned(),
-            });
-        }
+        let (cors_allowed_origins, auth_rate_limit_per_second, auth_rate_limit_burst) =
+            parse_http_security_settings(vars)?;
 
         let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
 
@@ -281,9 +306,25 @@ impl AppConfig {
             tls_key_path,
             rust_log,
             log_format,
-            smtp_host,
-            smtp_port,
-            sms_provider,
+            smtp_host: notif.smtp_host,
+            smtp_port: notif.smtp_port,
+            smtp_user: notif.smtp_user,
+            smtp_password: notif.smtp_password,
+            smtp_from: notif.smtp_from,
+            smtp_use_tls: notif.smtp_use_tls,
+            sms_provider: notif.sms_provider,
+            sms_api_url: notif.sms_api_url,
+            sms_api_key: notif.sms_api_key,
+            sms_sender_id: notif.sms_sender_id,
+            twilio_account_sid: notif.twilio_account_sid,
+            twilio_auth_token: notif.twilio_auth_token,
+            twilio_from: notif.twilio_from,
+            twilio_base_url: notif.twilio_base_url,
+            sms_daily_limit_per_recipient: notif.sms_daily_limit_per_recipient,
+            worker_outbox_poll_ms: notif.worker_outbox_poll_ms,
+            worker_dispatch_poll_ms: notif.worker_dispatch_poll_ms,
+            worker_sweep_cron: notif.worker_sweep_cron,
+            worker_processing_lease_secs: notif.worker_processing_lease_secs,
             wave_base_url,
             cors_allowed_origins,
             auth_rate_limit_per_second,
@@ -306,6 +347,102 @@ impl AppConfig {
     pub const fn socket_addr(&self) -> SocketAddr {
         SocketAddr::new(self.app_host, self.app_port)
     }
+}
+
+fn parse_http_security_settings(
+    vars: &HashMap<String, String>,
+) -> Result<(Vec<String>, u64, u32), ConfigError> {
+    let cors_allowed_origins: Vec<String> = get_opt(vars, "CORS_ALLOWED_ORIGINS")
+        .unwrap_or("http://localhost:8081")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+
+    let auth_rate_limit_per_second =
+        parse_or_default::<u64>(vars, "AUTH_RATE_LIMIT_PER_SECOND", 6)?;
+    let auth_rate_limit_burst = parse_or_default::<u32>(vars, "AUTH_RATE_LIMIT_BURST", 10)?;
+    if auth_rate_limit_per_second == 0 || auth_rate_limit_burst == 0 {
+        return Err(ConfigError::InvalidValue {
+            var: "AUTH_RATE_LIMIT_BURST",
+            reason: "le débit et la rafale doivent être >= 1".to_owned(),
+        });
+    }
+
+    Ok((
+        cors_allowed_origins,
+        auth_rate_limit_per_second,
+        auth_rate_limit_burst,
+    ))
+}
+
+struct NotificationAndWorkerSettings {
+    smtp_host: String,
+    smtp_port: u16,
+    smtp_user: Option<String>,
+    smtp_password: Option<String>,
+    smtp_from: String,
+    smtp_use_tls: bool,
+    sms_provider: String,
+    sms_api_url: String,
+    sms_api_key: Option<String>,
+    sms_sender_id: String,
+    twilio_account_sid: Option<String>,
+    twilio_auth_token: Option<String>,
+    twilio_from: Option<String>,
+    twilio_base_url: String,
+    sms_daily_limit_per_recipient: u32,
+    worker_outbox_poll_ms: u64,
+    worker_dispatch_poll_ms: u64,
+    worker_sweep_cron: String,
+    worker_processing_lease_secs: i64,
+}
+
+fn parse_notification_and_worker_settings(
+    vars: &HashMap<String, String>,
+) -> Result<NotificationAndWorkerSettings, ConfigError> {
+    Ok(NotificationAndWorkerSettings {
+        smtp_host: get_opt(vars, "SMTP_HOST").unwrap_or("mailpit").to_owned(),
+        smtp_port: parse_or_default::<u16>(vars, "SMTP_PORT", 1025)?,
+        smtp_user: get_opt(vars, "SMTP_USER").map(ToOwned::to_owned),
+        smtp_password: get_opt(vars, "SMTP_PASSWORD").map(ToOwned::to_owned),
+        smtp_from: get_opt(vars, "SMTP_FROM")
+            .unwrap_or("alertes@sunustock.sn")
+            .to_owned(),
+        smtp_use_tls: parse_or_default::<bool>(vars, "SMTP_USE_TLS", false)?,
+        sms_provider: get_opt(vars, "SMS_PROVIDER")
+            .unwrap_or("console")
+            .to_ascii_lowercase(),
+        sms_api_url: get_opt(vars, "SMS_API_URL")
+            .unwrap_or("http://127.0.0.1:9001/sandbox/sms")
+            .to_owned(),
+        sms_api_key: get_opt(vars, "SMS_API_KEY").map(ToOwned::to_owned),
+        sms_sender_id: get_opt(vars, "SMS_SENDER_ID")
+            .unwrap_or("SunuStock")
+            .to_owned(),
+        twilio_account_sid: get_opt(vars, "TWILIO_ACCOUNT_SID").map(ToOwned::to_owned),
+        twilio_auth_token: get_opt(vars, "TWILIO_AUTH_TOKEN").map(ToOwned::to_owned),
+        twilio_from: get_opt(vars, "TWILIO_FROM").map(ToOwned::to_owned),
+        twilio_base_url: get_opt(vars, "TWILIO_BASE_URL")
+            .unwrap_or("https://api.twilio.com")
+            .to_owned(),
+        sms_daily_limit_per_recipient: parse_or_default::<u32>(
+            vars,
+            "SMS_DAILY_LIMIT_PER_RECIPIENT",
+            20,
+        )?,
+        worker_outbox_poll_ms: parse_or_default::<u64>(vars, "WORKER_OUTBOX_POLL_MS", 500)?,
+        worker_dispatch_poll_ms: parse_or_default::<u64>(vars, "WORKER_DISPATCH_POLL_MS", 1_000)?,
+        worker_sweep_cron: get_opt(vars, "WORKER_SWEEP_CRON")
+            .unwrap_or("0 0 7 * * *")
+            .to_owned(),
+        worker_processing_lease_secs: parse_or_default::<i64>(
+            vars,
+            "WORKER_PROCESSING_LEASE_SECS",
+            60,
+        )?,
+    })
 }
 
 type ParsedJwtSettings = (String, String, Vec<(String, String)>, TokenSigningMode);

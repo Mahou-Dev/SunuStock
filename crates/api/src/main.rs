@@ -8,19 +8,20 @@ use sunustock_api::{
     serve_tls,
 };
 use sunustock_application::{
-    AuditService, AuthService, CatalogService, HealthService, PurchasingService, StockService,
-    TokenService, UnavailablePaymentStatusProvider,
+    AlertService, AuditService, AuthService, CatalogService, HealthService, PurchasingService,
+    StockService, TokenService, UnavailablePaymentStatusProvider,
 };
 #[cfg(feature = "pq-experimental")]
 use sunustock_infrastructure::MlDsa65TokenService;
 use sunustock_infrastructure::{
     AppConfig, Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgPool, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
-    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
-    PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock, TokenSigningMode,
-    build_pq_tls_server_config_from_files, create_pool_lazy, init_tracing,
-    install_pq_crypto_provider,
+    PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository, PgCategoryRepository,
+    PgInventoryRepository, PgNotificationOutboxRepository, PgPool, PgProductRepository,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
+    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
+    SystemClock, TokenSigningMode, build_pq_tls_server_config_from_files, create_pool_lazy,
+    init_tracing, install_pq_crypto_provider,
 };
 use tokio::net::TcpListener;
 
@@ -143,6 +144,17 @@ fn build_audit_service(pool: &PgPool) -> AuditService {
     AuditService::new(repo.clone(), repo, Arc::new(SystemClock))
 }
 
+fn build_alert_service(pool: &PgPool) -> AlertService {
+    AlertService::new(
+        Arc::new(PgAlertRuleRepository::new(pool.clone())),
+        Arc::new(PgAlertRepository::new(pool.clone())),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
+        Arc::new(PgRecipientResolver::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    )
+}
+
 async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     install_pq_crypto_provider();
     let config = AppConfig::from_env()?;
@@ -184,6 +196,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let purchasing_service = build_purchasing_service(&pool);
     let stock_service = build_stock_service(&pool);
     let audit_service = build_audit_service(&pool);
+    let alert_service = build_alert_service(&pool);
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
@@ -195,6 +208,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         purchasing_service,
         stock_service,
         audit_service,
+        alert_service,
         security_cfg,
     ));
 

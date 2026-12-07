@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE alerts\n        SET status = 'resolved'::alert_status,\n            resolved_at = $4,\n            updated_at = $4\n        WHERE product_id = $1\n          AND warehouse_id = $2\n          AND alert_type::TEXT = ANY($3)\n          AND status IN ('open'::alert_status, 'acknowledged'::alert_status)\n        RETURNING id, alert_type::TEXT AS \"alert_type!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alerts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "alert_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "ea62baedec20986ce8b126fb24c8592e8702e3e439f3dd9cb0547294de841639"
+}

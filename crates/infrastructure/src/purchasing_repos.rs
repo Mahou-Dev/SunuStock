@@ -20,11 +20,12 @@ use sunustock_application::{
     SupplierRepository, UpdatePurchaseOrderCommand, ValidatePurchaseOrderCommand,
 };
 use sunustock_domain::{
-    AuditAction, AuditEvent, AuditResourceType, BoxFuture, DomainError, Email, Money, OrderLine,
-    PhoneNumber, ProductId, PurchaseOrder, PurchaseOrderId, PurchaseOrderLineId,
-    PurchaseOrderNumber, PurchaseOrderStatus, Quantity, Supplier, SupplierCode, SupplierId,
-    SupplierName, TaxRate, UserId, WarehouseId, compute_purchase_order_totals, recalculate_cump,
-    validate_receipt_batch,
+    AuditAction, AuditEvent, AuditResourceType, BatchId, BoxFuture, DomainError, DomainEvent,
+    Email, Lot, Money, MovementType, OrderLine, PhoneNumber, ProductId, PurchaseOrder,
+    PurchaseOrderId, PurchaseOrderLineId, PurchaseOrderNumber, PurchaseOrderStatus, Quantity,
+    StockMovementId, Supplier, SupplierCode, SupplierId, SupplierName, TaxRate, UserId,
+    WarehouseId, compute_purchase_order_totals, dakar_date, evaluate_lot_near_expiry,
+    recalculate_cump, validate_receipt_batch,
 };
 use sunustock_shared::{
     GoodsReceiptDto, PurchaseOrderDto, PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse,
@@ -1681,6 +1682,8 @@ async fn apply_single_receive_line_in_tx(
         pid_uuid,
         target_warehouse_id.as_uuid(),
         batch_id,
+        req_line.batch_number.as_deref(),
+        req_line.expiry_date,
         req_line.received_quantity.millis(),
         unit_cost.centimes(),
         receipt_id,
@@ -1697,6 +1700,8 @@ async fn credit_stock_and_movement_in_tx(
     product_id: Uuid,
     warehouse_id: Uuid,
     batch_id: Option<Uuid>,
+    batch_number: Option<&str>,
+    expiry_date: Option<NaiveDate>,
     received_millis: i64,
     unit_cost_centimes: i64,
     receipt_id: Uuid,
@@ -1725,7 +1730,7 @@ async fn credit_stock_and_movement_in_tx(
     .map_err(|err| AppError::Internal(err.to_string()))?;
 
     // Écriture immuable dans stock_movements (RG-07)
-    sqlx::query!(
+    let movement_id = sqlx::query_scalar!(
         r#"
         INSERT INTO stock_movements (
             movement_type, quantity, unit_cost_centimes, balance_after,
@@ -1739,6 +1744,7 @@ async fn credit_stock_and_movement_in_tx(
             ($3::BIGINT::NUMERIC / 1000)::NUMERIC(14, 3),
             $4, $5, $6, 'goods_receipt', $7, $8, $9
         )
+        RETURNING id
         "#,
         received_millis,
         unit_cost_centimes,
@@ -1750,7 +1756,7 @@ async fn credit_stock_and_movement_in_tx(
         actor_id,
         occurred_at
     )
-    .execute(&mut **tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|err| AppError::Internal(err.to_string()))?;
 
@@ -1767,6 +1773,102 @@ async fn credit_stock_and_movement_in_tx(
     .execute(&mut **tx)
     .await
     .map_err(|err| AppError::Internal(err.to_string()))?;
+
+    // ADR-0004 (6) & AL4 : écriture atomique dans `domain_events_outbox` (avant `audit_log`)
+    enqueue_reception_outbox_events_in_tx(
+        tx,
+        product_id,
+        warehouse_id,
+        batch_id,
+        batch_number,
+        expiry_date,
+        movement_id,
+        received_millis,
+        stock_row.balance_after_millis,
+        unit_cost_centimes,
+        receipt_id,
+        actor_id,
+        occurred_at,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn enqueue_reception_outbox_events_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    product_id: Uuid,
+    warehouse_id: Uuid,
+    batch_id: Option<Uuid>,
+    batch_number: Option<&str>,
+    expiry_date: Option<NaiveDate>,
+    movement_id: Uuid,
+    received_millis: i64,
+    balance_after_millis: i64,
+    unit_cost_centimes: i64,
+    receipt_id: Uuid,
+    actor_id: Uuid,
+    occurred_at: DateTime<Utc>,
+) -> Result<(), AppError> {
+    let mut events = vec![DomainEvent::StockChanged {
+        product_id: ProductId::from_uuid(product_id),
+        warehouse_id: WarehouseId::from_uuid(warehouse_id),
+        batch_id: batch_id.map(BatchId::from_uuid),
+        movement_id: StockMovementId::from_uuid(movement_id),
+        movement_type: MovementType::Reception,
+        signed_quantity_millis: received_millis,
+        balance_after_millis,
+        reference_type: "goods_receipt".to_owned(),
+        reference_id: Some(receipt_id),
+        actor_id: UserId::from_uuid(actor_id),
+        occurred_at,
+    }];
+
+    if let (Some(bid), Some(bnum_str), Some(exp)) = (batch_id, batch_number, expiry_date)
+        && let (Ok(bnum), Ok(qty), Ok(cost)) = (
+            sunustock_domain::BatchNumber::parse(bnum_str),
+            Quantity::from_millis(balance_after_millis),
+            Money::from_centimes(unit_cost_centimes),
+        )
+    {
+        let lot = Lot {
+            batch_id: BatchId::from_uuid(bid),
+            product_id: ProductId::from_uuid(product_id),
+            batch_number: bnum,
+            expiry_date: Some(exp),
+            available_qty: qty,
+            unit_cost: cost,
+        };
+        if let Some(near_evt) = evaluate_lot_near_expiry(
+            &lot,
+            WarehouseId::from_uuid(warehouse_id),
+            dakar_date(occurred_at),
+            occurred_at,
+        ) {
+            events.push(near_evt);
+        }
+    }
+
+    for evt in &events {
+        let payload = serde_json::to_value(evt)
+            .map_err(|err| AppError::Internal(format!("sérialisation outbox réception: {err}")))?;
+        sqlx::query!(
+            r#"
+            INSERT INTO domain_events_outbox (
+                id, aggregate_type, aggregate_id, event_type, payload, occurred_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6)
+            "#,
+            Uuid::now_v7(),
+            evt.aggregate_type(),
+            evt.aggregate_id(),
+            evt.event_type(),
+            payload,
+            evt.occurred_at()
+        )
+        .execute(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(format!("écriture domain_events_outbox: {err}")))?;
+    }
 
     Ok(())
 }

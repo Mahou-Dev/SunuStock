@@ -271,6 +271,24 @@ impl PermissionRequirement for PermAuditLogRead {
     const REQUIRED: Permission = Permission::AuditLogRead;
 }
 
+/// Exige la permission `Permission::AlertBannerRead` (`Admin`, `StockManager`, et `Seller` en lecture seule cloisonnée).
+pub struct PermAlertBannerRead;
+impl PermissionRequirement for PermAlertBannerRead {
+    const REQUIRED: Permission = Permission::AlertBannerRead;
+}
+
+/// Exige la permission `Permission::AlertManage` (`Admin` & `StockManager` — acquittement et règles).
+pub struct PermAlertManage;
+impl PermissionRequirement for PermAlertManage {
+    const REQUIRED: Permission = Permission::AlertManage;
+}
+
+/// Exige la permission `Permission::NotificationsManage` (Administrateur uniquement — file d'envoi et retry).
+pub struct PermNotificationsManage;
+impl PermissionRequirement for PermNotificationsManage {
+    const REQUIRED: Permission = Permission::NotificationsManage;
+}
+
 /// Extrait l'en-tête HTTP optionnel `Idempotency-Key`.
 #[must_use]
 pub fn extract_idempotency_key(headers: &axum::http::HeaderMap) -> Option<String> {

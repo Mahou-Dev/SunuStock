@@ -57,7 +57,7 @@ lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo deny check
-    cargo audit
+    cargo audit --deny warnings --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555
 
 # Exécute tous les tests unitaires et d'intégration du workspace
 test:

@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                WITH due AS (\n                    SELECT id\n                    FROM notification_outbox\n                    WHERE status = 'pending'::outbox_status\n                      AND next_retry_at <= $1\n                    ORDER BY next_retry_at ASC, created_at ASC, id ASC\n                    LIMIT $2\n                    FOR UPDATE SKIP LOCKED\n                )\n                UPDATE notification_outbox n\n                SET\n                    status = 'processing'::outbox_status,\n                    locked_at = $1,\n                    updated_at = $1\n                FROM due\n                WHERE n.id = due.id\n                RETURNING\n                    n.id,\n                    n.alert_id,\n                    n.channel::TEXT AS \"channel!\",\n                    n.recipient,\n                    n.payload,\n                    n.attempts,\n                    n.max_attempts,\n                    n.idempotency_key\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "alert_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "alert_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "channel!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "recipient",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "payload",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "attempts",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "max_attempts",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "max_attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "idempotency_key",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "idempotency_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "745d49526bca6143f2667932933dcb9538c284d1c288b83095e7bd4f8b287671"
+}

@@ -1,5 +1,7 @@
 //! Couche applicative (cas d'usage et ports hexagonaux) de `SunuStock`.
 
+pub mod alert_ports;
+pub mod alert_service;
 pub mod audit_ports;
 pub mod audit_service;
 pub mod auth_service;
@@ -12,6 +14,10 @@ pub mod purchasing_service;
 pub mod stock_ports;
 pub mod stock_service;
 
+pub use alert_service::{
+    AlertProcessorConfig, AlertProcessorService, AlertService, ListAlertsParams,
+    ListNotificationsParams, build_email_message, build_sms_message, to_alert_rule_dto,
+};
 pub use audit_service::{
     AuditService, ExportAuditParams, ListAuditParams, VerifyAuditParams, format_audit_csv_header,
     format_audit_csv_record,
@@ -22,29 +28,34 @@ pub use catalog_service::{
 };
 pub use error::AppError;
 pub use ports::{
-    AccessTokenClaims, ArchivedFilter, AuditCursor, AuditExportFilter, AuditListQuery,
-    AuditLogRepository, AuditPage, AuditQueryRepository, AuditRecordView, CSV_EXPORT_BATCH_SIZE,
-    CancelInventoryCommand, CancelPurchaseOrderCommand, CancelTransferCommand, CategoryRepository,
-    Clock, CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand,
-    DEFAULT_AUDIT_LIMIT, DEFAULT_PRODUCTS_LIMIT, DEFAULT_PURCHASING_LIMIT,
-    DEFAULT_STOCK_MOVEMENTS_LIMIT, DEFAULT_VERIFY_BATCH_SIZE, DEFAULT_VERIFY_MAX_ROWS, DataCipher,
-    DomainEventOutboxConsumer, DomainEventPublisher, FileStorage, IDEMPOTENCY_TTL_HOURS,
-    InventoryCountLineCommand, InventoryRepository, IssuedAccessToken, IssuedRefreshToken,
-    LoadedFile, MAX_AUDIT_LIMIT, MAX_PRODUCTS_LIMIT, MAX_PURCHASING_LIMIT,
-    MAX_STOCK_MOVEMENTS_LIMIT, MAX_VERIFY_BATCH_SIZE, MAX_VERIFY_ROWS, MIN_VERIFY_BATCH_SIZE,
-    NewOrderLineCommand, NewUserRecord, OpenInventoryCommand, OutboxEventRecord, PasswordHasher,
-    PaymentStatusProvider, PhotoProcessor, ProcessedPhoto, ProductCursor, ProductListQuery,
-    ProductPage, ProductRepository, ProductSortField, ProductWithStock, PurchaseOrderCursor,
-    PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork,
-    ReceiveLineCommand, ReceivePurchaseOrderCommand, ReceiveTransferCommand,
+    AccessTokenClaims, AlertCursor, AlertEvaluationEngine, AlertListQuery, AlertPage,
+    AlertRepository, AlertRuleRepository, ArchivedFilter, AuditCursor, AuditExportFilter,
+    AuditListQuery, AuditLogRepository, AuditPage, AuditQueryRepository, AuditRecordView,
+    CSV_EXPORT_BATCH_SIZE, CancelInventoryCommand, CancelPurchaseOrderCommand,
+    CancelTransferCommand, CategoryRepository, ClaimedNotification, Clock,
+    CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand, DEFAULT_ALERTS_LIMIT,
+    DEFAULT_AUDIT_LIMIT, DEFAULT_PROCESSING_LEASE_SECS, DEFAULT_PRODUCTS_LIMIT,
+    DEFAULT_PURCHASING_LIMIT, DEFAULT_SMS_DAILY_LIMIT, DEFAULT_STOCK_MOVEMENTS_LIMIT,
+    DEFAULT_VERIFY_BATCH_SIZE, DEFAULT_VERIFY_MAX_ROWS, DataCipher, DispatchSummary,
+    DomainEventOutboxConsumer, DomainEventPublisher, EmailMessage, EmailSender, FileStorage,
+    IDEMPOTENCY_TTL_HOURS, InventoryCountLineCommand, InventoryRepository, IssuedAccessToken,
+    IssuedRefreshToken, LoadedFile, MAX_ALERTS_LIMIT, MAX_AUDIT_LIMIT, MAX_PRODUCTS_LIMIT,
+    MAX_PURCHASING_LIMIT, MAX_STOCK_MOVEMENTS_LIMIT, MAX_VERIFY_BATCH_SIZE, MAX_VERIFY_ROWS,
+    MIN_VERIFY_BATCH_SIZE, NewOrderLineCommand, NewOutboxNotification, NewUserRecord,
+    NotificationListQuery, NotificationOutboxRepository, NotificationPage, OpenInventoryCommand,
+    OutboxEventRecord, OutboxProcessSummary, PasswordHasher, PaymentStatusProvider, PhotoProcessor,
+    ProcessedPhoto, ProductCursor, ProductListQuery, ProductPage, ProductRepository,
+    ProductSortField, ProductWithStock, PurchaseOrderCursor, PurchaseOrderListQuery,
+    PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork, ReceiveLineCommand,
+    ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecipientResolver,
     RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand,
-    RefreshTokenRepository, SaleLineCommand, SettlePurchaseOrderCommand, SortOrder,
-    StockLevelFilter, StockMovementCursor, StockMovementPage, StockMovementQuery, StockRepository,
-    StockScope, StockUnitOfWork, SupplierCursor, SupplierListQuery, SupplierPage,
-    SupplierRepository, TokenService, TransferLineCommand, TransferListFilter, TransferRepository,
-    UnavailablePaymentStatusProvider, UpdatePurchaseOrderCommand, UserRepository,
-    ValidateInventoryCommand, ValidatePurchaseOrderCommand, VersionedCiphertext,
-    WarehouseAccessRepository,
+    RefreshTokenRepository, ResolvedRecipient, SaleLineCommand, SettlePurchaseOrderCommand,
+    SmsMessage, SmsSender, SortOrder, StockLevelFilter, StockMovementCursor, StockMovementPage,
+    StockMovementQuery, StockRepository, StockScope, StockUnitOfWork, SupplierCursor,
+    SupplierListQuery, SupplierPage, SupplierRepository, SweepSummary, TokenService,
+    TransferLineCommand, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
+    ValidatePurchaseOrderCommand, VersionedCiphertext, WarehouseAccessRepository,
 };
 pub use purchasing_service::{
     ListPurchaseOrdersParams, ListSuppliersParams, PurchasingService, to_supplier_dto,

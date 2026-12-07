@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT DISTINCT\n            bp.product_id AS \"product_id!\",\n            bp.warehouse_id AS \"warehouse_id!\",\n            bp.batch_id AS \"batch_id!\"\n        FROM (\n            SELECT sl.product_id, sl.warehouse_id, sl.batch_id\n            FROM stock_levels sl\n            INNER JOIN product_batches pb ON pb.id = sl.batch_id\n            INNER JOIN products p ON p.id = sl.product_id\n            WHERE sl.batch_id IS NOT NULL\n              AND pb.expiry_date IS NOT NULL\n              AND p.is_archived = FALSE\n              AND sl.quantity > 0\n            UNION\n            SELECT a.product_id, a.warehouse_id, a.batch_id\n            FROM alerts a\n            WHERE a.batch_id IS NOT NULL\n              AND a.status IN ('open'::alert_status, 'acknowledged'::alert_status)\n              AND a.alert_type IN (\n                  'expiry_j30'::alert_type_kind,\n                  'expiry_j7'::alert_type_kind,\n                  'expired'::alert_type_kind\n              )\n        ) bp\n        ORDER BY bp.product_id ASC, bp.warehouse_id ASC, bp.batch_id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "warehouse_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "batch_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "8996b36ecb37eaf605b196e35b9b11039e446ac708cdf05dfd8320b8b0cf95b8"
+}

@@ -25,16 +25,17 @@ use std::sync::Arc;
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AuditService, AuthService, CatalogService, HealthService, PurchasingService, RequestContext,
-    StockService, UnavailablePaymentStatusProvider,
+    AlertService, AuditService, AuthService, CatalogService, HealthService, PurchasingService,
+    RequestContext, StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    MAX_PHOTO_UPLOAD_BYTES, MAX_STORED_DIMENSION, PgAuditLogRepository, PgCategoryRepository,
-    PgInventoryRepository, PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork,
-    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
-    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
-    SystemClock,
+    MAX_PHOTO_UPLOAD_BYTES, MAX_STORED_DIMENSION, PgAlertRepository, PgAlertRuleRepository,
+    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository,
+    PgNotificationOutboxRepository, PgProductRepository, PgPurchaseOrderRepository,
+    PgPurchasingUnitOfWork, PgRecipientResolver, PgRefreshTokenRepository, PgStockRepository,
+    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
+    PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock,
 };
 use sunustock_shared::{
     AuthTokensResponse, CategoryDeletionResponse, CategoryDto, CategoryTreeResponse,
@@ -111,7 +112,15 @@ fn build_catalog_test_router(
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock.clone(),
     );
-    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock);
+    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock.clone());
+    let alerts = AlertService::new(
+        Arc::new(PgAlertRuleRepository::new(pool.clone())),
+        Arc::new(PgAlertRepository::new(pool.clone())),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
+        Arc::new(PgRecipientResolver::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock,
+    );
     let health = HealthService::new(
         SERVICE_NAME,
         SERVICE_VERSION,
@@ -131,6 +140,7 @@ fn build_catalog_test_router(
         purchasing,
         stock,
         audit,
+        alerts,
         security,
     ));
     Ok((router, auth))

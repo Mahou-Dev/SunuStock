@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE notification_outbox\n                SET\n                    status = 'pending'::outbox_status,\n                    locked_at = NULL\n                WHERE status = 'processing'::outbox_status\n                  AND COALESCE(locked_at, updated_at) < $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "78e06169eb584d7e55837b4bd6fe73961c7aae231e3064d338299da0b6e1d1b6"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE notification_outbox\n                SET\n                    status = 'sent'::outbox_status,\n                    attempts = attempts + 1,\n                    sent_at = $2,\n                    locked_at = NULL,\n                    last_error = NULL,\n                    digest_alert_ids = CASE WHEN cardinality($3::UUID[]) > 0 THEN $3 ELSE digest_alert_ids END,\n                    updated_at = $2\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d888b8e060d8bc95548de895d2ce76845bcc184b594f7a988e8f0b77538dfdcb"
+}

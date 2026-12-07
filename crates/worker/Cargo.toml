@@ -12,13 +12,20 @@ name = "sunustock-worker"
 path = "src/main.rs"
 
 [dependencies]
+chrono-tz.workspace = true
 sunustock-application.workspace = true
+sunustock-domain.workspace = true
 sunustock-infrastructure.workspace = true
 tokio.workspace = true
+tokio-cron-scheduler.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-sunustock-domain.workspace = true
+chrono.workspace = true
+sqlx.workspace = true
+sunustock-shared.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

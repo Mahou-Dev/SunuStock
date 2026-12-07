@@ -35,8 +35,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AppError, AuditLogRepository, AuditQueryRepository, AuditService, AuthService, CatalogService,
-    HealthService, PurchasingService, RequestContext, StockService,
+    AlertService, AppError, AuditLogRepository, AuditQueryRepository, AuditService, AuthService,
+    CatalogService, HealthService, PurchasingService, RequestContext, StockService,
     UnavailablePaymentStatusProvider,
 };
 use sunustock_domain::{
@@ -44,8 +44,9 @@ use sunustock_domain::{
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, AuditWriteFaultHook, ImagePhotoProcessor, JwtTokenService,
-    LocalDiskFileStorage, PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository,
-    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork,
+    LocalDiskFileStorage, PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository,
+    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository,
+    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
     PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
     PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
     SystemClock,
@@ -140,7 +141,15 @@ fn build_audit_router(
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock.clone(),
     );
-    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock);
+    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock.clone());
+    let alerts = AlertService::new(
+        Arc::new(PgAlertRuleRepository::new(pool.clone())),
+        Arc::new(PgAlertRepository::new(pool.clone())),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
+        Arc::new(PgRecipientResolver::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock,
+    );
     let health = HealthService::new(
         SERVICE_NAME,
         SERVICE_VERSION,
@@ -161,6 +170,7 @@ fn build_audit_router(
         purchasing,
         stock,
         audit,
+        alerts,
         security,
     ));
     Ok((router, auth))

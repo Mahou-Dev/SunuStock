@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE alerts\n                SET\n                    status = 'acknowledged'::alert_status,\n                    acknowledged_by = $2,\n                    acknowledged_at = $3,\n                    updated_at = $3\n                WHERE id = $1 AND status = 'open'::alert_status\n                RETURNING id\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "alerts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c3fb019580ef149aa8a659f5e45cdcdcc85fe8ec705aa132f00d271aac46256c"
+}
