@@ -443,7 +443,9 @@ impl AnalyticsService {
         let today_range =
             DakarDateRange::new(today, today, 1).map_err(|e| AppError::Internal(e.to_string()))?;
         let dormant_days = parse_dormant_days(params.dormant_days)?;
-        let dormant_cutoff_utc = now - Duration::days(dormant_days);
+        let cutoff_date = today - Duration::days(dormant_days - 1);
+        let dormant_cutoff_utc = sunustock_domain::dakar_naive_date_start_utc(cutoff_date)
+            .map_err(|e| AppError::Internal(e.to_string()))?;
         let scope = self.resolve_actor_scope(actor, params.warehouse_id).await?;
         let is_seller = scope.seller_id.is_some();
         let scope_label = if is_seller {
