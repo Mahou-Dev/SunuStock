@@ -13,6 +13,8 @@ pub mod error;
 pub mod ports;
 pub mod purchasing_ports;
 pub mod purchasing_service;
+pub mod report_ports;
+pub mod report_service;
 pub mod stock_ports;
 pub mod stock_service;
 
@@ -74,6 +76,12 @@ pub use ports::{
 pub use purchasing_service::{
     ListPurchaseOrdersParams, ListSuppliersParams, PurchasingService, to_supplier_dto,
 };
+pub use report_ports::{
+    AnalyticsExportModel, InventorySnapshotQuery, ProductsExportQuery, PurchaseOrderSnapshot,
+    PurchaseOrdersExportQuery, RenderedReport, ReportQueryRepository, ReportRenderer,
+    StockMovementsExportQuery,
+};
+pub use report_service::{ReportService, ReportServiceConfig};
 pub use stock_service::{
     ListStockLevelsParams, ListStockMovementsParams, ListTransfersParams, StockService,
 };
