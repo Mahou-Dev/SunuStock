@@ -131,9 +131,22 @@ impl AnalyticsService {
         actor: &AuthenticatedPrincipal,
         params: &StockValueParams,
     ) -> Result<StockValueResponse, AppError> {
+        self.get_stock_value_scoped(
+            actor,
+            params.warehouse_id,
+            params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+        )
+        .await
+    }
+
+    pub(crate) async fn get_stock_value_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        requested_warehouse_id: Option<Uuid>,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<StockValueResponse, AppError> {
         ensure_permission(actor, Permission::AnalyticsDashboardRead)?;
         let today = dakar_date(self.clock.now());
-        let allowed_warehouses = params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]);
         let raw = self
             .repo
             .fetch_stock_value(&StockValueQuery {
@@ -159,7 +172,7 @@ impl AnalyticsService {
 
         Ok(StockValueResponse {
             as_of_dakar_date: today,
-            warehouse_id: params.warehouse_id,
+            warehouse_id: requested_warehouse_id,
             sellable_stock_value_centimes: sellable_val,
             expired_stock_value_centimes: expired_val,
             total_physical_stock_value_centimes: total_val,
@@ -179,6 +192,20 @@ impl AnalyticsService {
         actor: &AuthenticatedPrincipal,
         params: &TopProductsParams,
     ) -> Result<TopProductsResponse, AppError> {
+        self.get_top_products_scoped(
+            actor,
+            params,
+            params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+        )
+        .await
+    }
+
+    pub(crate) async fn get_top_products_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        params: &TopProductsParams,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<TopProductsResponse, AppError> {
         ensure_permission(actor, Permission::AnalyticsDashboardRead)?;
         let today = dakar_date(self.clock.now());
         let range = resolve_date_range(params.from, params.to, today, TimeGranularity::Daily)?;
@@ -194,7 +221,7 @@ impl AnalyticsService {
             .fetch_top_products(&TopProductsQuery {
                 range,
                 previous_range,
-                warehouse_id: params.warehouse_id.map(WarehouseId::from_uuid),
+                allowed_warehouses,
                 sort_by,
                 limit,
             })
@@ -250,10 +277,37 @@ impl AnalyticsService {
         params: &SalesAnalyticsParams,
     ) -> Result<SalesAnalyticsResponse, AppError> {
         ensure_permission(actor, Permission::OwnSalesSummaryRead)?;
+        let scope = self.resolve_actor_scope(actor, params.warehouse_id).await?;
+        self.get_sales_with_scope(actor, params, scope).await
+    }
+
+    pub(crate) async fn get_sales_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        params: &SalesAnalyticsParams,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<SalesAnalyticsResponse, AppError> {
+        ensure_permission(actor, Permission::OwnSalesSummaryRead)?;
+        let scope = if actor.role == Role::Seller {
+            self.resolve_actor_scope(actor, params.warehouse_id).await?
+        } else {
+            AnalyticsScope {
+                allowed_warehouses,
+                seller_id: None,
+            }
+        };
+        self.get_sales_with_scope(actor, params, scope).await
+    }
+
+    async fn get_sales_with_scope(
+        &self,
+        _actor: &AuthenticatedPrincipal,
+        params: &SalesAnalyticsParams,
+        scope: AnalyticsScope,
+    ) -> Result<SalesAnalyticsResponse, AppError> {
         let today = dakar_date(self.clock.now());
         let granularity = parse_granularity(params.granularity.as_deref())?;
         let range = resolve_date_range(params.from, params.to, today, granularity)?;
-        let scope = self.resolve_actor_scope(actor, params.warehouse_id).await?;
         let scope_label = if scope.seller_id.is_some() {
             "seller_own"
         } else {
@@ -288,6 +342,20 @@ impl AnalyticsService {
         actor: &AuthenticatedPrincipal,
         params: &MarginAnalyticsParams,
     ) -> Result<MarginAnalyticsResponse, AppError> {
+        self.get_margin_scoped(
+            actor,
+            params,
+            params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+        )
+        .await
+    }
+
+    pub(crate) async fn get_margin_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        params: &MarginAnalyticsParams,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<MarginAnalyticsResponse, AppError> {
         ensure_permission(actor, Permission::AnalyticsDashboardRead)?;
         let today = dakar_date(self.clock.now());
         let granularity = parse_granularity(params.granularity.as_deref())?;
@@ -296,7 +364,7 @@ impl AnalyticsService {
         let raw = self
             .repo
             .fetch_margin_analysis(&MarginQuery {
-                allowed_warehouses: params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+                allowed_warehouses,
                 range,
                 granularity,
             })
@@ -311,6 +379,20 @@ impl AnalyticsService {
         actor: &AuthenticatedPrincipal,
         params: &TrendsAnalyticsParams,
     ) -> Result<SalesTrendsResponse, AppError> {
+        self.get_trends_scoped(
+            actor,
+            params,
+            params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+        )
+        .await
+    }
+
+    pub(crate) async fn get_trends_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        params: &TrendsAnalyticsParams,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<SalesTrendsResponse, AppError> {
         ensure_permission(actor, Permission::AnalyticsDashboardRead)?;
         let today = dakar_date(self.clock.now());
         let range = resolve_date_range(params.from, params.to, today, TimeGranularity::Daily)?;
@@ -319,9 +401,7 @@ impl AnalyticsService {
             .repo
             .fetch_sales_series(&SalesSeriesQuery {
                 scope: AnalyticsScope {
-                    allowed_warehouses: params
-                        .warehouse_id
-                        .map(|w| vec![WarehouseId::from_uuid(w)]),
+                    allowed_warehouses,
                     seller_id: None,
                 },
                 range,
@@ -339,6 +419,20 @@ impl AnalyticsService {
         actor: &AuthenticatedPrincipal,
         params: &DormantProductsParams,
     ) -> Result<DormantProductsResponse, AppError> {
+        self.get_dormant_products_scoped(
+            actor,
+            params,
+            params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+        )
+        .await
+    }
+
+    pub(crate) async fn get_dormant_products_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        params: &DormantProductsParams,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<DormantProductsResponse, AppError> {
         ensure_permission(actor, Permission::AnalyticsDashboardRead)?;
         let now = self.clock.now();
         let today = dakar_date(now);
@@ -350,7 +444,7 @@ impl AnalyticsService {
                 as_of_utc: now,
                 as_of_dakar_date: today,
                 threshold_days,
-                allowed_warehouses: params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+                allowed_warehouses,
             })
             .await?;
 
@@ -393,6 +487,20 @@ impl AnalyticsService {
         actor: &AuthenticatedPrincipal,
         params: &ReorderForecastParams,
     ) -> Result<ReorderForecastResponse, AppError> {
+        self.get_reorder_forecast_scoped(
+            actor,
+            params,
+            params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+        )
+        .await
+    }
+
+    pub(crate) async fn get_reorder_forecast_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        params: &ReorderForecastParams,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<ReorderForecastResponse, AppError> {
         ensure_permission(actor, Permission::AnalyticsDashboardRead)?;
         let today = dakar_date(self.clock.now());
         let window_days = parse_window_days(params.window_days)?;
@@ -410,7 +518,7 @@ impl AnalyticsService {
             .repo
             .fetch_reorder_dataset(&ReorderForecastQuery {
                 window_range,
-                allowed_warehouses: params.warehouse_id.map(|w| vec![WarehouseId::from_uuid(w)]),
+                allowed_warehouses,
             })
             .await?;
 
@@ -433,6 +541,34 @@ impl AnalyticsService {
         params: &SummaryAnalyticsParams,
     ) -> Result<AnalyticsSummaryResponse, AppError> {
         ensure_permission(actor, Permission::OwnSalesSummaryRead)?;
+        let scope = self.resolve_actor_scope(actor, params.warehouse_id).await?;
+        self.get_summary_with_scope(actor, params, scope).await
+    }
+
+    pub(crate) async fn get_summary_scoped(
+        &self,
+        actor: &AuthenticatedPrincipal,
+        params: &SummaryAnalyticsParams,
+        allowed_warehouses: Option<Vec<WarehouseId>>,
+    ) -> Result<AnalyticsSummaryResponse, AppError> {
+        ensure_permission(actor, Permission::OwnSalesSummaryRead)?;
+        let scope = if actor.role == Role::Seller {
+            self.resolve_actor_scope(actor, params.warehouse_id).await?
+        } else {
+            AnalyticsScope {
+                allowed_warehouses,
+                seller_id: None,
+            }
+        };
+        self.get_summary_with_scope(actor, params, scope).await
+    }
+
+    async fn get_summary_with_scope(
+        &self,
+        _actor: &AuthenticatedPrincipal,
+        params: &SummaryAnalyticsParams,
+        scope: AnalyticsScope,
+    ) -> Result<AnalyticsSummaryResponse, AppError> {
         let now = self.clock.now();
         let today = dakar_date(now);
         let range = resolve_date_range(params.from, params.to, today, TimeGranularity::Daily)?;
@@ -446,7 +582,6 @@ impl AnalyticsService {
         let cutoff_date = today - Duration::days(dormant_days - 1);
         let dormant_cutoff_utc = sunustock_domain::dakar_naive_date_start_utc(cutoff_date)
             .map_err(|e| AppError::Internal(e.to_string()))?;
-        let scope = self.resolve_actor_scope(actor, params.warehouse_id).await?;
         let is_seller = scope.seller_id.is_some();
         let scope_label = if is_seller {
             "seller_own"

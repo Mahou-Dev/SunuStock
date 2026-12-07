@@ -13,6 +13,7 @@ pub const PROBLEM_JSON_CONTENT_TYPE: &str = "application/problem+json";
 pub struct ApiError {
     status: StatusCode,
     problem: Box<ProblemDetails>,
+    retry_after_seconds: Option<u32>,
 }
 
 impl ApiError {
@@ -20,6 +21,23 @@ impl ApiError {
         Self {
             status,
             problem: Box::new(problem),
+            retry_after_seconds: None,
+        }
+    }
+
+    /// Crée une erreur `503 Service Unavailable` avec en-tête `Retry-After`.
+    #[must_use]
+    pub fn service_overloaded(retry_after_seconds: u32) -> Self {
+        let retry = retry_after_seconds.max(1);
+        Self {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            problem: Box::new(ProblemDetails::new(
+                "https://sunustock.sn/problems/service-overloaded",
+                "Service Unavailable",
+                StatusCode::SERVICE_UNAVAILABLE.as_u16(),
+                "Trop de générations de rapports simultanées. Veuillez réessayer ultérieurement.",
+            )),
+            retry_after_seconds: Some(retry),
         }
     }
 
@@ -145,6 +163,9 @@ impl From<AppError> for ApiError {
                 ),
             ),
             AppError::Validation { field, message } => Self::validation(field, message),
+            AppError::ServiceOverloaded {
+                retry_after_seconds,
+            } => Self::service_overloaded(retry_after_seconds),
             AppError::Internal(internal_detail) => {
                 tracing::error!(error = %internal_detail, "Erreur interne API SunuStock");
                 Self::boxed(
@@ -171,6 +192,11 @@ impl IntoResponse for ApiError {
             header::CONTENT_TYPE,
             HeaderValue::from_static(PROBLEM_JSON_CONTENT_TYPE),
         );
+        if let Some(seconds) = self.retry_after_seconds
+            && let Ok(val) = HeaderValue::from_str(&seconds.to_string())
+        {
+            response.headers_mut().insert(header::RETRY_AFTER, val);
+        }
         response
     }
 }

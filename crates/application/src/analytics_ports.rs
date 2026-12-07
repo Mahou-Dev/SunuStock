@@ -35,7 +35,7 @@ pub struct StockValueQuery {
 pub struct TopProductsQuery {
     pub range: DakarDateRange,
     pub previous_range: DakarDateRange,
-    pub warehouse_id: Option<WarehouseId>,
+    pub allowed_warehouses: Option<Vec<WarehouseId>>,
     pub sort_by: TopProductsSortBy,
     pub limit: usize,
 }

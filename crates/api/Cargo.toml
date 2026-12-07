@@ -42,9 +42,12 @@ uuid.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+calamine.workspace = true
 http-body-util.workspace = true
 image.workspace = true
 jsonwebtoken.workspace = true
+lopdf.workspace = true
+printpdf.workspace = true
 rcgen.workspace = true
 rustls-pki-types.workspace = true
 sqlx.workspace = true

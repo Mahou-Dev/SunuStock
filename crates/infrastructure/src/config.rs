@@ -4,6 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use sunustock_domain::{
+    CompanyProfile, DEFAULT_MAX_CONCURRENT_REPORTS, DEFAULT_MAX_PDF_ROWS, DEFAULT_MAX_XLSX_ROWS,
+};
 use thiserror::Error;
 
 /// Erreurs de chargement et validation de la configuration.
@@ -185,6 +188,14 @@ pub struct AppConfig {
     pub auth_rate_limit_burst: u32,
     /// Répertoire racine du stockage média local (`MEDIA_ROOT`, défaut `./storage/media`).
     pub media_root: PathBuf,
+    /// Profil entreprise affiché dans les exports PDF/XLSX (valeurs de substitution explicites par défaut).
+    pub company_profile: CompanyProfile,
+    /// Plafond maximal de lignes pour les exports PDF (`REPORT_MAX_PDF_ROWS`, défaut `2000`).
+    pub report_max_pdf_rows: usize,
+    /// Plafond maximal de lignes pour les exports `.xlsx` (`REPORT_MAX_XLSX_ROWS`, défaut `10000`).
+    pub report_max_xlsx_rows: usize,
+    /// Nombre maximal d'exports PDF/XLSX simultanés (`REPORT_MAX_CONCURRENT`, défaut `4`).
+    pub report_max_concurrent: usize,
 }
 
 impl fmt::Debug for AppConfig {
@@ -289,6 +300,7 @@ impl AppConfig {
             parse_http_security_settings(vars)?;
 
         let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
+        let report_cfg = parse_report_settings(vars)?;
 
         Ok(Self {
             app_env,
@@ -330,6 +342,10 @@ impl AppConfig {
             auth_rate_limit_per_second,
             auth_rate_limit_burst,
             media_root,
+            company_profile: report_cfg.company_profile,
+            report_max_pdf_rows: report_cfg.max_pdf_rows,
+            report_max_xlsx_rows: report_cfg.max_xlsx_rows,
+            report_max_concurrent: report_cfg.max_concurrent,
         })
     }
 
@@ -347,6 +363,61 @@ impl AppConfig {
     pub const fn socket_addr(&self) -> SocketAddr {
         SocketAddr::new(self.app_host, self.app_port)
     }
+}
+
+struct ReportSettings {
+    company_profile: CompanyProfile,
+    max_pdf_rows: usize,
+    max_xlsx_rows: usize,
+    max_concurrent: usize,
+}
+
+fn parse_report_settings(vars: &HashMap<String, String>) -> Result<ReportSettings, ConfigError> {
+    let defaults = CompanyProfile::placeholder_default();
+    let company_profile = CompanyProfile {
+        name: get_opt(vars, "COMPANY_NAME")
+            .unwrap_or(&defaults.name)
+            .to_owned(),
+        ninea: get_opt(vars, "COMPANY_NINEA")
+            .unwrap_or(&defaults.ninea)
+            .to_owned(),
+        rccm: get_opt(vars, "COMPANY_RCCM")
+            .unwrap_or(&defaults.rccm)
+            .to_owned(),
+        address: get_opt(vars, "COMPANY_ADDRESS")
+            .unwrap_or(&defaults.address)
+            .to_owned(),
+        phone: get_opt(vars, "COMPANY_PHONE")
+            .unwrap_or(&defaults.phone)
+            .to_owned(),
+        email: get_opt(vars, "COMPANY_EMAIL")
+            .unwrap_or(&defaults.email)
+            .to_owned(),
+        legal_footer: get_opt(vars, "COMPANY_LEGAL_FOOTER")
+            .unwrap_or(&defaults.legal_footer)
+            .to_owned(),
+    };
+    let max_pdf_rows =
+        parse_or_default::<usize>(vars, "REPORT_MAX_PDF_ROWS", DEFAULT_MAX_PDF_ROWS)?;
+    let max_xlsx_rows =
+        parse_or_default::<usize>(vars, "REPORT_MAX_XLSX_ROWS", DEFAULT_MAX_XLSX_ROWS)?;
+    let max_concurrent = parse_or_default::<usize>(
+        vars,
+        "REPORT_MAX_CONCURRENT",
+        DEFAULT_MAX_CONCURRENT_REPORTS,
+    )?;
+    if max_pdf_rows == 0 || max_xlsx_rows == 0 || max_concurrent == 0 {
+        return Err(ConfigError::InvalidValue {
+            var: "REPORT_MAX_PDF_ROWS",
+            reason: "les plafonds d'export et de concurrence doivent être >= 1".to_owned(),
+        });
+    }
+    Ok(ReportSettings {
+        company_profile,
+        max_pdf_rows,
+        max_xlsx_rows,
+        max_concurrent,
+    })
 }
 
 fn parse_http_security_settings(

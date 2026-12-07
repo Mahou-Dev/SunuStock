@@ -9,6 +9,7 @@ pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod purchasing;
+pub mod reports;
 pub mod stock;
 
 pub use alerts::{
@@ -39,7 +40,7 @@ pub use audit::{
     GENESIS_PREV_HASH, MAX_CORRELATION_ID_LEN, MAX_USER_AGENT_LEN, NewAuditEvent, REDACTED_VALUE,
     SENSITIVE_KEY_TOKENS, canonical_audit_json_v2, canonicalize_json_value, compute_audit_hash_v2,
     compute_json_diff, escape_csv_cell, format_canonical_utc, format_csv_row, is_sensitive_key,
-    redact_json_value,
+    redact_json_value, sanitize_spreadsheet_text,
 };
 pub use auth::{
     Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy, Permission,
@@ -57,6 +58,19 @@ pub use purchasing::{
     PurchaseOrderTotals, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName,
     TaxRate, compute_purchase_order_totals, recalculate_cump, validate_mandatory_reason,
     validate_receipt_batch,
+};
+pub use reports::{
+    BRAND_BORDER_GRAY_RGB, BRAND_LIGHT_MINT_RGB, BRAND_MANGROVE_GREEN_RGB, BRAND_MUTED_GRAY_RGB,
+    BRAND_OCHRE_RGB, BRAND_SLATE_DARK_RGB, CompanyProfile, DEFAULT_MAX_CONCURRENT_REPORTS,
+    DEFAULT_MAX_PDF_ROWS, DEFAULT_MAX_XLSX_ROWS, DEFAULT_REPORT_RETRY_AFTER_SECONDS,
+    InventoryCategoryGroup, InventoryReportLine, InventoryReportModel, InventoryWarehouseGroup,
+    MAX_REPORT_DATE_RANGE_DAYS, ProductExportRow, ProductsExportModel, PurchaseOrderDocLine,
+    PurchaseOrderDocReceipt, PurchaseOrderDocumentModel, PurchaseOrderExportRow,
+    PurchaseOrderWatermark, PurchaseOrdersExportModel, ROUNDING_NOTE_RG01, ReportFormat,
+    ReportMetadata, StockMovementExportRow, StockMovementsExportModel, VALUATION_CUMP_NOTE,
+    build_safe_report_filename, format_bps_percent_fr, format_date_fr, format_datetime_dakar_fr,
+    format_fcfa, format_integer_with_nbsp, format_po_status_fr, format_quantity_fr,
+    round_centimes_to_fcfa,
 };
 pub use stock::{
     BatchId, ComputedSaleLine, ComputedSaleTotals, DiscountRate, DomainEvent, EXPIRY_CRITICAL_DAYS,

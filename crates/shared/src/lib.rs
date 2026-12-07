@@ -7,6 +7,7 @@ pub mod auth;
 pub mod catalog;
 pub mod problem;
 pub mod purchasing;
+pub mod reports;
 pub mod stock;
 
 pub use alerts::{
@@ -43,6 +44,10 @@ pub use purchasing::{
     PurchaseOrderSummaryDto, ReceiveLineInput, ReceivePurchaseOrderRequest,
     SettlePurchaseOrderRequest, SupplierDeletionResponse, SupplierDto, SupplierListResponse,
     UpdatePurchaseOrderRequest, UpdateSupplierRequest, ValidatePurchaseOrderRequest,
+};
+pub use reports::{
+    AnalyticsReportQueryDto, InventoryReportQueryDto, ProductsReportQueryDto,
+    PurchaseOrdersReportQueryDto, StockMovementsReportQueryDto,
 };
 pub use stock::{
     BatchAllocationDto, CancelInventoryRequest, CancelTransferRequest,

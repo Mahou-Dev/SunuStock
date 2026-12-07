@@ -8,6 +8,7 @@ pub mod error;
 pub mod extractors;
 pub mod handlers;
 pub mod purchasing_handlers;
+pub mod report_handlers;
 pub mod stock_handlers;
 pub mod tls_server;
 
@@ -33,38 +34,40 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 use sunustock_application::{
-    AlertService, AnalyticsService, AuditService, AuthService, CatalogService, HealthService,
-    PurchasingService, StockService,
+    AlertService, AnalyticsService, AppError, AuditService, AuthService, CatalogService,
+    HealthService, PurchasingService, ReportService, StockService,
 };
 use sunustock_infrastructure::{AppConfig, AppEnv};
 use sunustock_shared::{
-    AlertDto, AlertListResponse, AlertRuleDto, AlertRuleListResponse, AnalyticsSummaryResponse,
-    AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto, AuditFieldDiffDto,
-    AuditListResponse, AuditVerifyResponse, AuthTokensResponse, BatchAllocationDto,
-    CancelInventoryRequest, CancelPurchaseOrderRequest, CancelTransferRequest,
+    AlertDto, AlertListResponse, AlertRuleDto, AlertRuleListResponse, AnalyticsReportQueryDto,
+    AnalyticsSummaryResponse, AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto,
+    AuditFieldDiffDto, AuditListResponse, AuditVerifyResponse, AuthTokensResponse,
+    BatchAllocationDto, CancelInventoryRequest, CancelPurchaseOrderRequest, CancelTransferRequest,
     CategoryDeletionResponse, CategoryDto, CategoryMarginDto, CategoryTreeNodeDto,
     CategoryTreeResponse, ChangePasswordRequest, CreateAlertRuleRequest, CreateCategoryRequest,
     CreateInventorySessionRequest, CreateProductRequest, CreatePurchaseOrderRequest,
     CreateSaleRequest, CreateSupplierRequest, CreateTransferRequest, CreateUserRequest,
     DependencyCheck, DormantProductItemDto, DormantProductsResponse, FieldValidationError,
     GoodsReceiptDto, HealthResponse, InventoryCountLineDto, InventoryCountLineInput,
-    InventorySessionDto, LoginRequest, LogoutRequest, MarginAnalyticsResponse,
-    MarginSeriesPointDto, MeResponse, NotificationListResponse, NotificationOutboxDto,
-    ProblemDetails, ProductDto, ProductListResponse, ProductPhotoResponse, PurchaseOrderDto,
-    PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse, PurchaseOrderLineDto,
-    PurchaseOrderLineInput, PurchaseOrderListResponse, PurchaseOrderSummaryDto, ReadinessResponse,
-    ReceiveLineInput, ReceivePurchaseOrderRequest, ReceiveTransferRequest,
+    InventoryReportQueryDto, InventorySessionDto, LoginRequest, LogoutRequest,
+    MarginAnalyticsResponse, MarginSeriesPointDto, MeResponse, NotificationListResponse,
+    NotificationOutboxDto, ProblemDetails, ProductDto, ProductListResponse, ProductPhotoResponse,
+    ProductsReportQueryDto, PurchaseOrderDto, PurchaseOrderHistoryItemDto,
+    PurchaseOrderHistoryResponse, PurchaseOrderLineDto, PurchaseOrderLineInput,
+    PurchaseOrderListResponse, PurchaseOrderSummaryDto, PurchaseOrdersReportQueryDto,
+    ReadinessResponse, ReceiveLineInput, ReceivePurchaseOrderRequest, ReceiveTransferRequest,
     RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest,
     RefreshRequest, ReorderForecastItemDto, ReorderForecastResponse, ResetPasswordRequest, SaleDto,
     SaleLineDto, SaleLineInput, SalesAnalyticsResponse, SalesSeriesPointDto, SalesTrendsResponse,
     SettlePurchaseOrderRequest, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
-    StockMovementDto, StockMovementListResponse, StockMutationResponse, StockValueCategoryDto,
-    StockValueResponse, StockValueWarehouseDto, SupplierDeletionResponse, SupplierDto,
-    SupplierListResponse, TopProductItemDto, TopProductsResponse, TransferDto, TransferLineDto,
-    TransferLineInput, TransferListResponse, TrendPointDto, UpdateAlertRuleRequest,
-    UpdateCategoryRequest, UpdateProductRequest, UpdatePurchaseOrderRequest, UpdateSupplierRequest,
-    UpdateUserRoleRequest, UpdateUserStatusRequest, UserDto, UserListResponse,
-    ValidateInventoryRequest, ValidatePurchaseOrderRequest,
+    StockMovementDto, StockMovementListResponse, StockMovementsReportQueryDto,
+    StockMutationResponse, StockValueCategoryDto, StockValueResponse, StockValueWarehouseDto,
+    SupplierDeletionResponse, SupplierDto, SupplierListResponse, TopProductItemDto,
+    TopProductsResponse, TransferDto, TransferLineDto, TransferLineInput, TransferListResponse,
+    TrendPointDto, UpdateAlertRuleRequest, UpdateCategoryRequest, UpdateProductRequest,
+    UpdatePurchaseOrderRequest, UpdateSupplierRequest, UpdateUserRoleRequest,
+    UpdateUserStatusRequest, UserDto, UserListResponse, ValidateInventoryRequest,
+    ValidatePurchaseOrderRequest,
 };
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
@@ -191,6 +194,13 @@ impl Modify for SecurityAddon {
         analytics_handlers::dormant_products_handler,
         analytics_handlers::reorder_forecast_handler,
         analytics_handlers::analytics_summary_handler,
+        report_handlers::export_inventory_pdf_handler,
+        report_handlers::export_inventory_xlsx_handler,
+        report_handlers::export_purchase_order_pdf_handler,
+        report_handlers::export_products_xlsx_handler,
+        report_handlers::export_stock_movements_xlsx_handler,
+        report_handlers::export_purchase_orders_xlsx_handler,
+        report_handlers::export_analytics_xlsx_handler,
     ),
     components(schemas(
         HealthResponse,
@@ -300,6 +310,11 @@ impl Modify for SecurityAddon {
         ReorderForecastItemDto,
         ReorderForecastResponse,
         AnalyticsSummaryResponse,
+        InventoryReportQueryDto,
+        ProductsReportQueryDto,
+        StockMovementsReportQueryDto,
+        PurchaseOrdersReportQueryDto,
+        AnalyticsReportQueryDto,
     )),
     tags(
         (name = "health", description = "Sondes de vivacité et de disponibilité"),
@@ -316,7 +331,8 @@ impl Modify for SecurityAddon {
         (name = "alerts", description = "Alertes automatiques de stock bas, rupture et péremption de lots (FEFO / Africa/Dakar)"),
         (name = "alert-rules", description = "Règles de seuils et de péremption, canaux et destinataires validés"),
         (name = "notifications", description = "File persistée d'expédition Email/SMS, suivi des quotas journaliers et relance manuelle (Administrateur uniquement)"),
-        (name = "analytics", description = "Indicateurs temps réel, valorisation CUMP, marge brute HT, tendances MA7/MA30, prévisions de réapprovisionnement et exports CSV")
+        (name = "analytics", description = "Indicateurs temps réel, valorisation CUMP, marge brute HT, tendances MA7/MA30, prévisions de réapprovisionnement et exports CSV"),
+        (name = "reports", description = "Exports comptables et documentaires PDF (printpdf + DroidSans) et Excel (.xlsx constant_memory)")
     )
 )]
 pub struct ApiDoc;
@@ -373,6 +389,7 @@ pub struct AppState {
     audit: AuditService,
     alerts: AlertService,
     analytics: AnalyticsService,
+    reports: Option<ReportService>,
     security: SecurityHttpConfig,
 }
 
@@ -400,8 +417,16 @@ impl AppState {
             audit,
             alerts,
             analytics,
+            reports: None,
             security,
         }
+    }
+
+    /// Attache le service de génération de rapports PDF et Excel (`.xlsx`).
+    #[must_use]
+    pub fn with_reports(mut self, reports: ReportService) -> Self {
+        self.reports = Some(reports);
+        self
     }
 
     /// Accès au service d'authentification et de gestion utilisateurs.
@@ -444,6 +469,15 @@ impl AppState {
     #[must_use]
     pub const fn analytics(&self) -> &AnalyticsService {
         &self.analytics
+    }
+
+    /// Accès au service d'exports PDF et Excel (`.xlsx`).
+    pub fn reports(&self) -> Result<&ReportService, ApiError> {
+        self.reports.as_ref().ok_or_else(|| {
+            ApiError::from(AppError::Internal(
+                "service de génération de rapports non configuré".to_owned(),
+            ))
+        })
     }
 
     /// Durée de vie du refresh token en secondes.
@@ -617,6 +651,10 @@ fn build_purchasing_routes() -> (Router<AppState>, Router<AppState>) {
         .route(
             "/{id}/history",
             get(purchasing_handlers::get_purchase_order_history_handler),
+        )
+        .route(
+            "/{id}/pdf",
+            get(report_handlers::export_purchase_order_pdf_handler),
         );
 
     (supplier_routes, purchase_order_routes)
@@ -728,6 +766,34 @@ fn build_analytics_routes() -> Router<AppState> {
         )
 }
 
+fn build_report_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/inventory.pdf",
+            get(report_handlers::export_inventory_pdf_handler),
+        )
+        .route(
+            "/inventory.xlsx",
+            get(report_handlers::export_inventory_xlsx_handler),
+        )
+        .route(
+            "/products.xlsx",
+            get(report_handlers::export_products_xlsx_handler),
+        )
+        .route(
+            "/stock-movements.xlsx",
+            get(report_handlers::export_stock_movements_xlsx_handler),
+        )
+        .route(
+            "/purchase-orders.xlsx",
+            get(report_handlers::export_purchase_orders_xlsx_handler),
+        )
+        .route(
+            "/analytics.xlsx",
+            get(report_handlers::export_analytics_xlsx_handler),
+        )
+}
+
 /// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
 /// en-têtes de sécurité et `/swagger-ui`.
 pub fn build_router(state: AppState) -> Router {
@@ -785,6 +851,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/{id}", get(audit_handlers::get_audit_event_detail_handler));
     let (alert_routes, alert_rule_routes, notification_routes) = build_alert_routes();
     let analytics_routes = build_analytics_routes();
+    let report_routes = build_report_routes();
 
     Router::new()
         .route("/health", get(health_handler))
@@ -803,6 +870,7 @@ pub fn build_router(state: AppState) -> Router {
         .nest("/api/v1/alert-rules", alert_rule_routes)
         .nest("/api/v1/notifications", notification_routes)
         .nest("/api/v1/analytics", analytics_routes)
+        .nest("/api/v1/reports", report_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .with_state(state)
         .layer(SetResponseHeaderLayer::overriding(

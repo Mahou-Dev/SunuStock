@@ -33,6 +33,7 @@ Plateforme de gestion intelligente des stocks pour quincailleries, pharmacies et
 - [Matrice des permissions RBAC](docs/permissions-matrix.md)
 - [Couverture d'audit & non-répudiation](docs/audit-coverage.md)
 - [Analytique, Tableaux de bord & Prévisions (`P11`)](docs/analytics.md)
+- [Exports PDF & Excel `.xlsx` (`P12`)](docs/exports.md)
 - [Guide de déploiement (API, Worker, PgBouncer/Neon, SMTP/SMS)](docs/deployment.md)
 - [Scénario d'alertes & notifications (Mailpit / SMS)](docs/scenarios/alerts.md)
 - [Inventaire cryptographique & PQ](docs/crypto-inventory.md)

@@ -2124,7 +2124,7 @@ async fn insert_status_history_in_tx(
     Ok(())
 }
 
-async fn load_purchase_order_detail(
+pub(crate) async fn load_purchase_order_detail(
     conn: &mut PgConnection,
     id: PurchaseOrderId,
 ) -> Result<Option<PurchaseOrderDto>, AppError> {
