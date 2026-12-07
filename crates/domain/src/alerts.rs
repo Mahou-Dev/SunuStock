@@ -741,6 +741,18 @@ pub fn dakar_date(now_utc: DateTime<Utc>) -> NaiveDate {
     now_utc.with_timezone(&Dakar).date_naive()
 }
 
+/// Retourne le début (00:00:00) du jour civil courant **`Africa/Dakar`** converti en UTC.
+#[must_use]
+pub fn dakar_day_start_utc(now_utc: DateTime<Utc>) -> DateTime<Utc> {
+    use chrono::TimeZone;
+    let today = dakar_date(now_utc);
+    let naive_midnight = today.and_hms_opt(0, 0, 0).unwrap_or_default();
+    Dakar
+        .from_local_datetime(&naive_midnight)
+        .single()
+        .map_or(now_utc, |dt| dt.with_timezone(&Utc))
+}
+
 /// Évalue si un niveau de stock déclenche une alerte de seuil en **réutilisant strictement**
 /// la définition unique [`StockStatus`] du P6 (aucune duplication de règle).
 ///

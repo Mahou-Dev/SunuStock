@@ -16,8 +16,9 @@ pub use alerts::{
     DEFAULT_NOTIFICATION_MAX_ATTEMPTS, DEFAULT_RETRY_BASE_SECONDS, DEFAULT_RETRY_MAX_SECONDS,
     DedupKey, ExpiryEvaluation, ExpiryThreshold, MAX_EXPIRY_THRESHOLD_DAYS, MAX_RETRY_JITTER_BPS,
     NotificationId, NotificationStatus, PhoneNumberE164, classify_batch_expiry,
-    compute_retry_delay_seconds, dakar_date, escape_html, evaluate_stock_alert,
-    format_expiry_alert_message, format_quantity_millis_fr, format_stock_alert_message,
+    compute_retry_delay_seconds, dakar_date, dakar_day_start_utc, escape_html,
+    evaluate_stock_alert, format_expiry_alert_message, format_quantity_millis_fr,
+    format_stock_alert_message,
 };
 
 pub use audit::{
