@@ -11,6 +11,7 @@ pub mod media;
 #[cfg(feature = "pq-experimental")]
 pub mod pq_experimental;
 pub mod purchasing_repos;
+pub mod reports;
 pub mod security;
 pub mod stock;
 pub mod telemetry;
@@ -39,6 +40,9 @@ pub use pq_experimental::{
 };
 pub use purchasing_repos::{
     PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgSupplierRepository, ReceiveMidTxHook,
+};
+pub use reports::{
+    CompositeReportRenderer, PgReportQueryRepository, PrintpdfRenderer, XlsxRenderer,
 };
 pub use security::{
     AES256_GCM_ALGORITHM_ID, Aes256GcmDataCipher, Argon2PasswordHasher, DEFAULT_ARGON2_PROFILE_ID,

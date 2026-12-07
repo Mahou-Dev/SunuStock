@@ -1,0 +1,170 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT\n                    m.occurred_at AS \"occurred_at!\",\n                    m.movement_type::TEXT AS \"movement_type!\",\n                    w.code AS \"warehouse_code!\",\n                    w.name AS \"warehouse_name!\",\n                    p.sku AS \"sku!\",\n                    p.name AS \"product_name!\",\n                    pb.batch_number AS \"batch_number?\",\n                    (m.quantity * 1000)::BIGINT AS \"signed_quantity_millis!\",\n                    (m.balance_after * 1000)::BIGINT AS \"balance_after_millis!\",\n                    m.unit_cost_centimes AS \"unit_cost_centimes!\",\n                    m.unit_price_centimes AS \"unit_price_centimes?\",\n                    m.reason AS \"reason?\",\n                    m.reference_type AS \"reference_type?\",\n                    u.email::TEXT AS \"actor_email!\"\n                FROM stock_movements m\n                JOIN warehouses w ON w.id = m.warehouse_id\n                JOIN products p ON p.id = m.product_id\n                LEFT JOIN product_batches pb ON pb.id = m.batch_id\n                JOIN users u ON u.id = m.user_id\n                WHERE m.occurred_at >= $1::TIMESTAMPTZ\n                  AND m.occurred_at < $2::TIMESTAMPTZ\n                  AND ($3::BOOL = FALSE OR m.warehouse_id = ANY($4::UUID[]))\n                  AND ($5::UUID IS NULL OR m.product_id = $5::UUID)\n                  AND ($6::TEXT IS NULL OR m.movement_type::TEXT = $6::TEXT)\n                ORDER BY m.occurred_at DESC, m.id DESC\n                LIMIT $7::BIGINT\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "occurred_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "movement_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "warehouse_code!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "warehouse_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sku!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "product_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "batch_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "product_batches",
+            "name": "batch_number"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "signed_quantity_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "balance_after_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "unit_cost_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "unit_cost_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "unit_price_centimes?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "unit_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reason?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "reference_type?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "reference_type"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "actor_email!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "UuidArray",
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "cffae25481196ae749504d0ddabb2e16a6e69434b1a60d5fac985c8ef4a3500e"
+}
