@@ -39,7 +39,8 @@ pub use catalog::{
     UnitOfMeasure, VatRate, WarehouseId, evaluate_stock_status,
 };
 pub use purchasing::{
-    BatchNumber, MIN_PURCHASING_REASON_LEN, OrderLine, PhoneNumber, PurchaseOrder, PurchaseOrderId,
+    BatchNumber, DEFAULT_SUPPLIER_LEAD_TIME_DAYS, MAX_SUPPLIER_LEAD_TIME_DAYS,
+    MIN_PURCHASING_REASON_LEN, OrderLine, PhoneNumber, PurchaseOrder, PurchaseOrderId,
     PurchaseOrderLineId, PurchaseOrderNumber, PurchaseOrderStatus, PurchaseOrderStatusHistoryEntry,
     PurchaseOrderTotals, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName,
     TaxRate, compute_purchase_order_totals, recalculate_cump, validate_mandatory_reason,

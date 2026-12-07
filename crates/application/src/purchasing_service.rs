@@ -21,10 +21,10 @@ use std::collections::HashSet;
 use std::str::FromStr;
 use std::sync::Arc;
 use sunustock_domain::{
-    AuditAction, AuditResourceType, BatchNumber, DomainError, Email, Money, OrderLine, Permission,
-    PhoneNumber, ProductId, PurchaseOrderId, PurchaseOrderLineId, PurchaseOrderStatus, Quantity,
-    Role, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName, TaxRate,
-    WarehouseId, compute_purchase_order_totals, validate_mandatory_reason,
+    AuditAction, AuditResourceType, BatchNumber, DomainError, Email, MAX_SUPPLIER_LEAD_TIME_DAYS,
+    Money, OrderLine, Permission, PhoneNumber, ProductId, PurchaseOrderId, PurchaseOrderLineId,
+    PurchaseOrderStatus, Quantity, Role, Supplier, SupplierCode, SupplierDeletionMode, SupplierId,
+    SupplierName, TaxRate, WarehouseId, compute_purchase_order_totals, validate_mandatory_reason,
 };
 use sunustock_shared::{
     CancelPurchaseOrderRequest, CreatePurchaseOrderRequest, CreateSupplierRequest,
@@ -68,6 +68,7 @@ pub fn to_supplier_dto(supplier: &Supplier) -> SupplierDto {
         address: supplier.address.clone(),
         wave_phone: supplier.wave_phone.as_ref().map(|p| p.as_str().to_owned()),
         payment_terms_days: supplier.payment_terms_days,
+        lead_time_days: supplier.lead_time_days,
         is_active: supplier.is_active,
         created_at: supplier.created_at,
         updated_at: supplier.updated_at,
@@ -183,6 +184,7 @@ impl PurchasingService {
             normalize_optional_text("contact_name", req.contact_name.as_deref(), 120)?;
         let address = normalize_optional_text("address", req.address.as_deref(), 300)?;
         validate_payment_terms(req.payment_terms_days)?;
+        validate_lead_time_days(req.lead_time_days)?;
 
         let now = self.clock.now();
         let supplier = Supplier {
@@ -195,6 +197,7 @@ impl PurchasingService {
             address,
             wave_phone,
             payment_terms_days: req.payment_terms_days,
+            lead_time_days: req.lead_time_days,
             is_active: true,
             created_at: now,
             updated_at: now,
@@ -267,6 +270,10 @@ impl PurchasingService {
         if let Some(terms) = req.payment_terms_days {
             validate_payment_terms(terms)?;
             updated.payment_terms_days = terms;
+        }
+        if let Some(lead) = req.lead_time_days {
+            validate_lead_time_days(lead)?;
+            updated.lead_time_days = lead;
         }
         if let Some(active) = req.is_active {
             updated.is_active = active;
@@ -728,6 +735,18 @@ fn validate_payment_terms(days: i16) -> Result<(), AppError> {
     Ok(())
 }
 
+fn validate_lead_time_days(days: i16) -> Result<(), AppError> {
+    if !(0..=MAX_SUPPLIER_LEAD_TIME_DAYS).contains(&days) {
+        return Err(AppError::Validation {
+            field: "lead_time_days",
+            message: format!(
+                "le délai de livraison doit être compris entre 0 et {MAX_SUPPLIER_LEAD_TIME_DAYS} jours"
+            ),
+        });
+    }
+    Ok(())
+}
+
 fn parse_optional_email(raw: Option<&str>) -> Result<Option<Email>, AppError> {
     match raw.map(str::trim) {
         Some(s) if !s.is_empty() => Email::parse(s)
@@ -822,6 +841,7 @@ fn supplier_audit_snapshot(supplier: &Supplier) -> Value {
         "email": supplier.email.as_ref().map(Email::as_str),
         "wave_phone": supplier.wave_phone.as_ref().map(PhoneNumber::as_str),
         "payment_terms_days": supplier.payment_terms_days,
+        "lead_time_days": supplier.lead_time_days,
         "is_active": supplier.is_active,
         "deleted_at": supplier.deleted_at,
     })
@@ -1249,6 +1269,7 @@ mod tests {
             address: Some("Ziguinchor".to_owned()),
             wave_phone: Some("+221775551122".to_owned()),
             payment_terms_days: 30,
+            lead_time_days: 5,
         };
 
         // Seller interdit partout en approvisionnement

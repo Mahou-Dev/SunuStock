@@ -194,6 +194,12 @@ impl SupplierDeletionMode {
     }
 }
 
+/// Délai de livraison par défaut d'un fournisseur (en jours).
+pub const DEFAULT_SUPPLIER_LEAD_TIME_DAYS: i16 = 7;
+
+/// Délai maximal acceptable de livraison fournisseur (en jours).
+pub const MAX_SUPPLIER_LEAD_TIME_DAYS: i16 = 365;
+
 /// Agrégat `Supplier` (fournisseur d'approvisionnement, `US-APP-01`, `RG-25`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Supplier {
@@ -206,6 +212,7 @@ pub struct Supplier {
     pub address: Option<String>,
     pub wave_phone: Option<PhoneNumber>,
     pub payment_terms_days: i16,
+    pub lead_time_days: i16,
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

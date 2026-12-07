@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                UPDATE suppliers\n                SET code = $2,\n                    name = $3,\n                    contact_name = $4,\n                    phone = $5,\n                    email = $6::TEXT::CITEXT,\n                    address = $7,\n                    wave_phone = $8,\n                    payment_terms_days = $9,\n                    is_active = $10,\n                    deleted_at = $11\n                WHERE id = $1\n                RETURNING\n                    id, code, name, contact_name, phone, email::TEXT AS email,\n                    address, wave_phone, payment_terms_days, is_active,\n                    created_at, updated_at, deleted_at\n                ",
+  "query": "\n                SELECT\n                    id,\n                    code,\n                    name,\n                    contact_name,\n                    phone,\n                    email::TEXT AS email,\n                    address,\n                    wave_phone,\n                    payment_terms_days,\n                    lead_time_days,\n                    is_active,\n                    created_at,\n                    updated_at,\n                    deleted_at\n                FROM suppliers\n                WHERE ($1::BOOLEAN IS FALSE OR (is_active = TRUE AND deleted_at IS NULL))\n                  AND (\n                      $2::TEXT IS NULL\n                      OR $2 <% name\n                      OR name ILIKE '%' || $2 || '%'\n                      OR code ILIKE '%' || $2 || '%'\n                  )\n                  AND (\n                      $3::TEXT IS NULL\n                      OR (name, id) > ($3, $4::UUID)\n                  )\n                ORDER BY name ASC, id ASC\n                LIMIT $5\n                ",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,17 @@
       },
       {
         "ordinal": 9,
+        "name": "lead_time_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "lead_time_days"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "is_active",
         "type_info": "Bool",
         "origin": {
@@ -109,7 +120,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "deleted_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -144,17 +155,11 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Varchar",
-        "Varchar",
-        "Varchar",
-        "Varchar",
-        "Text",
-        "Text",
-        "Varchar",
-        "Int2",
         "Bool",
-        "Timestamptz"
+        "Text",
+        "Text",
+        "Uuid",
+        "Int8"
       ]
     },
     "nullable": [
@@ -170,8 +175,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "cc8fac506d5fa371534b38223d5d0fe6c914394da607a1833e8e2060f26bce6c"
+  "hash": "3c85dc0d755a6d04979dc0e5198bfb358cebee869cc9f0a1dee8f9affe60ab1f"
 }
