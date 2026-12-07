@@ -1,13 +1,15 @@
 //! Ports (traits) hexagonaux, commandes transactionnelles et pagination du sous-domaine **Approvisionnement**.
 
+use crate::auth_service::RequestContext;
 use crate::error::AppError;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sunustock_domain::{
-    BoxFuture, Money, ProductId, PurchaseOrderId, PurchaseOrderLineId, PurchaseOrderStatus,
-    PurchaseOrderTotals, Quantity, Supplier, SupplierId, TaxRate, UserId, WarehouseId,
+    AuditEvent, BoxFuture, Money, ProductId, PurchaseOrderId, PurchaseOrderLineId,
+    PurchaseOrderStatus, PurchaseOrderTotals, Quantity, Supplier, SupplierId, TaxRate, UserId,
+    WarehouseId,
 };
 use sunustock_shared::{PurchaseOrderDto, PurchaseOrderHistoryResponse, PurchaseOrderSummaryDto};
 use uuid::Uuid;
@@ -152,7 +154,7 @@ pub struct CreatePurchaseOrderCommand {
     pub totals: PurchaseOrderTotals,
     pub actor_id: UserId,
     pub now: DateTime<Utc>,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
 }
 
 /// Commande atomique de mise à jour d'un bon de commande brouillon.
@@ -166,7 +168,7 @@ pub struct UpdatePurchaseOrderCommand {
     pub totals: Option<PurchaseOrderTotals>,
     pub actor_id: UserId,
     pub now: DateTime<Utc>,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
 }
 
 /// Commande atomique de validation d'un bon de commande (`draft -> validated`).
@@ -176,7 +178,7 @@ pub struct ValidatePurchaseOrderCommand {
     pub expected_version: i64,
     pub actor_id: UserId,
     pub now: DateTime<Utc>,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
 }
 
 /// Commande atomique d'annulation d'un bon de commande (`draft|validated -> cancelled`).
@@ -187,7 +189,7 @@ pub struct CancelPurchaseOrderCommand {
     pub reason: String,
     pub actor_id: UserId,
     pub now: DateTime<Utc>,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
 }
 
 /// Ligne validée d'une réception marchandise.
@@ -212,7 +214,7 @@ pub struct ReceivePurchaseOrderCommand {
     pub close_remainder_reason: Option<String>,
     pub actor_id: UserId,
     pub now: DateTime<Utc>,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
 }
 
 /// Commande atomique de solde d'un bon de commande (`received -> settled`).
@@ -222,10 +224,12 @@ pub struct SettlePurchaseOrderCommand {
     pub expected_version: i64,
     pub actor_id: UserId,
     pub now: DateTime<Utc>,
-    pub actor_ip: Option<String>,
+    pub request_ctx: RequestContext,
 }
 
 /// Port de persistance des fournisseurs (`suppliers`).
+///
+/// Toutes les mutations prennent un [`AuditEvent`] écrit dans la même transaction ACID.
 pub trait SupplierRepository: Send + Sync {
     /// Recherche un fournisseur par identifiant.
     fn find_by_id(&self, id: SupplierId) -> BoxFuture<'_, Result<Option<Supplier>, AppError>>;
@@ -233,24 +237,37 @@ pub trait SupplierRepository: Send + Sync {
     /// Liste paginée (keyset) avec recherche floue `pg_trgm` sur nom/code.
     fn list(&self, query: &SupplierListQuery) -> BoxFuture<'_, Result<SupplierPage, AppError>>;
 
-    /// Crée un nouveau fournisseur (`Conflict` si code dupliqué).
-    fn create(&self, supplier: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>>;
+    /// Crée un nouveau fournisseur et audite dans la même transaction (`Conflict` si code dupliqué).
+    fn create(
+        &self,
+        supplier: &Supplier,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Supplier, AppError>>;
 
-    /// Met à jour un fournisseur existant (`Conflict` si code dupliqué).
-    fn update(&self, supplier: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>>;
+    /// Met à jour un fournisseur existant et audite dans la même transaction (`Conflict` si code dupliqué).
+    fn update(
+        &self,
+        supplier: &Supplier,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Supplier, AppError>>;
 
     /// Indique si le fournisseur possède un historique (bons de commande ou paiements).
     fn has_history(&self, id: SupplierId) -> BoxFuture<'_, Result<bool, AppError>>;
 
-    /// Archive logiquement un fournisseur (`is_active = FALSE`, `deleted_at = NOW()`).
+    /// Archive logiquement un fournisseur (`is_active = FALSE`, `deleted_at = NOW()`) et audite en TX.
     fn archive(
         &self,
         id: SupplierId,
         deleted_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>>;
 
-    /// Supprime physiquement un fournisseur sans historique.
-    fn delete_physically(&self, id: SupplierId) -> BoxFuture<'_, Result<(), AppError>>;
+    /// Supprime physiquement un fournisseur sans historique et audite dans la même transaction.
+    fn delete_physically(
+        &self,
+        id: SupplierId,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>>;
 }
 
 /// Port de lecture des bons de commande et de leur historique (`purchase_orders`).

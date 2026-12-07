@@ -1,5 +1,6 @@
 //! Couche infrastructure de `SunuStock` : configuration typée, télémétrie JSON, crypto/JWT et dépôts `SQLx`.
 
+pub mod audit_repos;
 pub mod auth_repos;
 pub mod catalog_repos;
 pub mod config;
@@ -13,7 +14,8 @@ pub mod stock;
 pub mod telemetry;
 pub mod tls;
 
-pub use auth_repos::{PgAuditLogRepository, PgRefreshTokenRepository, PgUserRepository};
+pub use audit_repos::{AuditWriteFaultHook, AuditedTx, PgAuditLogRepository};
+pub use auth_repos::{PgRefreshTokenRepository, PgUserRepository};
 pub use catalog_repos::{PgCategoryRepository, PgProductRepository, PgWarehouseAccessRepository};
 pub use config::{AppConfig, AppEnv, ConfigError, LogFormat, TokenSigningMode};
 pub use db::{PostgresReadinessProbe, create_pool_lazy};

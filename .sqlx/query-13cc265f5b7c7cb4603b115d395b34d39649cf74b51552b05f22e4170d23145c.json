@@ -1,0 +1,240 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    SELECT\n                        a.id,\n                        a.seq,\n                        a.actor_id,\n                        u.email AS \"actor_email?\",\n                        u.full_name AS \"actor_full_name?\",\n                        host(a.actor_ip) AS \"actor_ip?\",\n                        a.user_agent,\n                        a.correlation_id,\n                        a.action,\n                        a.resource_type,\n                        a.resource_id,\n                        a.outcome,\n                        a.before_state,\n                        a.after_state,\n                        a.occurred_at,\n                        a.prev_hash,\n                        a.current_hash,\n                        a.hash_version\n                    FROM audit_log a\n                    LEFT JOIN users u ON u.id = a.actor_id\n                    WHERE ($1::BIGINT IS NULL OR a.seq <= $1)\n                      AND ($2::UUID IS NULL OR a.actor_id = $2)\n                      AND ($3::TEXT IS NULL OR a.action = $3)\n                      AND ($4::TEXT IS NULL OR a.resource_type = $4)\n                      AND ($5::UUID IS NULL OR a.resource_id = $5)\n                      AND ($6::TIMESTAMPTZ IS NULL OR a.occurred_at >= $6)\n                      AND ($7::TIMESTAMPTZ IS NULL OR a.occurred_at <= $7)\n                      AND ($8::TEXT IS NULL OR a.outcome = $8)\n                    ORDER BY a.occurred_at DESC, a.seq DESC\n                    LIMIT $9\n                    ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actor_email?",
+        "type_info": {
+          "Custom": {
+            "name": "citext",
+            "kind": "Simple"
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "actor_full_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "actor_ip?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "user_agent",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "user_agent"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "correlation_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "correlation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "action",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "resource_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "resource_type"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "resource_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "resource_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "outcome",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "before_state",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "before_state"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "after_state",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "after_state"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "prev_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "prev_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "current_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "current_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "hash_version",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "hash_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "13cc265f5b7c7cb4603b115d395b34d39649cf74b51552b05f22e4170d23145c"
+}

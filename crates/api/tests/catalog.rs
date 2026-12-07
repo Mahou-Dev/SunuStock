@@ -25,8 +25,8 @@ use std::sync::Arc;
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PurchasingService, RequestContext, StockService,
-    UnavailablePaymentStatusProvider,
+    AuditService, AuthService, CatalogService, HealthService, PurchasingService, RequestContext,
+    StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
@@ -79,10 +79,11 @@ fn build_catalog_test_router(
 ) -> Result<(Router, AuthService), Box<dyn std::error::Error>> {
     let clock = Arc::new(SystemClock);
     let tokens = JwtTokenService::new(TEST_SECRET, 900, 604_800)?;
+    let audit_repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        audit_repo.clone(),
         Arc::new(Argon2PasswordHasher::owasp_default()),
         Arc::new(tokens),
         clock.clone(),
@@ -93,7 +94,6 @@ fn build_catalog_test_router(
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         Arc::new(LocalDiskFileStorage::new(media_root)),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let purchasing = PurchasingService::new(
@@ -101,7 +101,6 @@ fn build_catalog_test_router(
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let stock = StockService::new(
@@ -110,8 +109,9 @@ fn build_catalog_test_router(
         Arc::new(PgInventoryRepository::new(pool.clone())),
         Arc::new(PgStockUnitOfWork::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
-        clock,
+        clock.clone(),
     );
+    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock);
     let health = HealthService::new(
         SERVICE_NAME,
         SERVICE_VERSION,
@@ -130,6 +130,7 @@ fn build_catalog_test_router(
         catalog,
         purchasing,
         stock,
+        audit,
         security,
     ));
     Ok((router, auth))
@@ -596,10 +597,10 @@ async fn catalog_categories_crud_tree_hierarchy_and_delete_vs_archive_semantics(
     )
     .fetch_all(&pool)
     .await?;
-    assert!(audit_actions.contains(&"CATEGORY_CREATED".to_owned()));
-    assert!(audit_actions.contains(&"CATEGORY_UPDATED".to_owned()));
-    assert!(audit_actions.contains(&"CATEGORY_ARCHIVED".to_owned()));
-    assert!(audit_actions.contains(&"CATEGORY_DELETED".to_owned()));
+    assert!(audit_actions.contains(&"category.created".to_owned()));
+    assert!(audit_actions.contains(&"category.updated".to_owned()));
+    assert!(audit_actions.contains(&"category.archived".to_owned()));
+    assert!(audit_actions.contains(&"category.deleted".to_owned()));
     Ok(())
 }
 
@@ -792,10 +793,10 @@ async fn catalog_products_crud_duplicates_validation_archive_restore_and_audit(
     assert_eq!(
         actions,
         vec![
-            "PRODUCT_CREATED",
-            "PRODUCT_UPDATED",
-            "PRODUCT_ARCHIVED",
-            "PRODUCT_RESTORED"
+            "product.created",
+            "product.updated",
+            "product.archived",
+            "product.restored"
         ]
     );
     assert!(

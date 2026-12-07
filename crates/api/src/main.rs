@@ -8,8 +8,8 @@ use sunustock_api::{
     serve_tls,
 };
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PurchasingService, StockService, TokenService,
-    UnavailablePaymentStatusProvider,
+    AuditService, AuthService, CatalogService, HealthService, PurchasingService, StockService,
+    TokenService, UnavailablePaymentStatusProvider,
 };
 #[cfg(feature = "pq-experimental")]
 use sunustock_infrastructure::MlDsa65TokenService;
@@ -113,7 +113,6 @@ fn build_catalog_service(pool: &PgPool, config: &AppConfig) -> CatalogService {
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         Arc::new(LocalDiskFileStorage::new(&config.media_root)),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         Arc::new(SystemClock),
     )
 }
@@ -124,7 +123,6 @@ fn build_purchasing_service(pool: &PgPool) -> PurchasingService {
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         Arc::new(SystemClock),
     )
 }
@@ -138,6 +136,11 @@ fn build_stock_service(pool: &PgPool) -> StockService {
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         Arc::new(SystemClock),
     )
+}
+
+fn build_audit_service(pool: &PgPool) -> AuditService {
+    let repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
+    AuditService::new(repo.clone(), repo, Arc::new(SystemClock))
 }
 
 async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -180,6 +183,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let catalog_service = build_catalog_service(&pool, &config);
     let purchasing_service = build_purchasing_service(&pool);
     let stock_service = build_stock_service(&pool);
+    let audit_service = build_audit_service(&pool);
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
@@ -190,6 +194,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         catalog_service,
         purchasing_service,
         stock_service,
+        audit_service,
         security_cfg,
     ));
 

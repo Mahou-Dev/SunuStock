@@ -531,18 +531,6 @@ impl RefreshTokenRecord {
     }
 }
 
-/// Entrée d'audit métier à persister dans `audit_log` (`RG-24`).
-#[derive(Debug, Clone)]
-pub struct AuditEntry {
-    pub actor_id: Option<UserId>,
-    pub actor_ip: Option<String>,
-    pub action: String,
-    pub resource_type: String,
-    pub resource_id: Option<Uuid>,
-    pub before_state: Option<serde_json::Value>,
-    pub after_state: Option<serde_json::Value>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

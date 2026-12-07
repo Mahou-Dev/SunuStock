@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE users\n                SET failed_login_attempts = 0,\n                    locked_until = NULL,\n                    last_login_at = $2\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e78d94f5db0eecb1683501ae6968c326f54d30d78ec5fde6bdce0b2a9be3efbc"
+}

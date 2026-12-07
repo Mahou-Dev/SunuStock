@@ -1,0 +1,205 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT\n                    id,\n                    seq,\n                    actor_id,\n                    host(actor_ip) AS \"actor_ip?\",\n                    user_agent,\n                    correlation_id,\n                    action,\n                    resource_type,\n                    resource_id,\n                    outcome,\n                    before_state,\n                    after_state,\n                    occurred_at,\n                    prev_hash,\n                    current_hash,\n                    hash_version\n                FROM audit_log\n                WHERE seq >= $1\n                  AND ($2::BIGINT IS NULL OR seq <= $2)\n                ORDER BY seq ASC\n                LIMIT $3\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actor_ip?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "user_agent",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "user_agent"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "correlation_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "correlation_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "action",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "resource_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "resource_type"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "resource_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "resource_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "outcome",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "before_state",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "before_state"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "after_state",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "after_state"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "occurred_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "prev_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "prev_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "current_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "current_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "hash_version",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "hash_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "74f2d30214969004f7677fae202c51fa272e1ed4a2d257d46db20ca6a9284abd"
+}

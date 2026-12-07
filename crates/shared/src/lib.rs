@@ -1,11 +1,16 @@
 //! Contrats DTO partagés entre le backend `SunuStock` et le futur frontend WASM (Leptos).
 
+pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod problem;
 pub mod purchasing;
 pub mod stock;
 
+pub use audit::{
+    AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto, AuditFieldDiffDto,
+    AuditListResponse, AuditVerifyResponse,
+};
 pub use auth::{
     AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, LoginRequest, LogoutRequest,
     MeResponse, RefreshRequest, ResetPasswordRequest, UpdateUserRoleRequest,

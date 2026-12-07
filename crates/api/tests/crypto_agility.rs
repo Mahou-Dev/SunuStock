@@ -24,8 +24,8 @@ use sunustock_api::{
 #[cfg(feature = "pq-experimental")]
 use sunustock_application::DataCipher;
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PasswordHasher, PurchasingService, StockService,
-    TokenService, UnavailablePaymentStatusProvider,
+    AuditService, AuthService, CatalogService, HealthService, PasswordHasher, PurchasingService,
+    StockService, TokenService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
@@ -48,10 +48,11 @@ const KEY_2_SECRET: &str = "sunustock-rotation-key-2-secret-at-least-32-bytes-lo
 
 fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Router, AuthService) {
     let clock = Arc::new(SystemClock);
+    let audit_repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        audit_repo.clone(),
         Arc::new(Argon2PasswordHasher::owasp_default()),
         tokens,
         clock.clone(),
@@ -64,7 +65,6 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
             std::env::temp_dir().join("sunustock-crypto-test-media"),
         )),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let purchasing = PurchasingService::new(
@@ -72,7 +72,6 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let stock = StockService::new(
@@ -81,8 +80,9 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         Arc::new(PgInventoryRepository::new(pool.clone())),
         Arc::new(PgStockUnitOfWork::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
-        clock,
+        clock.clone(),
     );
+    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock);
     let health = HealthService::new(
         SERVICE_NAME,
         SERVICE_VERSION,
@@ -101,6 +101,7 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         catalog,
         purchasing,
         stock,
+        audit,
         security,
     ));
     (router, auth)
@@ -445,10 +446,10 @@ async fn transparent_argon2id_password_rehash_from_legacy_phc_on_login_e2e(
         "Hash migré inattendu: {migrated_hash}"
     );
 
-    // Audit AUTH_PASSWORD_REHASHED présent et chaîne SHA-256 valide
+    // Audit auth.password.rehashed présent et chaîne SHA-256 valide
     let (before_alg, after_alg): (Option<String>, Option<String>) = sqlx::query_as(
         "SELECT before_state->>'algorithm', after_state->>'algorithm' \
-         FROM audit_log WHERE action = 'AUTH_PASSWORD_REHASHED' AND resource_id = $1",
+         FROM audit_log WHERE action = 'auth.password.rehashed' AND resource_id = $1",
     )
     .bind(admin.id)
     .fetch_one(&pool)
@@ -480,7 +481,7 @@ async fn transparent_argon2id_password_rehash_from_legacy_phc_on_login_e2e(
     assert_eq!(hash_after_second_login, migrated_hash);
 
     let rehash_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM audit_log WHERE action = 'AUTH_PASSWORD_REHASHED' AND resource_id = $1",
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'auth.password.rehashed' AND resource_id = $1",
     )
     .bind(admin.id)
     .fetch_one(&pool)

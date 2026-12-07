@@ -3,14 +3,23 @@
 //! Ce crate ne possède aucune dépendance vers un framework HTTP, une base de données
 //! ou un runtime asynchrone particulier (architecture hexagonale stricte).
 
+pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod purchasing;
 pub mod stock;
 
+pub use audit::{
+    AuditAction, AuditAnomalyKind, AuditChainAnomaly, AuditChainRow, AuditDiffKind, AuditEvent,
+    AuditEventId, AuditFieldDiff, AuditOutcome, AuditResourceType, ChainVerifyCursor,
+    GENESIS_PREV_HASH, MAX_CORRELATION_ID_LEN, MAX_USER_AGENT_LEN, NewAuditEvent, REDACTED_VALUE,
+    SENSITIVE_KEY_TOKENS, canonical_audit_json_v2, canonicalize_json_value, compute_audit_hash_v2,
+    compute_json_diff, escape_csv_cell, format_canonical_utc, format_csv_row, is_sensitive_key,
+    redact_json_value,
+};
 pub use auth::{
-    AuditEntry, Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy,
-    Permission, RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
+    Email, LOCKOUT_DURATION_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS, PasswordPolicy, Permission,
+    RefreshTokenRecord, Role, UserAccount, UserId, role_has_permission,
 };
 pub use catalog::{
     Category, CategoryCode, CategoryDeletionMode, CategoryId, CategoryName, CategoryUsageCounts,
@@ -248,6 +257,15 @@ pub enum DomainError {
     /// Rôle RBAC inconnu.
     #[error("rôle utilisateur invalide: {0}")]
     InvalidRole(String),
+    /// Action d'audit inconnue (hors catalogue typé `AuditAction`).
+    #[error("action d'audit invalide: {0}")]
+    InvalidAuditAction(String),
+    /// Type de ressource d'audit inconnu (`AuditResourceType`).
+    #[error("type de ressource d'audit invalide: {0}")]
+    InvalidAuditResourceType(String),
+    /// Résultat d'audit inconnu (`success` ou `failure`).
+    #[error("résultat d'audit invalide (attendu success ou failure): {0}")]
+    InvalidAuditOutcome(String),
     /// Mot de passe non conforme à `PasswordPolicy`.
     #[error("mot de passe non conforme: {0}")]
     WeakPassword(String),

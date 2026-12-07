@@ -11,15 +11,15 @@ use crate::catalog_ports::{
     ProductSortField, ProductWithStock, SortOrder, StockScope, WarehouseAccessRepository,
 };
 use crate::error::AppError;
-use crate::ports::{AuditLogRepository, Clock};
+use crate::ports::Clock;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 use sunustock_domain::{
-    AuditEntry, Barcode, Category, CategoryCode, CategoryDeletionMode, CategoryId, CategoryName,
-    DomainError, Money, PackagingConversion, Permission, Product, ProductId, ProductName, Quantity,
-    Role, Sku, StockStatus, UnitOfMeasure, VatRate, WarehouseId,
+    AuditAction, AuditResourceType, Barcode, Category, CategoryCode, CategoryDeletionMode,
+    CategoryId, CategoryName, DomainError, Money, PackagingConversion, Permission, Product,
+    ProductId, ProductName, Quantity, Role, Sku, StockStatus, UnitOfMeasure, VatRate, WarehouseId,
 };
 use sunustock_shared::{
     CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto, CategoryTreeResponse,
@@ -118,7 +118,6 @@ pub struct CatalogService {
     warehouse_access: Arc<dyn WarehouseAccessRepository>,
     file_storage: Arc<dyn FileStorage>,
     photo_processor: Arc<dyn PhotoProcessor>,
-    audit_log: Arc<dyn AuditLogRepository>,
     clock: Arc<dyn Clock>,
 }
 
@@ -131,7 +130,6 @@ impl CatalogService {
         warehouse_access: Arc<dyn WarehouseAccessRepository>,
         file_storage: Arc<dyn FileStorage>,
         photo_processor: Arc<dyn PhotoProcessor>,
-        audit_log: Arc<dyn AuditLogRepository>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
@@ -140,7 +138,6 @@ impl CatalogService {
             warehouse_access,
             file_storage,
             photo_processor,
-            audit_log,
             clock,
         }
     }
@@ -248,21 +245,17 @@ impl CatalogService {
             deleted_at: None,
         };
 
-        let created = self.categories.create(&category).await?;
-        let dto = to_category_dto(&created);
-
-        self.record_audit(
-            principal,
-            ctx,
-            "CATEGORY_CREATED",
-            "category",
-            created.id.as_uuid(),
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::CategoryCreated,
+            AuditResourceType::Category,
+            Some(category.id.as_uuid()),
             None,
-            Some(category_audit_snapshot(&created)),
-        )
-        .await?;
-
-        Ok(dto)
+            Some(category_audit_snapshot(&category)),
+            now,
+        );
+        let created = self.categories.create(&category, &audit).await?;
+        Ok(to_category_dto(&created))
     }
 
     /// Modifie une catégorie existante en empêchant tout cycle et dépassement de profondeur (`RG-04`).
@@ -322,20 +315,18 @@ impl CatalogService {
             updated.parent_id = Some(pid);
         }
 
-        updated.updated_at = self.clock.now();
-        let saved = self.categories.update(&updated).await?;
-
-        self.record_audit(
-            principal,
-            ctx,
-            "CATEGORY_UPDATED",
-            "category",
-            saved.id.as_uuid(),
+        let now = self.clock.now();
+        updated.updated_at = now;
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::CategoryUpdated,
+            AuditResourceType::Category,
+            Some(updated.id.as_uuid()),
             Some(before),
-            Some(category_audit_snapshot(&saved)),
-        )
-        .await?;
-
+            Some(category_audit_snapshot(&updated)),
+            now,
+        );
+        let saved = self.categories.update(&updated, &audit).await?;
         Ok(to_category_dto(&saved))
     }
 
@@ -376,19 +367,18 @@ impl CatalogService {
         let now = self.clock.now();
         match mode {
             CategoryDeletionMode::Archive => {
-                self.categories.archive(id, now).await?;
                 let mut archived = existing;
                 archived.deleted_at = Some(now);
-                self.record_audit(
-                    principal,
-                    ctx,
-                    "CATEGORY_ARCHIVED",
-                    "category",
-                    id.as_uuid(),
+                let audit = ctx.build_audit_event(
+                    Some(principal.user_id),
+                    AuditAction::CategoryArchived,
+                    AuditResourceType::Category,
+                    Some(id.as_uuid()),
                     Some(before),
                     Some(category_audit_snapshot(&archived)),
-                )
-                .await?;
+                    now,
+                );
+                self.categories.archive(id, now, &audit).await?;
                 Ok(CategoryDeletionResponse {
                     id: id.as_uuid(),
                     mode: mode.as_str().to_owned(),
@@ -396,17 +386,16 @@ impl CatalogService {
                 })
             }
             CategoryDeletionMode::Delete => {
-                self.categories.delete_physically(id).await?;
-                self.record_audit(
-                    principal,
-                    ctx,
-                    "CATEGORY_DELETED",
-                    "category",
-                    id.as_uuid(),
+                let audit = ctx.build_audit_event(
+                    Some(principal.user_id),
+                    AuditAction::CategoryDeleted,
+                    AuditResourceType::Category,
+                    Some(id.as_uuid()),
                     Some(before),
                     None,
-                )
-                .await?;
+                    now,
+                );
+                self.categories.delete_physically(id, &audit).await?;
                 Ok(CategoryDeletionResponse {
                     id: id.as_uuid(),
                     mode: mode.as_str().to_owned(),
@@ -604,18 +593,16 @@ impl CatalogService {
             deleted_at: None,
         };
 
-        let created = self.products.create(&product).await?;
-
-        self.record_audit(
-            principal,
-            ctx,
-            "PRODUCT_CREATED",
-            "product",
-            created.product.id.as_uuid(),
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::ProductCreated,
+            AuditResourceType::Product,
+            Some(product.id.as_uuid()),
             None,
-            Some(product_audit_snapshot(&created.product)),
-        )
-        .await?;
+            Some(product_audit_snapshot(&product)),
+            now,
+        );
+        let created = self.products.create(&product, &audit).await?;
 
         let include_cost = principal.has_permission(Permission::CatalogViewCost);
         Ok(to_product_dto(
@@ -658,19 +645,18 @@ impl CatalogService {
             updated.category_id = new_cat;
         }
 
-        updated.updated_at = self.clock.now();
-        let saved = self.products.update(&updated).await?;
-
-        self.record_audit(
-            principal,
-            ctx,
-            "PRODUCT_UPDATED",
-            "product",
-            saved.product.id.as_uuid(),
+        let now = self.clock.now();
+        updated.updated_at = now;
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::ProductUpdated,
+            AuditResourceType::Product,
+            Some(updated.id.as_uuid()),
             Some(before),
-            Some(product_audit_snapshot(&saved.product)),
-        )
-        .await?;
+            Some(product_audit_snapshot(&updated)),
+            now,
+        );
+        let saved = self.products.update(&updated, &audit).await?;
 
         let include_cost = principal.has_permission(Permission::CatalogViewCost);
         Ok(to_product_dto(
@@ -698,19 +684,23 @@ impl CatalogService {
             })?;
         let before = product_audit_snapshot(&existing.product);
         let now = self.clock.now();
-
-        let saved = self.products.set_archived(id, true, Some(now)).await?;
-
-        self.record_audit(
-            principal,
-            ctx,
-            "PRODUCT_ARCHIVED",
-            "product",
-            saved.product.id.as_uuid(),
+        let mut archived = existing.product.clone();
+        archived.is_archived = true;
+        archived.deleted_at = Some(now);
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::ProductArchived,
+            AuditResourceType::Product,
+            Some(id.as_uuid()),
             Some(before),
-            Some(product_audit_snapshot(&saved.product)),
-        )
-        .await?;
+            Some(product_audit_snapshot(&archived)),
+            now,
+        );
+
+        let saved = self
+            .products
+            .set_archived(id, true, Some(now), &audit)
+            .await?;
 
         let include_cost = principal.has_permission(Permission::CatalogViewCost);
         Ok(to_product_dto(
@@ -750,18 +740,20 @@ impl CatalogService {
         }
 
         let before = product_audit_snapshot(&existing.product);
-        let saved = self.products.set_archived(id, false, None).await?;
-
-        self.record_audit(
-            principal,
-            ctx,
-            "PRODUCT_RESTORED",
-            "product",
-            saved.product.id.as_uuid(),
+        let now = self.clock.now();
+        let mut restored = existing.product.clone();
+        restored.is_archived = false;
+        restored.deleted_at = None;
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::ProductRestored,
+            AuditResourceType::Product,
+            Some(id.as_uuid()),
             Some(before),
-            Some(product_audit_snapshot(&saved.product)),
-        )
-        .await?;
+            Some(product_audit_snapshot(&restored)),
+            now,
+        );
+        let saved = self.products.set_archived(id, false, None, &audit).await?;
 
         let include_cost = principal.has_permission(Permission::CatalogViewCost);
         Ok(to_product_dto(
@@ -806,7 +798,23 @@ impl CatalogService {
             .store(&new_key, &processed.bytes, processed.content_type)
             .await?;
 
-        let saved = match self.products.update_photo_key(id, Some(&new_key)).await {
+        let mut after_product = existing.product.clone();
+        after_product.photo_key = Some(new_key.clone());
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::ProductPhotoUpdated,
+            AuditResourceType::Product,
+            Some(id.as_uuid()),
+            Some(before),
+            Some(product_audit_snapshot(&after_product)),
+            self.clock.now(),
+        );
+
+        let _saved = match self
+            .products
+            .update_photo_key(id, Some(&new_key), &audit)
+            .await
+        {
             Ok(product) => product,
             Err(err) => {
                 // Nettoyage compensatoire du fichier nouvellement écrit pour éviter tout orphelin.
@@ -814,17 +822,6 @@ impl CatalogService {
                 return Err(err);
             }
         };
-
-        self.record_audit(
-            principal,
-            ctx,
-            "PRODUCT_PHOTO_UPDATED",
-            "product",
-            id.as_uuid(),
-            Some(before),
-            Some(product_audit_snapshot(&saved.product)),
-        )
-        .await?;
 
         if let Some(prev) = old_key
             && prev != new_key
@@ -902,25 +899,25 @@ impl CatalogService {
             return Ok(());
         };
         let before = product_audit_snapshot(&existing.product);
-        let saved = self.products.update_photo_key(id, None).await?;
-
-        self.record_audit(
-            principal,
-            ctx,
-            "PRODUCT_PHOTO_DELETED",
-            "product",
-            id.as_uuid(),
+        let mut after_product = existing.product.clone();
+        after_product.photo_key = None;
+        let audit = ctx.build_audit_event(
+            Some(principal.user_id),
+            AuditAction::ProductPhotoDeleted,
+            AuditResourceType::Product,
+            Some(id.as_uuid()),
             Some(before),
-            Some(product_audit_snapshot(&saved.product)),
-        )
-        .await?;
+            Some(product_audit_snapshot(&after_product)),
+            self.clock.now(),
+        );
+        let _saved = self.products.update_photo_key(id, None, &audit).await?;
 
         let _ = self.file_storage.delete(&old_key).await;
         Ok(())
     }
 
     // =========================================================================
-    // Helpers internes (périmètre dépôts RG-23, audit RG-24)
+    // Helpers internes (périmètre dépôts RG-23)
     // =========================================================================
 
     async fn resolve_stock_scope(
@@ -947,30 +944,6 @@ impl CatalogService {
             Some(wh) => Ok(StockScope::Warehouses(vec![wh])),
             None => Ok(StockScope::AllWarehouses),
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn record_audit(
-        &self,
-        principal: &AuthenticatedPrincipal,
-        ctx: &RequestContext,
-        action: &str,
-        resource_type: &str,
-        resource_id: Uuid,
-        before_state: Option<Value>,
-        after_state: Option<Value>,
-    ) -> Result<(), AppError> {
-        self.audit_log
-            .append(AuditEntry {
-                actor_id: Some(principal.user_id),
-                actor_ip: ctx.actor_ip.clone(),
-                action: action.to_owned(),
-                resource_type: resource_type.to_owned(),
-                resource_id: Some(resource_id),
-                before_state,
-                after_state,
-            })
-            .await
     }
 }
 
@@ -1171,6 +1144,17 @@ mod tests {
     struct InMemCategories {
         items: Mutex<HashMap<CategoryId, Category>>,
         counts: Mutex<HashMap<CategoryId, CategoryUsageCounts>>,
+        audit: Arc<InMemAudit>,
+    }
+
+    impl InMemCategories {
+        fn new(audit: Arc<InMemAudit>) -> Self {
+            Self {
+                items: Mutex::new(HashMap::new()),
+                counts: Mutex::new(HashMap::new()),
+                audit,
+            }
+        }
     }
 
     impl CategoryRepository for InMemCategories {
@@ -1198,8 +1182,13 @@ mod tests {
             })
         }
 
-        fn create(&self, category: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+        fn create(
+            &self,
+            category: &Category,
+            audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<Category, AppError>> {
             let cat = category.clone();
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
@@ -1209,18 +1198,25 @@ mod tests {
                     return Err(AppError::Conflict("code catégorie déjà utilisé".to_owned()));
                 }
                 guard.insert(cat.id, cat.clone());
+                self.audit.push(audit)?;
                 Ok(cat)
             })
         }
 
-        fn update(&self, category: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+        fn update(
+            &self,
+            category: &Category,
+            audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<Category, AppError>> {
             let cat = category.clone();
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
                     .lock()
                     .map_err(|_| AppError::Internal("lock".to_owned()))?;
                 guard.insert(cat.id, cat.clone());
+                self.audit.push(audit)?;
                 Ok(cat)
             })
         }
@@ -1242,7 +1238,9 @@ mod tests {
             &self,
             id: CategoryId,
             deleted_at: DateTime<Utc>,
+            audit: &sunustock_domain::AuditEvent,
         ) -> BoxFuture<'_, Result<(), AppError>> {
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
@@ -1251,18 +1249,23 @@ mod tests {
                 if let Some(cat) = guard.get_mut(&id) {
                     cat.deleted_at = Some(deleted_at);
                 }
-                Ok(())
+                self.audit.push(audit)
             })
         }
 
-        fn delete_physically(&self, id: CategoryId) -> BoxFuture<'_, Result<(), AppError>> {
+        fn delete_physically(
+            &self,
+            id: CategoryId,
+            audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<(), AppError>> {
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
                     .lock()
                     .map_err(|_| AppError::Internal("lock".to_owned()))?;
                 guard.remove(&id);
-                Ok(())
+                self.audit.push(audit)
             })
         }
     }
@@ -1271,9 +1274,17 @@ mod tests {
     struct InMemProducts {
         items: Mutex<HashMap<ProductId, Product>>,
         stock: Mutex<HashMap<(ProductId, WarehouseId), Quantity>>,
+        audit: Arc<InMemAudit>,
     }
 
     impl InMemProducts {
+        fn new(audit: Arc<InMemAudit>) -> Self {
+            Self {
+                items: Mutex::new(HashMap::new()),
+                stock: Mutex::new(HashMap::new()),
+                audit,
+            }
+        }
         fn compute_stock(&self, product_id: ProductId, scope: &StockScope) -> Quantity {
             let Ok(guard) = self.stock.lock() else {
                 return Quantity::ZERO;
@@ -1361,14 +1372,20 @@ mod tests {
             })
         }
 
-        fn create(&self, product: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+        fn create(
+            &self,
+            product: &Product,
+            audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
             let prod = product.clone();
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
                     .lock()
                     .map_err(|_| AppError::Internal("lock".to_owned()))?;
                 guard.insert(prod.id, prod.clone());
+                self.audit.push(audit)?;
                 Ok(ProductWithStock {
                     product: prod,
                     category_name: "Ciments".to_owned(),
@@ -1377,14 +1394,20 @@ mod tests {
             })
         }
 
-        fn update(&self, product: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+        fn update(
+            &self,
+            product: &Product,
+            audit: &sunustock_domain::AuditEvent,
+        ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
             let prod = product.clone();
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
                     .lock()
                     .map_err(|_| AppError::Internal("lock".to_owned()))?;
                 guard.insert(prod.id, prod.clone());
+                self.audit.push(audit)?;
                 Ok(ProductWithStock {
                     product: prod,
                     category_name: "Ciments".to_owned(),
@@ -1398,7 +1421,9 @@ mod tests {
             id: ProductId,
             is_archived: bool,
             deleted_at: Option<DateTime<Utc>>,
+            audit: &sunustock_domain::AuditEvent,
         ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
@@ -1409,8 +1434,10 @@ mod tests {
                 })?;
                 prod.is_archived = is_archived;
                 prod.deleted_at = deleted_at;
+                let cloned = prod.clone();
+                self.audit.push(audit)?;
                 Ok(ProductWithStock {
-                    product: prod.clone(),
+                    product: cloned,
                     category_name: "Ciments".to_owned(),
                     stock_quantity: Quantity::ZERO,
                 })
@@ -1421,8 +1448,10 @@ mod tests {
             &self,
             id: ProductId,
             photo_key: Option<&str>,
+            audit: &sunustock_domain::AuditEvent,
         ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
             let key = photo_key.map(ToOwned::to_owned);
+            let audit = audit.clone();
             Box::pin(async move {
                 let mut guard = self
                     .items
@@ -1432,8 +1461,10 @@ mod tests {
                     resource: "product",
                 })?;
                 prod.photo_key = key;
+                let cloned = prod.clone();
+                self.audit.push(audit)?;
                 Ok(ProductWithStock {
-                    product: prod.clone(),
+                    product: cloned,
                     category_name: "Ciments".to_owned(),
                     stock_quantity: Quantity::ZERO,
                 })
@@ -1537,19 +1568,17 @@ mod tests {
 
     #[derive(Default)]
     struct InMemAudit {
-        entries: Mutex<Vec<AuditEntry>>,
+        entries: Mutex<Vec<sunustock_domain::AuditEvent>>,
     }
 
-    impl AuditLogRepository for InMemAudit {
-        fn append(&self, entry: AuditEntry) -> BoxFuture<'_, Result<(), AppError>> {
-            Box::pin(async move {
-                let mut guard = self
-                    .entries
-                    .lock()
-                    .map_err(|_| AppError::Internal("lock".to_owned()))?;
-                guard.push(entry);
-                Ok(())
-            })
+    impl InMemAudit {
+        fn push(&self, event: sunustock_domain::AuditEvent) -> Result<(), AppError> {
+            let mut guard = self
+                .entries
+                .lock()
+                .map_err(|_| AppError::Internal("lock".to_owned()))?;
+            guard.push(event);
+            Ok(())
         }
     }
 
@@ -1575,18 +1604,17 @@ mod tests {
             .with_ymd_and_hms(2026, 12, 3, 12, 0, 0)
             .single()
             .unwrap_or_else(Utc::now);
-        let cats = Arc::new(InMemCategories::default());
-        let prods = Arc::new(InMemProducts::default());
+        let audit = Arc::new(InMemAudit::default());
+        let cats = Arc::new(InMemCategories::new(audit.clone()));
+        let prods = Arc::new(InMemProducts::new(audit.clone()));
         let wh = Arc::new(InMemWarehouseAccess::default());
         let storage = Arc::new(InMemStorage::default());
-        let audit = Arc::new(InMemAudit::default());
         let service = CatalogService::new(
             cats.clone(),
             prods.clone(),
             wh.clone(),
             storage.clone(),
             Arc::new(StubPhotoProcessor),
-            audit.clone(),
             Arc::new(FixedClock(now)),
         );
         TestFixture {

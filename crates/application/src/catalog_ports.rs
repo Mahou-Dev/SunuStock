@@ -7,8 +7,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use sunustock_domain::{
-    Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, Product, ProductId, Quantity,
-    StockStatus, UserId, WarehouseId,
+    AuditEvent, Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, Product, ProductId,
+    Quantity, StockStatus, UserId, WarehouseId,
 };
 use uuid::Uuid;
 
@@ -280,24 +280,37 @@ pub trait CategoryRepository: Send + Sync {
     /// Retourne toutes les catégories actives (`deleted_at IS NULL`) triées par nom.
     fn list_active(&self) -> BoxFuture<'_, Result<Vec<Category>, AppError>>;
 
-    /// Crée une nouvelle catégorie (erreur `Conflict` si code dupliqué).
-    fn create(&self, category: &Category) -> BoxFuture<'_, Result<Category, AppError>>;
+    /// Crée une nouvelle catégorie et audite dans la même transaction (`Conflict` si code dupliqué).
+    fn create(
+        &self,
+        category: &Category,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Category, AppError>>;
 
-    /// Met à jour une catégorie existante (erreur `Conflict` si code dupliqué).
-    fn update(&self, category: &Category) -> BoxFuture<'_, Result<Category, AppError>>;
+    /// Met à jour une catégorie existante et audite dans la même transaction (`Conflict` si code dupliqué).
+    fn update(
+        &self,
+        category: &Category,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Category, AppError>>;
 
     /// Compte les sous-catégories et produits (actifs et archivés) rattachés à cette catégorie.
     fn usage_counts(&self, id: CategoryId) -> BoxFuture<'_, Result<CategoryUsageCounts, AppError>>;
 
-    /// Archive logiquement la catégorie (`deleted_at = deleted_at`).
+    /// Archive logiquement la catégorie et audite dans la même transaction (`deleted_at = deleted_at`).
     fn archive(
         &self,
         id: CategoryId,
         deleted_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>>;
 
-    /// Supprime physiquement une catégorie sans aucune référence historique.
-    fn delete_physically(&self, id: CategoryId) -> BoxFuture<'_, Result<(), AppError>>;
+    /// Supprime physiquement une catégorie sans référence historique et audite dans la même transaction.
+    fn delete_physically(
+        &self,
+        id: CategoryId,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>>;
 }
 
 /// Port de persistance et recherche des produits (`products`).
@@ -319,25 +332,35 @@ pub trait ProductRepository: Send + Sync {
     /// Liste paginée (keyset) avec recherche floue `pg_trgm`/`unaccent` et filtres combinés.
     fn list(&self, query: &ProductListQuery) -> BoxFuture<'_, Result<ProductPage, AppError>>;
 
-    /// Crée un nouveau produit (erreur `Conflict` si SKU ou EAN-13 actif dupliqué).
-    fn create(&self, product: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>>;
+    /// Crée un nouveau produit et audite dans la même transaction (`Conflict` si SKU ou EAN-13 actif dupliqué).
+    fn create(
+        &self,
+        product: &Product,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>>;
 
-    /// Met à jour un produit existant (erreur `Conflict` si SKU ou EAN-13 actif dupliqué).
-    fn update(&self, product: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>>;
+    /// Met à jour un produit existant et audite dans la même transaction (`Conflict` si SKU ou EAN-13 actif dupliqué).
+    fn update(
+        &self,
+        product: &Product,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>>;
 
-    /// Archive ou restaure un produit (erreur `Conflict` à la restauration si EAN-13 repris).
+    /// Archive ou restaure un produit et audite dans la même transaction (`Conflict` à la restauration si EAN-13 repris).
     fn set_archived(
         &self,
         id: ProductId,
         is_archived: bool,
         deleted_at: Option<DateTime<Utc>>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>>;
 
-    /// Met à jour la clé interne `photo_url` d'un produit.
+    /// Met à jour la clé interne `photo_url` d'un produit et audite dans la même transaction.
     fn update_photo_key(
         &self,
         id: ProductId,
         photo_key: Option<&str>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>>;
 }
 

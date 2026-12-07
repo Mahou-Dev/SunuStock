@@ -23,8 +23,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AppError, AuthService, CatalogService, HealthService, PaymentStatusProvider, PurchasingService,
-    RequestContext, StockService, UnavailablePaymentStatusProvider,
+    AppError, AuditService, AuthService, CatalogService, HealthService, PaymentStatusProvider,
+    PurchasingService, RequestContext, StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_domain::{BoxFuture, PurchaseOrderId};
 use sunustock_infrastructure::{
@@ -71,10 +71,11 @@ fn build_purchasing_router(
 ) -> Result<(Router, AuthService), Box<dyn std::error::Error>> {
     let clock = Arc::new(SystemClock);
     let tokens = JwtTokenService::new(TEST_SECRET, 900, 604_800)?;
+    let audit_repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        audit_repo.clone(),
         Arc::new(Argon2PasswordHasher::owasp_default()),
         Arc::new(tokens),
         clock.clone(),
@@ -87,7 +88,6 @@ fn build_purchasing_router(
             std::env::temp_dir().join("sunustock-purchasing-test-media"),
         )),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let uow = match mid_tx_hook {
@@ -99,7 +99,6 @@ fn build_purchasing_router(
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(uow),
         payment_provider,
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let stock = StockService::new(
@@ -108,8 +107,9 @@ fn build_purchasing_router(
         Arc::new(PgInventoryRepository::new(pool.clone())),
         Arc::new(PgStockUnitOfWork::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
-        clock,
+        clock.clone(),
     );
+    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock);
     let health = HealthService::new(
         SERVICE_NAME,
         SERVICE_VERSION,
@@ -128,6 +128,7 @@ fn build_purchasing_router(
         catalog,
         purchasing,
         stock,
+        audit,
         security,
     ));
     Ok((router, auth))

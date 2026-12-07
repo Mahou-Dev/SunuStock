@@ -1,5 +1,6 @@
 //! Adaptateur HTTP entrant (`Axum`), sécurité RBAC, rate-limiting et contrat `OpenAPI` (`utoipa`) de `SunuStock`.
 
+pub mod audit_handlers;
 pub mod catalog_handlers;
 pub mod error;
 pub mod extractors;
@@ -10,11 +11,12 @@ pub mod tls_server;
 
 pub use error::ApiError;
 pub use extractors::{
-    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermCatalogArchive, PermCatalogRead,
-    PermCatalogWrite, PermPurchaseOrderRead, PermPurchaseOrderReceive, PermPurchaseOrderWrite,
-    PermSaleCreate, PermStockLossAndAdjustment, PermStockMovementsRead, PermStockRead,
-    PermStockTransfer, PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite,
-    PermUsersManage, PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
+    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermAuditLogRead, PermCatalogArchive,
+    PermCatalogRead, PermCatalogWrite, PermPurchaseOrderRead, PermPurchaseOrderReceive,
+    PermPurchaseOrderWrite, PermSaleCreate, PermStockLossAndAdjustment, PermStockMovementsRead,
+    PermStockRead, PermStockTransfer, PermSupplierPaymentManage, PermSupplierRead,
+    PermSupplierWrite, PermUsersManage, PermissionRequirement, RequirePermission, RequireRole,
+    RoleRequirement,
 };
 pub use tls_server::serve_tls;
 
@@ -28,29 +30,31 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 use sunustock_application::{
-    AuthService, CatalogService, HealthService, PurchasingService, StockService,
+    AuditService, AuthService, CatalogService, HealthService, PurchasingService, StockService,
 };
 use sunustock_infrastructure::{AppConfig, AppEnv};
 use sunustock_shared::{
-    AuthTokensResponse, BatchAllocationDto, CancelInventoryRequest, CancelPurchaseOrderRequest,
-    CancelTransferRequest, CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto,
-    CategoryTreeResponse, ChangePasswordRequest, CreateCategoryRequest,
-    CreateInventorySessionRequest, CreateProductRequest, CreatePurchaseOrderRequest,
-    CreateSaleRequest, CreateSupplierRequest, CreateTransferRequest, CreateUserRequest,
-    DependencyCheck, FieldValidationError, GoodsReceiptDto, HealthResponse, InventoryCountLineDto,
-    InventoryCountLineInput, InventorySessionDto, LoginRequest, LogoutRequest, MeResponse,
-    ProblemDetails, ProductDto, ProductListResponse, ProductPhotoResponse, PurchaseOrderDto,
-    PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse, PurchaseOrderLineDto,
-    PurchaseOrderLineInput, PurchaseOrderListResponse, PurchaseOrderSummaryDto, ReadinessResponse,
-    ReceiveLineInput, ReceivePurchaseOrderRequest, ReceiveTransferRequest,
-    RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest,
-    RefreshRequest, ResetPasswordRequest, SaleDto, SaleLineDto, SaleLineInput,
-    SettlePurchaseOrderRequest, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
-    StockMovementDto, StockMovementListResponse, StockMutationResponse, SupplierDeletionResponse,
-    SupplierDto, SupplierListResponse, TransferDto, TransferLineDto, TransferLineInput,
-    TransferListResponse, UpdateCategoryRequest, UpdateProductRequest, UpdatePurchaseOrderRequest,
-    UpdateSupplierRequest, UpdateUserRoleRequest, UpdateUserStatusRequest, UserDto,
-    UserListResponse, ValidateInventoryRequest, ValidatePurchaseOrderRequest,
+    AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto, AuditFieldDiffDto,
+    AuditListResponse, AuditVerifyResponse, AuthTokensResponse, BatchAllocationDto,
+    CancelInventoryRequest, CancelPurchaseOrderRequest, CancelTransferRequest,
+    CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto, CategoryTreeResponse,
+    ChangePasswordRequest, CreateCategoryRequest, CreateInventorySessionRequest,
+    CreateProductRequest, CreatePurchaseOrderRequest, CreateSaleRequest, CreateSupplierRequest,
+    CreateTransferRequest, CreateUserRequest, DependencyCheck, FieldValidationError,
+    GoodsReceiptDto, HealthResponse, InventoryCountLineDto, InventoryCountLineInput,
+    InventorySessionDto, LoginRequest, LogoutRequest, MeResponse, ProblemDetails, ProductDto,
+    ProductListResponse, ProductPhotoResponse, PurchaseOrderDto, PurchaseOrderHistoryItemDto,
+    PurchaseOrderHistoryResponse, PurchaseOrderLineDto, PurchaseOrderLineInput,
+    PurchaseOrderListResponse, PurchaseOrderSummaryDto, ReadinessResponse, ReceiveLineInput,
+    ReceivePurchaseOrderRequest, ReceiveTransferRequest, RecordInventoryCountsRequest,
+    RecordStockAdjustmentRequest, RecordStockOutputRequest, RefreshRequest, ResetPasswordRequest,
+    SaleDto, SaleLineDto, SaleLineInput, SettlePurchaseOrderRequest, StockBatchLevelDto,
+    StockLevelDto, StockLevelListResponse, StockMovementDto, StockMovementListResponse,
+    StockMutationResponse, SupplierDeletionResponse, SupplierDto, SupplierListResponse,
+    TransferDto, TransferLineDto, TransferLineInput, TransferListResponse, UpdateCategoryRequest,
+    UpdateProductRequest, UpdatePurchaseOrderRequest, UpdateSupplierRequest, UpdateUserRoleRequest,
+    UpdateUserStatusRequest, UserDto, UserListResponse, ValidateInventoryRequest,
+    ValidatePurchaseOrderRequest,
 };
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
@@ -156,6 +160,10 @@ impl Modify for SecurityAddon {
         stock_handlers::validate_inventory_handler,
         stock_handlers::cancel_inventory_handler,
         stock_handlers::get_inventory_handler,
+        audit_handlers::list_audit_events_handler,
+        audit_handlers::get_audit_event_detail_handler,
+        audit_handlers::verify_audit_chain_handler,
+        audit_handlers::export_audit_csv_handler,
     ),
     components(schemas(
         HealthResponse,
@@ -234,6 +242,12 @@ impl Modify for SecurityAddon {
         CancelInventoryRequest,
         InventoryCountLineDto,
         InventorySessionDto,
+        AuditEntrySummaryDto,
+        AuditListResponse,
+        AuditFieldDiffDto,
+        AuditEntryDetailDto,
+        AuditAnomalyDto,
+        AuditVerifyResponse,
     )),
     tags(
         (name = "health", description = "Sondes de vivacité et de disponibilité"),
@@ -245,7 +259,8 @@ impl Modify for SecurityAddon {
         (name = "purchase-orders", description = "Bons de commande fournisseurs, machine à états stricte, réceptions atomiques et recalcul CUMP"),
         (name = "stock", description = "Moteur de stock, ventes comptoir FEFO, casse/vol, ajustements, niveaux multi-dépôts et grand livre"),
         (name = "transfers", description = "Transferts inter-dépôts en transit, réception et annulation avec conservation de lots"),
-        (name = "inventories", description = "Sessions d'inventaire physique, saisie des comptages, écarts valorisés au CUMP et validation atomique")
+        (name = "inventories", description = "Sessions d'inventaire physique, saisie des comptages, écarts valorisés au CUMP et validation atomique"),
+        (name = "audit", description = "Piste d'audit immuable chaînée SHA-256, vérification d'intégrité et export CSV streaming (Administrateur uniquement)")
     )
 )]
 pub struct ApiDoc;
@@ -299,6 +314,7 @@ pub struct AppState {
     catalog: CatalogService,
     purchasing: PurchasingService,
     stock: StockService,
+    audit: AuditService,
     security: SecurityHttpConfig,
 }
 
@@ -311,6 +327,7 @@ impl AppState {
         catalog: CatalogService,
         purchasing: PurchasingService,
         stock: StockService,
+        audit: AuditService,
         security: SecurityHttpConfig,
     ) -> Self {
         Self {
@@ -319,6 +336,7 @@ impl AppState {
             catalog,
             purchasing,
             stock,
+            audit,
             security,
         }
     }
@@ -345,6 +363,12 @@ impl AppState {
     #[must_use]
     pub const fn stock(&self) -> &StockService {
         &self.stock
+    }
+
+    /// Accès au service d'audit, de vérification d'intégrité et d'export CSV.
+    #[must_use]
+    pub const fn audit(&self) -> &AuditService {
+        &self.audit
     }
 
     /// Durée de vie du refresh token en secondes.
@@ -624,6 +648,11 @@ pub fn build_router(state: AppState) -> Router {
     let (category_routes, product_routes) = build_catalog_routes();
     let (supplier_routes, purchase_order_routes) = build_purchasing_routes();
     let (stock_routes, transfer_routes, inventory_routes) = build_stock_routes();
+    let audit_routes = Router::new()
+        .route("/", get(audit_handlers::list_audit_events_handler))
+        .route("/verify", get(audit_handlers::verify_audit_chain_handler))
+        .route("/export.csv", get(audit_handlers::export_audit_csv_handler))
+        .route("/{id}", get(audit_handlers::get_audit_event_detail_handler));
 
     Router::new()
         .route("/health", get(health_handler))
@@ -637,6 +666,7 @@ pub fn build_router(state: AppState) -> Router {
         .nest("/api/v1/stock", stock_routes)
         .nest("/api/v1/transfers", transfer_routes)
         .nest("/api/v1/inventories", inventory_routes)
+        .nest("/api/v1/audit", audit_routes)
         .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
         .with_state(state)
         .layer(SetResponseHeaderLayer::overriding(

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT compute_audit_log_hash(\n                    prev_hash, seq, actor_id, actor_ip, action, resource_type,\n                    resource_id, before_state, after_state, occurred_at\n                ) AS \"hash?\"\n                FROM audit_log\n                WHERE seq = $1\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hash?",
+        "type_info": "Bpchar",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "75decd80de216b9191ba49865d57d8dce199176de9776145bdcc687bda0e4c2f"
+}
