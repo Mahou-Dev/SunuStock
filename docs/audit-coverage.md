@@ -1,7 +1,7 @@
 # SunuStock — Matrice de Couverture d'Audit & Non-Répudiation (`RG-24`)
 
-> **Branche** : `feature/audit` · **Migration** : `20261207104500_audit_consolidation`  
-> **Catalogue typé** : `AuditAction` (57 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
+> **Branches** : `feature/audit` (P9), `feature/alerts` (P10) · **Migrations** : `20261207104500_audit_consolidation`, `20261207121005_alerts_consolidation`  
+> **Catalogue typé** : `AuditAction` (64 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
 
 ---
 
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. Tableau exhaustif des actions auditées (57 actions × modules × tests)
+## 2. Tableau exhaustif des actions auditées (64 actions × modules × tests)
 
 | # | Action canonique (`AuditAction`) | Module | Ressource | Même TX (atomique) | `before_state` / `after_state` | Preuve / Test automatisé |
 | :---: | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -85,6 +85,15 @@
 | 55 | `audit.verify` | Audit (P9) | `audit_log` | Auto-audit (`AuditService::verify_integrity`) | `after`: `from_seq`, `to_seq`, `status`, `checked_count`, `first_anomaly_seq` | `audit::tampering_detection_*`, `audit::full_audit_scenario_*` |
 | 56 | `audit.export_csv` | Audit (P9) | `audit_log` | Auto-audit (`AuditService::prepare_csv_export`) | `after`: filtres appliqués, `order`, `snapshot_max_seq` | `audit::csv_export_neutralizes_*` |
 | 57 | `system.seed_initialized` | Système / Seed | `system` | Transaction SQL `scripts/seed.sql` | `after`: métadonnées d'initialisation | `audit::audit_log_rejects_*`, `stock::seed_and_mixed_operations_*` |
+| 58 | `alert_rule.created` | Alertes (P10) | `alert_rule` | Oui (`AuditedTx`) | `after`: `rule_type`, périmètre, seuils, `channels`, destinataires | `alerts::rbac_seller_banner_isolation_*` |
+| 59 | `alert_rule.updated` | Alertes (P10) | `alert_rule` | Oui (`AuditedTx`) | `before` / `after`: seuils, `channels`, destinataires, `is_active` | `alerts::rbac_seller_banner_isolation_*` |
+| 60 | `alert_rule.deleted` | Alertes (P10) | `alert_rule` | Oui (`AuditedTx`) | `before`: snapshot règle · `after`: `deleted: true` | `alerts::rbac_seller_banner_isolation_*` |
+| 61 | `alert.acknowledged` | Alertes (P10) | `alert` | Oui (`AuditedTx`) | `before`: `status: "open"` · `after`: `status: "acknowledged"`, `acknowledged_by` | `alerts::rbac_seller_banner_isolation_*` |
+| 62 | `alert.opened_auto` | Worker Alertes (P10) | `alert` | Oui (TX moteur `PgAlertEvaluationEngine`, **acteur système `actor_id = NULL`**, écrit en dernier `ADR-0004`) | `after`: `alert_type`, `severity`, `product_id`, `warehouse_id`, `batch_id`, `dedup_key` | `alerts::expiry_clock_advancement_*`, `alerts::deduplication_100_concurrent_*` |
+| 63 | `alert.resolved_auto` | Worker Alertes (P10) | `alert` | Oui (TX moteur `PgAlertEvaluationEngine`, **acteur système `actor_id = NULL`**, écrit en dernier `ADR-0004`) | `before`: `status`, `alert_type` · `after`: `status: "resolved"`, `reason` | `alerts::expiry_clock_advancement_*`, `alerts::po_reception_resolves_alert_*` |
+| 64 | `notification.retried` | Notifications (P10) | `notification` | Oui (`AuditedTx`, Admin uniquement) | `before`: `status: "failed"`, `attempts` · `after`: `status: "pending"`, `attempts: 0` | `alerts::sms_retry_wiremock_*` |
+
+> **Note sur les acteurs système (`actor_id = NULL`, Amendement 10)** : les créations (`alert.opened_auto`) et résolutions automatiques (`alert.resolved_auto`) déclenchées par le worker d'arrière-plan (`sunustock-worker`, outbox `domain_events_outbox` ou balayage quotidien `07:00 Africa/Dakar`) sont enregistrées dans la même transaction PostgreSQL avec `actor_id = NULL` et `insert_audit_event_in_tx` exécuté en dernier avant `COMMIT` (conformément à l'ordre canonique de verrouillage `ADR-0004` : `products FOR KEY SHARE` → `stock_levels` → `alerts` → `notification_outbox` → `audit_log`).
 
 ---
 
