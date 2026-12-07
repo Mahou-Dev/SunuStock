@@ -9,21 +9,25 @@ use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
 use sunustock_application::{
-    AlertListQuery, AlertPage, AlertRepository, AlertRuleRepository, AlertService, AppError,
-    AuditCursor, AuditExportFilter, AuditListQuery, AuditLogRepository, AuditPage,
-    AuditQueryRepository, AuditRecordView, AuditService, AuthService, CancelInventoryCommand,
-    CancelPurchaseOrderCommand, CancelTransferCommand, CatalogService, CategoryRepository,
-    ClaimedNotification, CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand,
-    FileStorage, HealthService, InventoryRepository, LoadedFile, NewOutboxNotification,
-    NewUserRecord, NotificationListQuery, NotificationOutboxRepository, NotificationPage,
-    OpenInventoryCommand, PhotoProcessor, ProcessedPhoto, ProductListQuery, ProductPage,
-    ProductRepository, ProductWithStock, PurchaseOrderListQuery, PurchaseOrderPage,
-    PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork, ReceivePurchaseOrderCommand,
-    ReceiveTransferCommand, RecipientResolver, RecordAdjustmentCommand,
-    RecordInventoryCountsCommand, RecordOutputCommand, RefreshTokenRepository, ResolvedRecipient,
+    AlertListQuery, AlertPage, AlertRepository, AlertRuleRepository, AlertService,
+    AnalyticsRepository, AnalyticsService, AppError, AuditCursor, AuditExportFilter,
+    AuditListQuery, AuditLogRepository, AuditPage, AuditQueryRepository, AuditRecordView,
+    AuditService, AuthService, CancelInventoryCommand, CancelPurchaseOrderCommand,
+    CancelTransferCommand, CatalogService, CategoryRepository, ClaimedNotification,
+    CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand, DormantProductsQuery,
+    FileStorage, HealthService, InventoryRepository, LoadedFile, MarginQuery,
+    NewOutboxNotification, NewUserRecord, NotificationListQuery, NotificationOutboxRepository,
+    NotificationPage, OpenInventoryCommand, PhotoProcessor, ProcessedPhoto, ProductListQuery,
+    ProductPage, ProductRepository, ProductWithStock, PurchaseOrderListQuery, PurchaseOrderPage,
+    PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork, RawDormantProductRow,
+    RawMarginProjection, RawReorderDataset, RawSalesBucketRow, RawStockValueProjection,
+    RawSummaryMetrics, RawTopProductRow, ReceivePurchaseOrderCommand, ReceiveTransferCommand,
+    RecipientResolver, RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand,
+    RefreshTokenRepository, ReorderForecastQuery, ResolvedRecipient, SalesSeriesQuery,
     SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage, StockMovementQuery,
-    StockRepository, StockScope, StockService, StockUnitOfWork, SupplierListQuery, SupplierPage,
-    SupplierRepository, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    StockRepository, StockScope, StockService, StockUnitOfWork, StockValueQuery,
+    SummaryMetricsQuery, SupplierListQuery, SupplierPage, SupplierRepository, TopProductsQuery,
+    TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
     UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
     ValidatePurchaseOrderCommand, WarehouseAccessRepository,
 };
@@ -711,6 +715,52 @@ impl RecipientResolver for NoopRecipients {
     }
 }
 
+struct NoopAnalytics;
+impl AnalyticsRepository for NoopAnalytics {
+    fn fetch_stock_value(
+        &self,
+        _: &StockValueQuery,
+    ) -> BoxFuture<'_, Result<RawStockValueProjection, AppError>> {
+        Box::pin(async { Ok(RawStockValueProjection::default()) })
+    }
+    fn fetch_top_products(
+        &self,
+        _: &TopProductsQuery,
+    ) -> BoxFuture<'_, Result<Vec<RawTopProductRow>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn fetch_sales_series(
+        &self,
+        _: &SalesSeriesQuery,
+    ) -> BoxFuture<'_, Result<Vec<RawSalesBucketRow>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn fetch_margin_analysis(
+        &self,
+        _: &MarginQuery,
+    ) -> BoxFuture<'_, Result<RawMarginProjection, AppError>> {
+        Box::pin(async { Ok(RawMarginProjection::default()) })
+    }
+    fn fetch_dormant_products(
+        &self,
+        _: &DormantProductsQuery,
+    ) -> BoxFuture<'_, Result<Vec<RawDormantProductRow>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn fetch_reorder_dataset(
+        &self,
+        _: &ReorderForecastQuery,
+    ) -> BoxFuture<'_, Result<RawReorderDataset, AppError>> {
+        Box::pin(async { Ok(RawReorderDataset::default()) })
+    }
+    fn fetch_summary_metrics(
+        &self,
+        _: &SummaryMetricsQuery,
+    ) -> BoxFuture<'_, Result<RawSummaryMetrics, AppError>> {
+        Box::pin(async { Ok(RawSummaryMetrics::default()) })
+    }
+}
+
 fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
     let probe = Arc::new(StubProbe {
         healthy: db_healthy,
@@ -761,6 +811,11 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopWarehouses),
         Arc::new(SystemClock),
     );
+    let analytics = AnalyticsService::new(
+        Arc::new(NoopAnalytics),
+        Arc::new(NoopWarehouses),
+        Arc::new(SystemClock),
+    );
     Ok(build_router(AppState::new(
         health,
         auth,
@@ -769,6 +824,7 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         stock,
         audit,
         alerts,
+        analytics,
         SecurityHttpConfig::default(),
     )))
 }
@@ -883,6 +939,14 @@ async fn openapi_and_swagger_ui_document_auth_and_bearer_scheme()
     assert!(doc["paths"]["/api/v1/alert-rules/{id}"].is_object());
     assert!(doc["paths"]["/api/v1/notifications"].is_object());
     assert!(doc["paths"]["/api/v1/notifications/{id}/retry"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/stock-value"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/top-products"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/sales"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/margin"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/trends"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/dormant-products"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/reorder-forecast"].is_object());
+    assert!(doc["paths"]["/api/v1/analytics/summary"].is_object());
     assert_eq!(
         doc["components"]["securitySchemes"]["bearer_auth"]["scheme"],
         "bearer"

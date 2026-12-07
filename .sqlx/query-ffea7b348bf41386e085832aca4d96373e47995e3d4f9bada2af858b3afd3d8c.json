@@ -1,0 +1,158 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH prod_stock AS (\n            SELECT\n                sl.product_id,\n                COALESCE(SUM((sl.quantity * 1000)::BIGINT), 0)::BIGINT AS current_qty_millis\n            FROM stock_levels sl\n            JOIN warehouses w\n                ON w.id = sl.warehouse_id\n               AND w.deleted_at IS NULL\n               AND w.is_active = TRUE\n            WHERE ($1::BOOL = FALSE OR sl.warehouse_id = ANY($2::UUID[]))\n            GROUP BY sl.product_id\n        ),\n        in_order AS (\n            SELECT\n                pol.product_id,\n                COALESCE(SUM(((pol.ordered_quantity - pol.received_quantity) * 1000)::BIGINT), 0)::BIGINT AS in_order_millis\n            FROM purchase_order_lines pol\n            JOIN purchase_orders po ON po.id = pol.purchase_order_id\n            WHERE po.status IN ('validated'::purchase_order_status, 'partially_received'::purchase_order_status)\n              AND ($1::BOOL = FALSE OR po.warehouse_id = ANY($2::UUID[]))\n            GROUP BY pol.product_id\n        )\n        SELECT\n            p.id AS \"product_id!\",\n            p.sku AS \"sku!\",\n            p.name AS \"product_name!\",\n            c.name AS \"category_name!\",\n            p.allow_fractional AS \"allow_fractional!\",\n            COALESCE(ps.current_qty_millis, 0)::BIGINT AS \"current_stock_millis!: i64\",\n            (p.min_stock_threshold * 1000)::BIGINT AS \"min_stock_threshold_millis!: i64\",\n            COALESCE(io.in_order_millis, 0)::BIGINT AS \"in_order_quantity_millis!: i64\",\n            p.avg_purchase_price_centimes AS \"avg_cump_centimes!\",\n            last_po.supplier_id AS \"last_supplier_id?\",\n            last_po.supplier_name AS \"last_supplier_name?\",\n            last_po.lead_time_days AS \"last_lead_time_days?\",\n            last_po.unit_cost_centimes AS \"last_unit_cost_centimes?\"\n        FROM products p\n        JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL\n        LEFT JOIN prod_stock ps ON ps.product_id = p.id\n        LEFT JOIN in_order io ON io.product_id = p.id\n        LEFT JOIN LATERAL (\n            SELECT\n                s.id AS supplier_id,\n                s.name AS supplier_name,\n                s.lead_time_days,\n                pol.unit_cost_centimes\n            FROM purchase_order_lines pol\n            JOIN purchase_orders po ON po.id = pol.purchase_order_id\n            JOIN suppliers s ON s.id = po.supplier_id\n            WHERE pol.product_id = p.id\n              AND po.status <> 'cancelled'::purchase_order_status\n              AND ($1::BOOL = FALSE OR po.warehouse_id = ANY($2::UUID[]))\n            ORDER BY po.created_at DESC, po.id DESC\n            LIMIT 1\n        ) last_po ON TRUE\n        WHERE p.is_archived = FALSE\n          AND p.deleted_at IS NULL\n        ORDER BY p.sku ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sku!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "product_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "allow_fractional!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "allow_fractional"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "current_stock_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "min_stock_threshold_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "in_order_quantity_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "avg_cump_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "avg_purchase_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_supplier_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "last_supplier_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "last_lead_time_days?",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "lead_time_days"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "last_unit_cost_centimes?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_order_lines",
+            "name": "unit_cost_centimes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ffea7b348bf41386e085832aca4d96373e47995e3d4f9bada2af858b3afd3d8c"
+}

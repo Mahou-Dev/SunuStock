@@ -55,6 +55,7 @@ struct SupplierDbRow {
     address: Option<String>,
     wave_phone: Option<String>,
     payment_terms_days: i16,
+    lead_time_days: i16,
     is_active: bool,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -96,6 +97,7 @@ impl TryFrom<SupplierDbRow> for Supplier {
             address: row.address,
             wave_phone,
             payment_terms_days: row.payment_terms_days,
+            lead_time_days: row.lead_time_days,
             is_active: row.is_active,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -145,6 +147,7 @@ impl SupplierRepository for PgSupplierRepository {
                     address,
                     wave_phone,
                     payment_terms_days,
+                    lead_time_days,
                     is_active,
                     created_at,
                     updated_at,
@@ -198,6 +201,7 @@ impl SupplierRepository for PgSupplierRepository {
                     address,
                     wave_phone,
                     payment_terms_days,
+                    lead_time_days,
                     is_active,
                     created_at,
                     updated_at,
@@ -275,12 +279,12 @@ impl SupplierRepository for PgSupplierRepository {
                 r#"
                 INSERT INTO suppliers (
                     id, code, name, contact_name, phone, email, address,
-                    wave_phone, payment_terms_days, is_active, created_at, updated_at, deleted_at
+                    wave_phone, payment_terms_days, lead_time_days, is_active, created_at, updated_at, deleted_at
                 )
-                VALUES ($1, $2, $3, $4, $5, $6::TEXT::CITEXT, $7, $8, $9, $10, $11, $12, $13)
+                VALUES ($1, $2, $3, $4, $5, $6::TEXT::CITEXT, $7, $8, $9, $10, $11, $12, $13, $14)
                 RETURNING
                     id, code, name, contact_name, phone, email::TEXT AS email,
-                    address, wave_phone, payment_terms_days, is_active,
+                    address, wave_phone, payment_terms_days, lead_time_days, is_active,
                     created_at, updated_at, deleted_at
                 "#,
                 supplier.id.as_uuid(),
@@ -292,6 +296,7 @@ impl SupplierRepository for PgSupplierRepository {
                 supplier.address.as_deref(),
                 wave_str.as_deref(),
                 supplier.payment_terms_days,
+                supplier.lead_time_days,
                 supplier.is_active,
                 supplier.created_at,
                 supplier.updated_at,
@@ -332,12 +337,13 @@ impl SupplierRepository for PgSupplierRepository {
                     address = $7,
                     wave_phone = $8,
                     payment_terms_days = $9,
-                    is_active = $10,
-                    deleted_at = $11
+                    lead_time_days = $10,
+                    is_active = $11,
+                    deleted_at = $12
                 WHERE id = $1
                 RETURNING
                     id, code, name, contact_name, phone, email::TEXT AS email,
-                    address, wave_phone, payment_terms_days, is_active,
+                    address, wave_phone, payment_terms_days, lead_time_days, is_active,
                     created_at, updated_at, deleted_at
                 "#,
                 supplier.id.as_uuid(),
@@ -349,6 +355,7 @@ impl SupplierRepository for PgSupplierRepository {
                 supplier.address.as_deref(),
                 wave_str.as_deref(),
                 supplier.payment_terms_days,
+                supplier.lead_time_days,
                 supplier.is_active,
                 supplier.deleted_at
             )

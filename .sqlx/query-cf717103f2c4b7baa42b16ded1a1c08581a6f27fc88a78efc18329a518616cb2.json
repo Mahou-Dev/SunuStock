@@ -1,0 +1,103 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            w.id AS \"warehouse_id!\",\n            w.code AS \"warehouse_code!\",\n            w.name AS \"warehouse_name!\",\n            COALESCE(SUM(CASE\n                WHEN sl.id IS NOT NULL AND (pb.id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date >= $3::DATE)\n                THEN ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"sellable_val!: i64\",\n            COALESCE(SUM(CASE\n                WHEN sl.id IS NOT NULL AND pb.expiry_date IS NOT NULL AND pb.expiry_date < $3::DATE\n                THEN ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"expired_val!: i64\",\n            COALESCE(SUM(CASE\n                WHEN sl.id IS NOT NULL\n                THEN ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"total_val!: i64\",\n            COALESCE(SUM(CASE\n                WHEN sl.id IS NOT NULL AND (pb.id IS NULL OR pb.expiry_date IS NULL OR pb.expiry_date >= $3::DATE)\n                THEN (sl.quantity * 1000)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"sellable_qty_millis!: i64\",\n            COALESCE(SUM(CASE\n                WHEN sl.id IS NOT NULL AND pb.expiry_date IS NOT NULL AND pb.expiry_date < $3::DATE\n                THEN (sl.quantity * 1000)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"expired_qty_millis!: i64\",\n            COALESCE(SUM(CASE\n                WHEN sl.id IS NOT NULL\n                THEN (sl.quantity * 1000)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"total_qty_millis!: i64\",\n            COUNT(DISTINCT CASE WHEN sl.quantity > 0 THEN sl.product_id END)::BIGINT AS \"product_count!: i64\"\n        FROM warehouses w\n        LEFT JOIN stock_levels sl\n            ON sl.warehouse_id = w.id\n           AND sl.quantity > 0\n        LEFT JOIN products p\n            ON p.id = sl.product_id\n           AND p.is_archived = FALSE\n           AND p.deleted_at IS NULL\n        LEFT JOIN product_batches pb\n            ON pb.id = sl.batch_id\n        WHERE w.deleted_at IS NULL\n          AND w.is_active = TRUE\n          AND ($1::BOOL = FALSE OR w.id = ANY($2::UUID[]))\n        GROUP BY w.id, w.code, w.name\n        ORDER BY 6 DESC, w.code ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "warehouse_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "warehouse_code!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "warehouse_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sellable_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "expired_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "total_val!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "sellable_qty_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "expired_qty_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "total_qty_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "product_count!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "cf717103f2c4b7baa42b16ded1a1c08581a6f27fc88a78efc18329a518616cb2"
+}

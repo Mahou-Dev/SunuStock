@@ -35,21 +35,21 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AlertService, AppError, AuditLogRepository, AuditQueryRepository, AuditService, AuthService,
-    CatalogService, HealthService, PurchasingService, RequestContext, StockService,
-    UnavailablePaymentStatusProvider,
+    AlertService, AnalyticsService, AppError, AuditLogRepository, AuditQueryRepository,
+    AuditService, AuthService, CatalogService, HealthService, PurchasingService, RequestContext,
+    StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_domain::{
     AuditAction, AuditEvent, AuditOutcome, AuditResourceType, NewAuditEvent, compute_audit_hash_v2,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, AuditWriteFaultHook, ImagePhotoProcessor, JwtTokenService,
-    LocalDiskFileStorage, PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository,
-    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository,
-    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
-    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
-    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
-    SystemClock,
+    LocalDiskFileStorage, PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository,
+    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository,
+    PgNotificationOutboxRepository, PgProductRepository, PgPurchaseOrderRepository,
+    PgPurchasingUnitOfWork, PgRecipientResolver, PgRefreshTokenRepository, PgStockRepository,
+    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
+    PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock,
 };
 use sunustock_shared::{
     AuditEntryDetailDto, AuditListResponse, AuditVerifyResponse, CreateUserRequest,
@@ -148,6 +148,11 @@ fn build_audit_router(
         Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
         Arc::new(PgRecipientResolver::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let analytics = AnalyticsService::new(
+        Arc::new(PgAnalyticsRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock,
     );
     let health = HealthService::new(
@@ -171,6 +176,7 @@ fn build_audit_router(
         stock,
         audit,
         alerts,
+        analytics,
         security,
     ));
     Ok((router, auth))

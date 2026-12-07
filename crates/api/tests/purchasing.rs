@@ -23,16 +23,16 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AlertService, AppError, AuditService, AuthService, CatalogService, HealthService,
-    PaymentStatusProvider, PurchasingService, RequestContext, StockService,
+    AlertService, AnalyticsService, AppError, AuditService, AuthService, CatalogService,
+    HealthService, PaymentStatusProvider, PurchasingService, RequestContext, StockService,
     UnavailablePaymentStatusProvider,
 };
 use sunustock_domain::{BoxFuture, PurchaseOrderId};
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository, PgCategoryRepository,
-    PgInventoryRepository, PgNotificationOutboxRepository, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository, PgAuditLogRepository,
+    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository,
+    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
     PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
     PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
     ReceiveMidTxHook, SystemClock,
@@ -119,6 +119,11 @@ fn build_purchasing_router(
         Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
         Arc::new(PgRecipientResolver::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let analytics = AnalyticsService::new(
+        Arc::new(PgAnalyticsRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock,
     );
     let health = HealthService::new(
@@ -141,6 +146,7 @@ fn build_purchasing_router(
         stock,
         audit,
         alerts,
+        analytics,
         security,
     ));
     Ok((router, auth))

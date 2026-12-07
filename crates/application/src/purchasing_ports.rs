@@ -371,6 +371,7 @@ mod tests {
             address: None,
             wave_phone: None,
             payment_terms_days: 30,
+            lead_time_days: 5,
             is_active: true,
             created_at: now,
             updated_at: now,

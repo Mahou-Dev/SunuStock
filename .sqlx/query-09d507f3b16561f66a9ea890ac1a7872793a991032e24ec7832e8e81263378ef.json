@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                SELECT\n                    id,\n                    code,\n                    name,\n                    contact_name,\n                    phone,\n                    email::TEXT AS email,\n                    address,\n                    wave_phone,\n                    payment_terms_days,\n                    is_active,\n                    created_at,\n                    updated_at,\n                    deleted_at\n                FROM suppliers\n                WHERE ($1::BOOLEAN IS FALSE OR (is_active = TRUE AND deleted_at IS NULL))\n                  AND (\n                      $2::TEXT IS NULL\n                      OR $2 <% name\n                      OR name ILIKE '%' || $2 || '%'\n                      OR code ILIKE '%' || $2 || '%'\n                  )\n                  AND (\n                      $3::TEXT IS NULL\n                      OR (name, id) > ($3, $4::UUID)\n                  )\n                ORDER BY name ASC, id ASC\n                LIMIT $5\n                ",
+  "query": "\n                SELECT\n                    id,\n                    code,\n                    name,\n                    contact_name,\n                    phone,\n                    email::TEXT AS email,\n                    address,\n                    wave_phone,\n                    payment_terms_days,\n                    lead_time_days,\n                    is_active,\n                    created_at,\n                    updated_at,\n                    deleted_at\n                FROM suppliers\n                WHERE id = $1\n                ",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,17 @@
       },
       {
         "ordinal": 9,
+        "name": "lead_time_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "lead_time_days"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "is_active",
         "type_info": "Bool",
         "origin": {
@@ -109,7 +120,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "deleted_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -144,11 +155,7 @@
     ],
     "parameters": {
       "Left": [
-        "Bool",
-        "Text",
-        "Text",
-        "Uuid",
-        "Int8"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -164,8 +171,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "660be157ca99a678be5e1e2c15d73ae859100c7f8e9478b8b6d1220a623e5100"
+  "hash": "09d507f3b16561f66a9ea890ac1a7872793a991032e24ec7832e8e81263378ef"
 }

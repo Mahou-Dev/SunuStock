@@ -24,14 +24,15 @@ use sunustock_api::{
 #[cfg(feature = "pq-experimental")]
 use sunustock_application::DataCipher;
 use sunustock_application::{
-    AlertService, AuditService, AuthService, CatalogService, HealthService, PasswordHasher,
-    PurchasingService, StockService, TokenService, UnavailablePaymentStatusProvider,
+    AlertService, AnalyticsService, AuditService, AuthService, CatalogService, HealthService,
+    PasswordHasher, PurchasingService, StockService, TokenService,
+    UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository, PgCategoryRepository,
-    PgInventoryRepository, PgNotificationOutboxRepository, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository, PgAuditLogRepository,
+    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository,
+    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
     PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
     PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
     SystemClock, build_pq_tls_client_config, build_pq_tls_server_config_from_pem,
@@ -91,6 +92,11 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
         Arc::new(PgRecipientResolver::new(pool.clone())),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock.clone(),
+    );
+    let analytics = AnalyticsService::new(
+        Arc::new(PgAnalyticsRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock,
     );
     let health = HealthService::new(
@@ -113,6 +119,7 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         stock,
         audit,
         alerts,
+        analytics,
         security,
     ));
     (router, auth)

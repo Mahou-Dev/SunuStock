@@ -8,16 +8,16 @@ use sunustock_api::{
     serve_tls,
 };
 use sunustock_application::{
-    AlertService, AuditService, AuthService, CatalogService, HealthService, PurchasingService,
-    StockService, TokenService, UnavailablePaymentStatusProvider,
+    AlertService, AnalyticsService, AuditService, AuthService, CatalogService, HealthService,
+    PurchasingService, StockService, TokenService, UnavailablePaymentStatusProvider,
 };
 #[cfg(feature = "pq-experimental")]
 use sunustock_infrastructure::MlDsa65TokenService;
 use sunustock_infrastructure::{
     AppConfig, Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository, PgCategoryRepository,
-    PgInventoryRepository, PgNotificationOutboxRepository, PgPool, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository, PgAuditLogRepository,
+    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository, PgPool,
+    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
     PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
     PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
     SystemClock, TokenSigningMode, build_pq_tls_server_config_from_files, create_pool_lazy,
@@ -155,6 +155,14 @@ fn build_alert_service(pool: &PgPool) -> AlertService {
     )
 }
 
+fn build_analytics_service(pool: &PgPool) -> AnalyticsService {
+    AnalyticsService::new(
+        Arc::new(PgAnalyticsRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    )
+}
+
 async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     install_pq_crypto_provider();
     let config = AppConfig::from_env()?;
@@ -197,6 +205,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let stock_service = build_stock_service(&pool);
     let audit_service = build_audit_service(&pool);
     let alert_service = build_alert_service(&pool);
+    let analytics_service = build_analytics_service(&pool);
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
@@ -209,6 +218,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         stock_service,
         audit_service,
         alert_service,
+        analytics_service,
         security_cfg,
     ));
 

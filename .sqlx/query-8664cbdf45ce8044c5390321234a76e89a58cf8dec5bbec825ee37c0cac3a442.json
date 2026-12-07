@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH prod_stock AS (\n            SELECT\n                p.id,\n                (p.min_stock_threshold * 1000)::BIGINT AS min_threshold_millis,\n                COALESCE(SUM((sl.quantity * 1000)::BIGINT), 0)::BIGINT AS total_qty_millis\n            FROM products p\n            LEFT JOIN stock_levels sl\n                ON sl.product_id = p.id\n               AND ($1::BOOL = FALSE OR sl.warehouse_id = ANY($2::UUID[]))\n            WHERE p.is_archived = FALSE\n              AND p.deleted_at IS NULL\n            GROUP BY p.id, p.min_stock_threshold\n        )\n        SELECT\n            COUNT(*) FILTER (\n                WHERE total_qty_millis > 0\n                  AND min_threshold_millis > 0\n                  AND total_qty_millis <= min_threshold_millis\n            )::BIGINT AS \"low_count!: i64\",\n            COUNT(*) FILTER (WHERE total_qty_millis <= 0)::BIGINT AS \"out_count!: i64\"\n        FROM prod_stock\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "low_count!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "out_count!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "8664cbdf45ce8044c5390321234a76e89a58cf8dec5bbec825ee37c0cac3a442"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                INSERT INTO suppliers (\n                    id, code, name, contact_name, phone, email, address,\n                    wave_phone, payment_terms_days, is_active, created_at, updated_at, deleted_at\n                )\n                VALUES ($1, $2, $3, $4, $5, $6::TEXT::CITEXT, $7, $8, $9, $10, $11, $12, $13)\n                RETURNING\n                    id, code, name, contact_name, phone, email::TEXT AS email,\n                    address, wave_phone, payment_terms_days, is_active,\n                    created_at, updated_at, deleted_at\n                ",
+  "query": "\n                UPDATE suppliers\n                SET code = $2,\n                    name = $3,\n                    contact_name = $4,\n                    phone = $5,\n                    email = $6::TEXT::CITEXT,\n                    address = $7,\n                    wave_phone = $8,\n                    payment_terms_days = $9,\n                    lead_time_days = $10,\n                    is_active = $11,\n                    deleted_at = $12\n                WHERE id = $1\n                RETURNING\n                    id, code, name, contact_name, phone, email::TEXT AS email,\n                    address, wave_phone, payment_terms_days, lead_time_days, is_active,\n                    created_at, updated_at, deleted_at\n                ",
   "describe": {
     "columns": [
       {
@@ -99,6 +99,17 @@
       },
       {
         "ordinal": 9,
+        "name": "lead_time_days",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "lead_time_days"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "is_active",
         "type_info": "Bool",
         "origin": {
@@ -109,7 +120,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "deleted_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -153,9 +164,8 @@
         "Text",
         "Varchar",
         "Int2",
+        "Int2",
         "Bool",
-        "Timestamptz",
-        "Timestamptz",
         "Timestamptz"
       ]
     },
@@ -172,8 +182,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "5b439cc22c6d8e5bca25817e611aa37b0bee2dc54a425d2b10d944f2b063a19a"
+  "hash": "d6370f88b66f99cb9c111bd851ad8ee18c30a75778e6f7ae8fb17c2fe81ec89f"
 }

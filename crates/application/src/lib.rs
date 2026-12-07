@@ -2,6 +2,8 @@
 
 pub mod alert_ports;
 pub mod alert_service;
+pub mod analytics_ports;
+pub mod analytics_service;
 pub mod audit_ports;
 pub mod audit_service;
 pub mod auth_service;
@@ -17,6 +19,18 @@ pub mod stock_service;
 pub use alert_service::{
     AlertProcessorConfig, AlertProcessorService, AlertService, ListAlertsParams,
     ListNotificationsParams, build_email_message, build_sms_message, to_alert_rule_dto,
+};
+pub use analytics_ports::{
+    AnalyticsRepository, AnalyticsScope, DormantProductsQuery, MarginQuery, RawCategoryMarginRow,
+    RawDailyProductMovement, RawDormantProductRow, RawMarginBucketRow, RawMarginProjection,
+    RawReorderCandidate, RawReorderDataset, RawSalesBucketRow, RawStockValueProjection,
+    RawSummaryMetrics, RawTopProductRow, ReorderForecastQuery, SalesSeriesQuery, StockValueQuery,
+    SummaryMetricsQuery, TopProductsQuery,
+};
+pub use analytics_service::{
+    AnalyticsService, DormantProductsParams, MarginAnalyticsParams, ReorderForecastParams,
+    SalesAnalyticsParams, StockValueParams, SummaryAnalyticsParams, TopProductsParams,
+    TrendsAnalyticsParams,
 };
 pub use audit_service::{
     AuditService, ExportAuditParams, ListAuditParams, VerifyAuditParams, format_audit_csv_header,

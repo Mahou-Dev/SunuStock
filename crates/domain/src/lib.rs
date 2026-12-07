@@ -4,6 +4,7 @@
 //! ou un runtime asynchrone particulier (architecture hexagonale stricte).
 
 pub mod alerts;
+pub mod analytics;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
@@ -19,6 +20,17 @@ pub use alerts::{
     compute_retry_delay_seconds, dakar_date, dakar_day_start_utc, escape_html,
     evaluate_stock_alert, format_expiry_alert_message, format_quantity_millis_fr,
     format_stock_alert_message,
+};
+pub use analytics::{
+    CsvCell, DEFAULT_DORMANT_DAYS, DEFAULT_FORECAST_WINDOW_DAYS, DEFAULT_SAFETY_DAYS,
+    DEFAULT_TOP_PRODUCTS_LIMIT, DailyStockObservation, DakarDateRange, LeadTimeSource,
+    LineMarginHt, MAX_DAILY_RANGE_DAYS, MAX_DORMANT_DAYS, MAX_FORECAST_WINDOW_DAYS,
+    MAX_MONTHLY_RANGE_DAYS, MAX_SAFETY_DAYS, MAX_TOP_PRODUCTS_LIMIT, ReorderForecastComputation,
+    ReorderForecastInput, ReorderPriority, SeriesSummaryStats, TimeGranularity, TopProductsSortBy,
+    compute_line_margin_ht, compute_margin_rate_bps, compute_moving_average,
+    compute_moving_average_with_warmup, compute_reorder_forecast, compute_series_summary,
+    compute_variation_bps, dakar_naive_date_start_utc, format_typed_csv_row, is_full_day_stockout,
+    round_half_away_from_zero_i128_to_i64,
 };
 
 pub use audit::{
@@ -39,7 +51,8 @@ pub use catalog::{
     UnitOfMeasure, VatRate, WarehouseId, evaluate_stock_status,
 };
 pub use purchasing::{
-    BatchNumber, MIN_PURCHASING_REASON_LEN, OrderLine, PhoneNumber, PurchaseOrder, PurchaseOrderId,
+    BatchNumber, DEFAULT_SUPPLIER_LEAD_TIME_DAYS, MAX_SUPPLIER_LEAD_TIME_DAYS,
+    MIN_PURCHASING_REASON_LEN, OrderLine, PhoneNumber, PurchaseOrder, PurchaseOrderId,
     PurchaseOrderLineId, PurchaseOrderNumber, PurchaseOrderStatus, PurchaseOrderStatusHistoryEntry,
     PurchaseOrderTotals, Supplier, SupplierCode, SupplierDeletionMode, SupplierId, SupplierName,
     TaxRate, compute_purchase_order_totals, recalculate_cump, validate_mandatory_reason,
@@ -310,6 +323,18 @@ pub enum DomainError {
     /// Règle d'alerte incohérente.
     #[error("règle d'alerte invalide: {0}")]
     InvalidAlertRule(String),
+    /// Granularité analytique inconnue (`daily` ou `monthly`).
+    #[error("granularité analytique invalide (attendu daily ou monthly): {0}")]
+    InvalidAnalyticsGranularity(String),
+    /// Critère de tri analytique inconnu (`revenue` ou `quantity`).
+    #[error("critère de tri analytique invalide (attendu revenue ou quantity): {0}")]
+    InvalidAnalyticsSort(String),
+    /// Plage de dates analytique invalide.
+    #[error("période analytique invalide: {0}")]
+    InvalidAnalyticsDateRange(String),
+    /// Paramètre analytique hors bornes.
+    #[error("paramètre analytique invalide: {0}")]
+    InvalidAnalyticsParameter(String),
     /// Mot de passe non conforme à `PasswordPolicy`.
     #[error("mot de passe non conforme: {0}")]
     WeakPassword(String),

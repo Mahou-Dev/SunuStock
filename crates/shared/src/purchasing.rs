@@ -9,6 +9,10 @@ const fn default_vat_rate_bps() -> i16 {
     1800
 }
 
+const fn default_lead_time_days() -> i16 {
+    7
+}
+
 // =============================================================================
 // Fournisseurs (`suppliers`)
 // =============================================================================
@@ -46,6 +50,9 @@ pub struct SupplierDto {
     /// Délai de paiement contractuel en jours (`>= 0`).
     #[cfg_attr(feature = "openapi", schema(example = 30))]
     pub payment_terms_days: i16,
+    /// Délai moyen de livraison fournisseur en jours (`0..=365`, défaut `7`).
+    #[cfg_attr(feature = "openapi", schema(example = 5))]
+    pub lead_time_days: i16,
     /// Statut actif du fournisseur (`false` si archivé).
     pub is_active: bool,
     /// Date de création UTC.
@@ -92,6 +99,10 @@ pub struct CreateSupplierRequest {
     #[cfg_attr(feature = "openapi", schema(example = 30))]
     #[serde(default)]
     pub payment_terms_days: i16,
+    /// Délai moyen de livraison fournisseur en jours (`0..=365`, défaut `7`).
+    #[cfg_attr(feature = "openapi", schema(example = 5))]
+    #[serde(default = "default_lead_time_days")]
+    pub lead_time_days: i16,
 }
 
 /// Requête de modification partielle d'un fournisseur (`PATCH /api/v1/suppliers/{id}`).
@@ -135,6 +146,9 @@ pub struct UpdateSupplierRequest {
     /// Nouveau délai de paiement en jours (`>= 0`, optionnel).
     #[serde(default)]
     pub payment_terms_days: Option<i16>,
+    /// Nouveau délai moyen de livraison en jours (`0..=365`, optionnel).
+    #[serde(default)]
+    pub lead_time_days: Option<i16>,
     /// Active ou désactive explicitement le fournisseur (optionnel).
     #[serde(default)]
     pub is_active: Option<bool>,

@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH sale_events AS (\n            SELECT\n                CASE WHEN $5::TEXT = 'monthly'\n                    THEN DATE_TRUNC('month', s.sold_at AT TIME ZONE 'Africa/Dakar')::DATE\n                    ELSE (s.sold_at AT TIME ZONE 'Africa/Dakar')::DATE\n                END AS bucket_date,\n                sl.line_total_centimes::BIGINT AS gross_ttc,\n                0::BIGINT AS returns_ttc,\n                sl.line_total_centimes::BIGINT AS signed_ttc,\n                DIV(sl.line_total_centimes::NUMERIC * 10000 + DIV(10000 + sl.vat_rate_bps, 2), 10000 + sl.vat_rate_bps)::BIGINT AS signed_ht,\n                s.id AS sale_doc_id,\n                NULL::UUID AS return_doc_id\n            FROM sales s\n            JOIN sale_lines sl ON sl.sale_id = s.id\n            WHERE s.status <> 'returned'::sale_status\n              AND s.sold_at >= $1::TIMESTAMPTZ\n              AND s.sold_at < $2::TIMESTAMPTZ\n              AND ($3::BOOL = FALSE OR s.warehouse_id = ANY($4::UUID[]))\n              AND ($6::UUID IS NULL OR s.seller_id = $6::UUID)\n\n            UNION ALL\n\n            SELECT\n                CASE WHEN $5::TEXT = 'monthly'\n                    THEN DATE_TRUNC('month', m.occurred_at AT TIME ZONE 'Africa/Dakar')::DATE\n                    ELSE (m.occurred_at AT TIME ZONE 'Africa/Dakar')::DATE\n                END AS bucket_date,\n                0::BIGINT AS gross_ttc,\n                ret_calc.ret_ttc AS returns_ttc,\n                -ret_calc.ret_ttc AS signed_ttc,\n                -(DIV(ret_calc.ret_ttc::NUMERIC * 10000 + DIV(10000 + ret_calc.vat_bps, 2), 10000 + ret_calc.vat_bps)::BIGINT) AS signed_ht,\n                NULL::UUID AS sale_doc_id,\n                m.id AS return_doc_id\n            FROM stock_movements m\n            JOIN products p ON p.id = m.product_id\n            LEFT JOIN sales s_ref ON s_ref.id = m.reference_id\n            LEFT JOIN LATERAL (\n                SELECT\n                    COALESCE(SUM(sl.line_total_centimes), 0)::BIGINT AS total_ttc,\n                    COALESCE(SUM(sl.quantity), 0)::NUMERIC AS total_qty,\n                    MAX(sl.vat_rate_bps)::SMALLINT AS vat_bps\n                FROM sale_lines sl\n                WHERE sl.sale_id = m.reference_id\n                  AND sl.product_id = m.product_id\n            ) sl_ref ON m.reference_id IS NOT NULL\n            CROSS JOIN LATERAL (\n                SELECT\n                    CASE\n                        WHEN m.unit_price_centimes IS NOT NULL THEN ROUND(m.quantity * m.unit_price_centimes::NUMERIC)::BIGINT\n                        WHEN COALESCE(sl_ref.total_qty, 0) > 0 THEN ROUND((m.quantity * sl_ref.total_ttc::NUMERIC) / sl_ref.total_qty)::BIGINT\n                        ELSE ROUND(m.quantity * p.sale_price_centimes::NUMERIC)::BIGINT\n                    END AS ret_ttc,\n                    COALESCE(sl_ref.vat_bps, p.vat_rate_bps) AS vat_bps\n            ) ret_calc\n            WHERE m.movement_type = 'customer_return'::movement_type\n              AND (s_ref.id IS NULL OR s_ref.status <> 'returned'::sale_status)\n              AND m.occurred_at >= $1::TIMESTAMPTZ\n              AND m.occurred_at < $2::TIMESTAMPTZ\n              AND ($3::BOOL = FALSE OR m.warehouse_id = ANY($4::UUID[]))\n              AND ($6::UUID IS NULL OR COALESCE(s_ref.seller_id, m.user_id) = $6::UUID)\n        )\n        SELECT\n            bucket_date AS \"bucket_date!: NaiveDate\",\n            COALESCE(SUM(gross_ttc), 0)::BIGINT AS \"gross_sales_ttc!: i64\",\n            COALESCE(SUM(returns_ttc), 0)::BIGINT AS \"returns_deducted_ttc!: i64\",\n            COALESCE(SUM(signed_ttc), 0)::BIGINT AS \"revenue_ttc!: i64\",\n            COALESCE(SUM(signed_ht), 0)::BIGINT AS \"revenue_ht!: i64\",\n            COALESCE(SUM(signed_ttc - signed_ht), 0)::BIGINT AS \"vat!: i64\",\n            COUNT(DISTINCT sale_doc_id)::BIGINT AS \"sale_count!: i64\",\n            COUNT(DISTINCT return_doc_id)::BIGINT AS \"return_count!: i64\"\n        FROM sale_events\n        GROUP BY bucket_date\n        ORDER BY bucket_date ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bucket_date!: NaiveDate",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "gross_sales_ttc!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "returns_deducted_ttc!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "revenue_ttc!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "revenue_ht!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "vat!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "sale_count!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "return_count!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "UuidArray",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e17c819da39f6cfe96ced2ccd3cd0ba153d61662ca897a14c6be8231300dc7e4"
+}

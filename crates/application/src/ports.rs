@@ -16,6 +16,13 @@ pub use crate::alert_ports::{
     OutboxProcessSummary, RecipientResolver, ResolvedRecipient, SmsMessage, SmsSender,
     SweepSummary,
 };
+pub use crate::analytics_ports::{
+    AnalyticsRepository, AnalyticsScope, DormantProductsQuery, MarginQuery, RawCategoryMarginRow,
+    RawDailyProductMovement, RawDormantProductRow, RawMarginBucketRow, RawMarginProjection,
+    RawReorderCandidate, RawReorderDataset, RawSalesBucketRow, RawStockValueProjection,
+    RawSummaryMetrics, RawTopProductRow, ReorderForecastQuery, SalesSeriesQuery, StockValueQuery,
+    SummaryMetricsQuery, TopProductsQuery,
+};
 pub use crate::audit_ports::{
     AuditCursor, AuditExportFilter, AuditListQuery, AuditLogRepository, AuditPage,
     AuditQueryRepository, AuditRecordView, CSV_EXPORT_BATCH_SIZE, DEFAULT_AUDIT_LIMIT,
