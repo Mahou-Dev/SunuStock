@@ -1,0 +1,204 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT\n                    po.order_number AS \"order_number!\",\n                    po.status::TEXT AS \"status!\",\n                    s.code AS \"supplier_code!\",\n                    s.name AS \"supplier_name!\",\n                    w.code AS \"warehouse_code!\",\n                    w.name AS \"warehouse_name!\",\n                    (SELECT COUNT(*) FROM purchase_order_lines pol WHERE pol.purchase_order_id = po.id)::BIGINT AS \"line_count!\",\n                    po.subtotal_centimes AS \"subtotal_centimes!\",\n                    po.vat_centimes AS \"vat_centimes!\",\n                    po.total_centimes AS \"total_centimes!\",\n                    u.full_name AS \"created_by_name!\",\n                    po.created_at AS \"created_at!\",\n                    po.validated_at AS \"validated_at?\",\n                    po.received_at AS \"received_at?\",\n                    po.settled_at AS \"settled_at?\",\n                    po.cancelled_at AS \"cancelled_at?\"\n                FROM purchase_orders po\n                JOIN suppliers s ON s.id = po.supplier_id\n                JOIN warehouses w ON w.id = po.warehouse_id\n                JOIN users u ON u.id = po.created_by\n                WHERE ($1::TIMESTAMPTZ IS NULL OR po.created_at >= $1::TIMESTAMPTZ)\n                  AND ($2::TIMESTAMPTZ IS NULL OR po.created_at < $2::TIMESTAMPTZ)\n                  AND ($3::BOOL = FALSE OR po.warehouse_id = ANY($4::UUID[]))\n                  AND ($5::UUID IS NULL OR po.supplier_id = $5::UUID)\n                  AND ($6::TEXT IS NULL OR po.status::TEXT = $6::TEXT)\n                ORDER BY po.created_at DESC, po.id DESC\n                LIMIT $7::BIGINT\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "order_number!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "order_number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "supplier_code!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "supplier_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "warehouse_code!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "warehouse_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "line_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "subtotal_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "subtotal_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "vat_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "vat_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "total_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "total_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "full_name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "validated_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "validated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "received_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "settled_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "settled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "cancelled_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "cancelled_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "UuidArray",
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "ab96aaf06030b89bd554224e47f7cd8a0811938335e800dd0cddffef2b10f828"
+}

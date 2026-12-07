@@ -27,7 +27,7 @@ sunustock-shared = { version = "0.1.0", path = "crates/shared" }
 # Web & async runtime
 axum = { version = "0.8", features = ["multipart"] }
 bytes = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "fs"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "sync", "time", "fs"] }
 tokio-stream = "0.1"
 tokio-util = "0.7"
 tokio-cron-scheduler = "0.15"
@@ -92,6 +92,12 @@ proptest = "1"
 uuid = { version = "1", features = ["v7", "v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
+
+# Exports PDF & Excel (P12)
+printpdf = { version = "0.13.1", default-features = false }
+lopdf = { version = "0.48.0", default-features = false }
+rust_xlsxwriter = { version = "0.105.0", features = ["constant_memory", "chrono"] }
+calamine = { version = "0.40.0", features = ["chrono"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

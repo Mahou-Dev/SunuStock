@@ -9,19 +9,21 @@ use sunustock_api::{
 };
 use sunustock_application::{
     AlertService, AnalyticsService, AuditService, AuthService, CatalogService, HealthService,
-    PurchasingService, StockService, TokenService, UnavailablePaymentStatusProvider,
+    PurchasingService, ReportService, ReportServiceConfig, StockService, TokenService,
+    UnavailablePaymentStatusProvider,
 };
 #[cfg(feature = "pq-experimental")]
 use sunustock_infrastructure::MlDsa65TokenService;
 use sunustock_infrastructure::{
-    AppConfig, Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository, PgAuditLogRepository,
-    PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository, PgPool,
-    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
-    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
-    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
-    SystemClock, TokenSigningMode, build_pq_tls_server_config_from_files, create_pool_lazy,
-    init_tracing, install_pq_crypto_provider,
+    AppConfig, Argon2PasswordHasher, CompositeReportRenderer, ImagePhotoProcessor, JwtTokenService,
+    LocalDiskFileStorage, PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository,
+    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository,
+    PgNotificationOutboxRepository, PgPool, PgProductRepository, PgPurchaseOrderRepository,
+    PgPurchasingUnitOfWork, PgRecipientResolver, PgRefreshTokenRepository, PgReportQueryRepository,
+    PgStockRepository, PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository,
+    PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock,
+    TokenSigningMode, build_pq_tls_server_config_from_files, create_pool_lazy, init_tracing,
+    install_pq_crypto_provider,
 };
 use tokio::net::TcpListener;
 
@@ -163,6 +165,29 @@ fn build_analytics_service(pool: &PgPool) -> AnalyticsService {
     )
 }
 
+fn build_report_service(
+    pool: &PgPool,
+    config: &AppConfig,
+    analytics: &AnalyticsService,
+) -> ReportService {
+    let report_config = ReportServiceConfig {
+        max_pdf_rows: config.report_max_pdf_rows,
+        max_xlsx_rows: config.report_max_xlsx_rows,
+        max_concurrent_reports: config.report_max_concurrent,
+        company_profile: config.company_profile.clone(),
+        ..ReportServiceConfig::default()
+    };
+    ReportService::new(
+        Arc::new(PgReportQueryRepository::new(pool.clone())),
+        Arc::new(CompositeReportRenderer::new()),
+        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        analytics.clone(),
+        Arc::new(SystemClock),
+        report_config,
+    )
+}
+
 async fn run_create_admin(cli_args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     install_pq_crypto_provider();
     let config = AppConfig::from_env()?;
@@ -206,11 +231,12 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let audit_service = build_audit_service(&pool);
     let alert_service = build_alert_service(&pool);
     let analytics_service = build_analytics_service(&pool);
+    let report_service = build_report_service(&pool, &config, &analytics_service);
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
 
-    let router = build_router(AppState::new(
+    let state = AppState::new(
         health_service,
         auth_service,
         catalog_service,
@@ -220,7 +246,10 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         alert_service,
         analytics_service,
         security_cfg,
-    ));
+    )
+    .with_reports(report_service);
+
+    let router = build_router(state);
 
     let addr = config.socket_addr();
     let listener = TcpListener::bind(addr).await?;

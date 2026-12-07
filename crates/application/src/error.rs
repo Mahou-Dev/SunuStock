@@ -44,6 +44,14 @@ pub enum AppError {
         /// Motif explicite.
         message: String,
     },
+    /// Service temporairement saturé (ex. concurrence d'exports PDF/XLSX) (503).
+    #[error(
+        "service temporairement surchargé, veuillez réessayer dans {retry_after_seconds} secondes"
+    )]
+    ServiceOverloaded {
+        /// Délai conseillé avant réessai (`Retry-After` en secondes).
+        retry_after_seconds: u32,
+    },
     /// Erreur technique interne (500 — détail jamais exposé tel quel au client).
     #[error("erreur interne: {0}")]
     Internal(String),

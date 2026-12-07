@@ -1,0 +1,180 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                SELECT\n                    p.sku AS \"sku!\",\n                    p.barcode AS \"barcode?\",\n                    p.name AS \"name!\",\n                    c.name AS \"category_name!\",\n                    p.unit::TEXT AS \"unit!\",\n                    p.allow_fractional AS \"allow_fractional!\",\n                    p.is_perishable AS \"is_perishable!\",\n                    p.avg_purchase_price_centimes AS \"cump_centimes!\",\n                    p.sale_price_centimes AS \"sale_price_centimes!\",\n                    p.vat_rate_bps AS \"vat_rate_bps!\",\n                    (p.min_stock_threshold * 1000)::BIGINT AS \"min_stock_threshold_millis!\",\n                    COALESCE(SUM(sl.quantity * 1000)::BIGINT, 0)::BIGINT AS \"total_quantity_millis!\",\n                    COALESCE(ROUND(SUM(sl.quantity) * p.avg_purchase_price_centimes)::BIGINT, 0)::BIGINT AS \"stock_value_centimes!\",\n                    p.is_archived AS \"is_archived!\",\n                    p.created_at AS \"created_at!\"\n                FROM products p\n                JOIN categories c ON c.id = p.category_id\n                LEFT JOIN (\n                    stock_levels sl\n                    JOIN warehouses w\n                      ON w.id = sl.warehouse_id\n                     AND w.is_active = TRUE\n                     AND w.deleted_at IS NULL\n                ) ON sl.product_id = p.id\n                  AND ($1::BOOL = FALSE OR sl.warehouse_id = ANY($2::UUID[]))\n                WHERE p.deleted_at IS NULL\n                  AND ($3::BOOL = TRUE OR p.is_archived = FALSE)\n                  AND ($4::UUID IS NULL OR p.category_id = $4::UUID)\n                GROUP BY p.id, c.name\n                ORDER BY p.sku ASC\n                LIMIT $5::BIGINT\n                ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sku!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "barcode?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "barcode"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "unit!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "allow_fractional!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "allow_fractional"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "is_perishable!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "is_perishable"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "cump_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "avg_purchase_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "sale_price_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sale_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "vat_rate_bps!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "vat_rate_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "min_stock_threshold_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "total_quantity_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "stock_value_centimes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "is_archived!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "is_archived"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray",
+        "Bool",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "e6d1fab8d7f1ee1f6ebf9d9b7929e18864b4c11be5bb658468ff9fb843b01e60"
+}

@@ -245,12 +245,14 @@ async fn query_stock_status_counts(
 // Top produits vendus
 // =============================================================================
 
+#[allow(clippy::too_many_arguments)]
 async fn query_top_products(
     pool: &PgPool,
     prev_start_utc: DateTime<Utc>,
     curr_start_utc: DateTime<Utc>,
     curr_end_utc: DateTime<Utc>,
-    wh_id: Option<Uuid>,
+    filter_wh: bool,
+    wh_ids: &[Uuid],
     sort_by: &str,
     limit: i64,
 ) -> Result<Vec<RawTopProductRow>, AppError> {
@@ -266,7 +268,7 @@ async fn query_top_products(
             FROM sale_lines sl
             JOIN sales s ON s.id = sl.sale_id
             WHERE s.status <> 'returned'::sale_status AND s.sold_at >= $1::TIMESTAMPTZ AND s.sold_at < $3::TIMESTAMPTZ
-              AND ($4::UUID IS NULL OR s.warehouse_id = $4::UUID)
+              AND ($4::BOOL = FALSE OR s.warehouse_id = ANY($5::UUID[]))
             UNION ALL
             SELECT
                 m.product_id, (m.occurred_at >= $2::TIMESTAMPTZ AND m.occurred_at < $3::TIMESTAMPTZ) AS is_current,
@@ -294,7 +296,7 @@ async fn query_top_products(
             WHERE m.movement_type = 'customer_return'::movement_type
               AND (s_ref.id IS NULL OR s_ref.status <> 'returned'::sale_status)
               AND m.occurred_at >= $1::TIMESTAMPTZ AND m.occurred_at < $3::TIMESTAMPTZ
-              AND ($4::UUID IS NULL OR m.warehouse_id = $4::UUID)
+              AND ($4::BOOL = FALSE OR m.warehouse_id = ANY($5::UUID[]))
         ),
         agg AS (
             SELECT product_id,
@@ -317,10 +319,10 @@ async fn query_top_products(
             a.prev_qty AS "prev_qty!: i64", a.prev_ttc AS "prev_ttc!: i64", a.prev_ht AS "prev_ht!: i64"
         FROM agg a
         JOIN products p ON p.id = a.product_id JOIN categories c ON c.id = p.category_id
-        ORDER BY CASE WHEN $5::TEXT = 'quantity' THEN a.curr_qty ELSE a.curr_ttc END DESC, a.curr_ttc DESC, p.sku ASC
-        LIMIT $6::BIGINT
+        ORDER BY CASE WHEN $6::TEXT = 'quantity' THEN a.curr_qty ELSE a.curr_ttc END DESC, a.curr_ttc DESC, p.sku ASC
+        LIMIT $7::BIGINT
         "#,
-        prev_start_utc, curr_start_utc, curr_end_utc, wh_id, sort_by, limit
+        prev_start_utc, curr_start_utc, curr_end_utc, filter_wh, wh_ids, sort_by, limit
     )
     .fetch_all(pool)
     .await
@@ -1159,7 +1161,7 @@ impl AnalyticsRepository for PgAnalyticsRepository {
                 .range
                 .end_exclusive_utc()
                 .map_err(|e| AppError::Internal(e.to_string()))?;
-            let wh_id = query.warehouse_id.map(WarehouseId::as_uuid);
+            let (filter_wh, wh_ids) = to_warehouse_filter(query.allowed_warehouses.as_ref());
             let limit_i64 = i64::try_from(query.limit).unwrap_or(10);
 
             query_top_products(
@@ -1167,7 +1169,8 @@ impl AnalyticsRepository for PgAnalyticsRepository {
                 prev_start_utc,
                 curr_start_utc,
                 curr_end_utc,
-                wh_id,
+                filter_wh,
+                &wh_ids,
                 query.sort_by.as_str(),
                 limit_i64,
             )

@@ -1,0 +1,181 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH balances AS (\n            SELECT\n                m.warehouse_id,\n                m.product_id,\n                m.batch_id,\n                SUM(m.quantity) AS qty\n            FROM stock_movements m\n            WHERE m.occurred_at < $5::TIMESTAMPTZ\n              AND ($1::BOOL = FALSE OR m.warehouse_id = ANY($2::UUID[]))\n            GROUP BY m.warehouse_id, m.product_id, m.batch_id\n            HAVING SUM(m.quantity) > 0\n        )\n        SELECT\n            w.id AS \"warehouse_id!\",\n            w.code AS \"warehouse_code!\",\n            w.name AS \"warehouse_name!\",\n            c.id AS \"category_id!\",\n            c.name AS \"category_name!\",\n            p.id AS \"product_id!\",\n            p.sku AS \"sku!\",\n            p.name AS \"product_name!\",\n            p.unit::TEXT AS \"unit!\",\n            pb.batch_number AS \"batch_number?\",\n            pb.expiry_date AS \"expiry_date?\",\n            (pb.id IS NOT NULL AND pb.expiry_date IS NOT NULL AND pb.expiry_date < $6::DATE) AS \"is_expired!\",\n            (b.qty * 1000)::BIGINT AS \"quantity_millis!\",\n            p.avg_purchase_price_centimes AS \"cump_centimes!\",\n            ROUND(b.qty * p.avg_purchase_price_centimes)::BIGINT AS \"stock_value_centimes!\"\n        FROM balances b\n        JOIN warehouses w\n            ON w.id = b.warehouse_id\n           AND w.is_active = TRUE\n           AND w.deleted_at IS NULL\n        JOIN products p\n            ON p.id = b.product_id\n           AND p.is_archived = FALSE\n           AND p.deleted_at IS NULL\n        JOIN categories c ON c.id = p.category_id\n        LEFT JOIN product_batches pb ON pb.id = b.batch_id\n        WHERE ($3::UUID IS NULL OR p.category_id = $3::UUID)\n        ORDER BY w.code ASC, c.name ASC, p.sku ASC, pb.expiry_date ASC NULLS LAST, pb.batch_number ASC NULLS LAST\n        LIMIT $4::BIGINT\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "warehouse_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "warehouse_code!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "warehouse_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "warehouses",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "category_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "product_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sku!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "product_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "unit!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "batch_number?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "product_batches",
+            "name": "batch_number"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "expiry_date?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "product_batches",
+            "name": "expiry_date"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "is_expired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "quantity_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "cump_centimes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "avg_purchase_price_centimes"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "stock_value_centimes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray",
+        "Uuid",
+        "Int8",
+        "Timestamptz",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      true,
+      null,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "76ef2af1ce4c087fb2f54786d3a062c5814103dfa79e1d8097a016e52a02264c"
+}

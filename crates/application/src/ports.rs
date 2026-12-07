@@ -44,6 +44,11 @@ pub use crate::purchasing_ports::{
     SupplierListQuery, SupplierPage, SupplierRepository, UnavailablePaymentStatusProvider,
     UpdatePurchaseOrderCommand, ValidatePurchaseOrderCommand,
 };
+pub use crate::report_ports::{
+    AnalyticsExportModel, InventorySnapshotQuery, ProductsExportQuery, PurchaseOrderSnapshot,
+    PurchaseOrdersExportQuery, RenderedReport, ReportQueryRepository, ReportRenderer,
+    StockMovementsExportQuery,
+};
 pub use crate::stock_ports::{
     CancelInventoryCommand, CancelTransferCommand, CreateSaleCommand, CreateTransferCommand,
     DEFAULT_STOCK_MOVEMENTS_LIMIT, DomainEventOutboxConsumer, DomainEventPublisher,
