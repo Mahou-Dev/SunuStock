@@ -41,11 +41,6 @@ CREATE INDEX idx_sales_sold_at_wh_valid
     ON sales (sold_at DESC, warehouse_id)
     WHERE status <> 'returned';
 
--- Accélère la détection des produits dormants (`MAX(occurred_at)` sur sorties négatives par produit × dépôt)
-CREATE INDEX idx_stock_movements_outflow_prod_wh_date
-    ON stock_movements (product_id, warehouse_id, occurred_at DESC)
-    WHERE quantity < 0;
-
 -- Accélère la déduction des retours client à leur date `occurred_at` (`Amendement 4`) sans pénaliser les ventes
 CREATE INDEX idx_stock_movements_customer_return_date
     ON stock_movements (occurred_at DESC, warehouse_id, product_id)

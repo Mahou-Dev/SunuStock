@@ -3,7 +3,6 @@
 
 DROP INDEX IF EXISTS idx_purchase_order_lines_product_po;
 DROP INDEX IF EXISTS idx_stock_movements_customer_return_date;
-DROP INDEX IF EXISTS idx_stock_movements_outflow_prod_wh_date;
 DROP INDEX IF EXISTS idx_sales_sold_at_wh_valid;
 
 CREATE OR REPLACE VIEW v_daily_sales AS
