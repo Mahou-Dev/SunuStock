@@ -541,22 +541,29 @@ BEGIN
     -- 8. Règles d'alertes, alertes ouvertes (seuil bas + péremption J-7 / J-30) & Outbox
     -- -------------------------------------------------------------------------
     v_rule_id := '01930000-0000-7000-8900-000000000001';
-    INSERT INTO alert_rules (id, rule_type, category_id, warehouse_id, min_threshold, days_before_expiry, channels, recipients) VALUES
-        (v_rule_id, 'low_stock', v_subcats[1], v_wh_store_id, 20.000, NULL,
-         ARRAY['email'::notification_channel, 'sms'::notification_channel],
-         ARRAY['gestionnaire@sunustock.sn', '+221771001002']),
-        ('01930000-0000-7000-8900-000000000002', 'expiry', v_subcats[10], NULL, NULL, 7,
-         ARRAY['email'::notification_channel],
-         ARRAY['gestionnaire@sunustock.sn', 'admin@sunustock.sn']);
+    INSERT INTO alert_rules (
+        id, rule_type, category_id, warehouse_id, min_threshold,
+        expiry_warning_days, expiry_critical_days, channels, recipient_roles, recipient_user_ids
+    ) VALUES
+        (v_rule_id, 'low_stock', v_subcats[1], v_wh_store_id, 20.000,
+         NULL, NULL,
+         ARRAY['email'::notification_channel, 'sms'::notification_channel, 'in_app'::notification_channel],
+         ARRAY['admin'::user_role, 'stock_manager'::user_role],
+         ARRAY[]::UUID[]),
+        ('01930000-0000-7000-8900-000000000002', 'expiry', v_subcats[10], NULL, NULL,
+         30, 7,
+         ARRAY['email'::notification_channel, 'in_app'::notification_channel],
+         ARRAY['admin'::user_role, 'stock_manager'::user_role],
+         ARRAY[]::UUID[]);
 
     -- Alerte seuil bas ouverte sur le produit #1 (Ciment sous seuil à Boucotte)
     v_alert_id := '01930000-0000-7000-8910-000000000001';
     INSERT INTO alerts (id, alert_rule_id, alert_type, severity, status, product_id, warehouse_id, deduplication_key, message)
     VALUES (
-        v_alert_id, v_rule_id, 'low_stock', 'critical', 'open',
+        v_alert_id, v_rule_id, 'low_stock', 'warning', 'open',
         v_products[1], v_wh_store_id,
         format('low_stock:%s:%s', v_products[1], v_wh_store_id),
-        'Stock sous seuil minimum pour Ciment Portland au Magasin Principal Boucotte'
+        'Stock bas pour Ciment Portland au Magasin Principal Boucotte'
     );
 
     -- Alerte péremption J-7 ouverte sur le lot #91 (Colle expirant dans 5 jours)
@@ -564,17 +571,25 @@ BEGIN
     VALUES (
         '01930000-0000-7000-8910-000000000002',
         '01930000-0000-7000-8900-000000000002',
-        'expiry', 'critical', 'open',
+        'expiry_j7', 'critical', 'open',
         v_products[91], v_wh_store_id,
         '01930000-0000-7000-8500-000000000091',
-        'expiry_j7:01930000-0000-7000-8500-000000000091',
+        format('expiry_j7:%s:%s:01930000-0000-7000-8500-000000000091', v_products[91], v_wh_store_id),
         'Lot LOT-2026-091-A expire dans 5 jours (alerte J-7)'
     );
 
-    INSERT INTO notification_outbox (alert_id, channel, recipient, payload, status) VALUES
+    INSERT INTO notification_outbox (alert_id, channel, recipient, payload, status, idempotency_key) VALUES
         (v_alert_id, 'email', 'gestionnaire@sunustock.sn',
-         jsonb_build_object('subject', '[SunuStock] Alerte stock bas', 'product_sku', 'SUNU-01-001', 'warehouse', 'MAG-BOUCOTTE'),
-         'pending');
+         jsonb_build_object(
+             'alert_type', 'low_stock',
+             'severity', 'warning',
+             'product_sku', 'SUNU-01-001',
+             'product_name', 'Ciment Portland CEM II 32.5R 50kg',
+             'warehouse_name', 'Magasin Principal Boucotte',
+             'message', 'Stock bas pour Ciment Portland au Magasin Principal Boucotte'
+         ),
+         'pending',
+         format('alert:%s:email:gestionnaire@sunustock.sn', v_alert_id));
 
     -- -------------------------------------------------------------------------
     -- 9. Entrées initiales audit_log chaînées SHA-256

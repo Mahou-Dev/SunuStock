@@ -31,7 +31,8 @@ services:
       MP_SMTP_BIND_ADDR: 0.0.0.0:1025
       MP_UI_BIND_ADDR: 0.0.0.0:8025
     ports:
-      # Interface web Mailpit uniquement sur loopback (SMTP 1025 reste interne au réseau)
+      # Interface web Mailpit + SMTP sur loopback uniquement (permet tests locaux et démo worker)
+      - "127.0.0.1:${SMTP_PORT:-1025}:1025"
       - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
@@ -72,6 +73,45 @@ services:
       WAVE_BASE_URL: ${WAVE_BASE_URL:-https://sandbox.wave.com}
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - sunustock-net
+
+  worker:
+    image: sunustock/worker:local
+    container_name: sunustock-worker
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-5}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET doit être défini dans .env}
+      RUST_LOG: ${RUST_LOG:-info,sunustock_worker=debug}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-alertes@sunustock.sn}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      SMS_PROVIDER: ${SMS_PROVIDER:-console}
+      SMS_API_URL: ${SMS_API_URL:-http://127.0.0.1:9001/sandbox/sms}
+      SMS_API_KEY: ${SMS_API_KEY:-}
+      SMS_SENDER_ID: ${SMS_SENDER_ID:-SunuStock}
+      SMS_DAILY_LIMIT_PER_RECIPIENT: ${SMS_DAILY_LIMIT_PER_RECIPIENT:-20}
+      WORKER_SWEEP_CRON: ${WORKER_SWEEP_CRON:-0 0 7 * * *}
     read_only: true
     cap_drop:
       - ALL
