@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AuthService, CatalogService, Clock, HealthService, PurchasingService, StockService,
-    UnavailablePaymentStatusProvider,
+    AuditService, AuthService, CatalogService, Clock, HealthService, PurchasingService,
+    StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
@@ -60,7 +60,6 @@ fn build_test_app(
             std::env::temp_dir().join("sunustock-auth-test-media"),
         )),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let purchasing = PurchasingService::new(
@@ -68,7 +67,6 @@ fn build_test_app(
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let stock = StockService::new(
@@ -79,10 +77,12 @@ fn build_test_app(
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock.clone(),
     );
+    let audit_repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
+    let audit = AuditService::new(audit_repo.clone(), audit_repo.clone(), clock.clone());
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        audit_repo,
         Arc::new(Argon2PasswordHasher::owasp_default()),
         Arc::new(tokens),
         clock,
@@ -105,6 +105,7 @@ fn build_test_app(
         catalog,
         purchasing,
         stock,
+        audit,
         security,
     ));
     Ok((router, auth))
@@ -358,7 +359,7 @@ async fn full_auth_lifecycle_rotation_reuse_logout_and_no_secret_leak(
     );
 
     let reuse_logged: i64 = sqlx::query_scalar!(
-        "SELECT COUNT(*) AS \"count!\" FROM audit_log WHERE action = 'AUTH_REFRESH_REUSE_DETECTED'"
+        "SELECT COUNT(*) AS \"count!\" FROM audit_log WHERE action = 'auth.refresh.reuse_detected'"
     )
     .fetch_one(&pool)
     .await?;

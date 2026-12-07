@@ -580,9 +580,9 @@ BEGIN
     -- 9. Entrées initiales audit_log chaînées SHA-256
     -- -------------------------------------------------------------------------
     INSERT INTO audit_log (actor_id, actor_ip, action, resource_type, resource_id, after_state) VALUES
-        (v_admin_id, '127.0.0.1'::INET, 'SEED_INITIALIZED', 'system', NULL,
+        (v_admin_id, '127.0.0.1'::INET, 'system.seed_initialized', 'system', NULL,
          jsonb_build_object('store', 'Quincaillerie SunuStock Ziguinchor', 'products', 150, 'categories', 20, 'suppliers', 8)),
-        (v_admin_id, '127.0.0.1'::INET, 'PO_SETTLED', 'purchase_order', v_po_id,
+        (v_admin_id, '127.0.0.1'::INET, 'purchase_order.settled', 'purchase_order', v_po_id,
          jsonb_build_object('status', 'settled', 'wave_reference', 'WAVE-SBX-2026-0001'));
 
     IF NOT verify_audit_log_chain() THEN

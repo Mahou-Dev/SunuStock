@@ -8,6 +8,7 @@ mod transfers_inventories;
 
 pub use reads::{PgInventoryRepository, PgOutboxConsumer, PgStockRepository, PgTransferRepository};
 
+use crate::audit_repos::{AuditWriteFaultHook, insert_audit_event_in_tx};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -23,9 +24,9 @@ use sunustock_application::{
     ValidateInventoryCommand,
 };
 use sunustock_domain::{
-    BatchId, BatchNumber, BoxFuture, DomainError, DomainEvent, Lot, Money, MovementType, ProductId,
-    Quantity, SignedQuantity, StockMovementId, StockStatus, UserId, WarehouseId,
-    evaluate_lot_near_expiry,
+    AuditEvent, BatchId, BatchNumber, BoxFuture, DomainError, DomainEvent, Lot, Money,
+    MovementType, ProductId, Quantity, SignedQuantity, StockMovementId, StockStatus, UserId,
+    WarehouseId, evaluate_lot_near_expiry,
 };
 use sunustock_shared::{
     InventorySessionDto, SaleDto, StockMovementDto, StockMutationResponse, TransferDto,
@@ -42,6 +43,7 @@ pub struct PgStockUnitOfWork {
     pool: PgPool,
     transfer_mid_tx_hook: Option<StockMidTxHook>,
     inventory_validate_mid_tx_hook: Option<StockMidTxHook>,
+    audit_fault_hook: Option<AuditWriteFaultHook>,
 }
 
 impl PgStockUnitOfWork {
@@ -52,6 +54,7 @@ impl PgStockUnitOfWork {
             pool,
             transfer_mid_tx_hook: None,
             inventory_validate_mid_tx_hook: None,
+            audit_fault_hook: None,
         }
     }
 
@@ -68,12 +71,22 @@ impl PgStockUnitOfWork {
         self.inventory_validate_mid_tx_hook = Some(hook);
         self
     }
+
+    /// Attache un hook d'injection d'erreur d'audit (tests d'atomicité métier + audit).
+    #[must_use]
+    pub fn with_audit_fault_hook(mut self, hook: AuditWriteFaultHook) -> Self {
+        self.audit_fault_hook = Some(hook);
+        self
+    }
 }
 
 impl StockUnitOfWork for PgStockUnitOfWork {
     fn create_sale(&self, cmd: CreateSaleCommand) -> BoxFuture<'_, Result<SaleDto, AppError>> {
         let pool = self.pool.clone();
-        Box::pin(async move { mutations::execute_create_sale(&pool, cmd).await })
+        let audit_hook = self.audit_fault_hook.clone();
+        Box::pin(
+            async move { mutations::execute_create_sale(&pool, cmd, audit_hook.as_ref()).await },
+        )
     }
 
     fn record_output(
@@ -81,7 +94,10 @@ impl StockUnitOfWork for PgStockUnitOfWork {
         cmd: RecordOutputCommand,
     ) -> BoxFuture<'_, Result<StockMutationResponse, AppError>> {
         let pool = self.pool.clone();
-        Box::pin(async move { mutations::execute_record_output(&pool, cmd).await })
+        let audit_hook = self.audit_fault_hook.clone();
+        Box::pin(
+            async move { mutations::execute_record_output(&pool, cmd, audit_hook.as_ref()).await },
+        )
     }
 
     fn record_adjustment(
@@ -89,7 +105,10 @@ impl StockUnitOfWork for PgStockUnitOfWork {
         cmd: RecordAdjustmentCommand,
     ) -> BoxFuture<'_, Result<StockMutationResponse, AppError>> {
         let pool = self.pool.clone();
-        Box::pin(async move { mutations::execute_record_adjustment(&pool, cmd).await })
+        let audit_hook = self.audit_fault_hook.clone();
+        Box::pin(async move {
+            mutations::execute_record_adjustment(&pool, cmd, audit_hook.as_ref()).await
+        })
     }
 
     fn create_transfer(
@@ -98,8 +117,15 @@ impl StockUnitOfWork for PgStockUnitOfWork {
     ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
         let pool = self.pool.clone();
         let hook = self.transfer_mid_tx_hook.clone();
+        let audit_hook = self.audit_fault_hook.clone();
         Box::pin(async move {
-            transfers_inventories::execute_create_transfer(&pool, cmd, hook.as_ref()).await
+            transfers_inventories::execute_create_transfer(
+                &pool,
+                cmd,
+                hook.as_ref(),
+                audit_hook.as_ref(),
+            )
+            .await
         })
     }
 
@@ -109,8 +135,15 @@ impl StockUnitOfWork for PgStockUnitOfWork {
     ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
         let pool = self.pool.clone();
         let hook = self.transfer_mid_tx_hook.clone();
+        let audit_hook = self.audit_fault_hook.clone();
         Box::pin(async move {
-            transfers_inventories::execute_receive_transfer(&pool, cmd, hook.as_ref()).await
+            transfers_inventories::execute_receive_transfer(
+                &pool,
+                cmd,
+                hook.as_ref(),
+                audit_hook.as_ref(),
+            )
+            .await
         })
     }
 
@@ -119,7 +152,10 @@ impl StockUnitOfWork for PgStockUnitOfWork {
         cmd: CancelTransferCommand,
     ) -> BoxFuture<'_, Result<TransferDto, AppError>> {
         let pool = self.pool.clone();
-        Box::pin(async move { transfers_inventories::execute_cancel_transfer(&pool, cmd).await })
+        let audit_hook = self.audit_fault_hook.clone();
+        Box::pin(async move {
+            transfers_inventories::execute_cancel_transfer(&pool, cmd, audit_hook.as_ref()).await
+        })
     }
 
     fn open_inventory(
@@ -127,7 +163,10 @@ impl StockUnitOfWork for PgStockUnitOfWork {
         cmd: OpenInventoryCommand,
     ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
         let pool = self.pool.clone();
-        Box::pin(async move { transfers_inventories::execute_open_inventory(&pool, cmd).await })
+        let audit_hook = self.audit_fault_hook.clone();
+        Box::pin(async move {
+            transfers_inventories::execute_open_inventory(&pool, cmd, audit_hook.as_ref()).await
+        })
     }
 
     fn record_inventory_counts(
@@ -135,9 +174,11 @@ impl StockUnitOfWork for PgStockUnitOfWork {
         cmd: RecordInventoryCountsCommand,
     ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
         let pool = self.pool.clone();
-        Box::pin(
-            async move { transfers_inventories::execute_record_inventory_counts(&pool, cmd).await },
-        )
+        let audit_hook = self.audit_fault_hook.clone();
+        Box::pin(async move {
+            transfers_inventories::execute_record_inventory_counts(&pool, cmd, audit_hook.as_ref())
+                .await
+        })
     }
 
     fn validate_inventory(
@@ -146,8 +187,15 @@ impl StockUnitOfWork for PgStockUnitOfWork {
     ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
         let pool = self.pool.clone();
         let hook = self.inventory_validate_mid_tx_hook.clone();
+        let audit_hook = self.audit_fault_hook.clone();
         Box::pin(async move {
-            transfers_inventories::execute_validate_inventory(&pool, cmd, hook.as_ref()).await
+            transfers_inventories::execute_validate_inventory(
+                &pool,
+                cmd,
+                hook.as_ref(),
+                audit_hook.as_ref(),
+            )
+            .await
         })
     }
 
@@ -156,7 +204,10 @@ impl StockUnitOfWork for PgStockUnitOfWork {
         cmd: CancelInventoryCommand,
     ) -> BoxFuture<'_, Result<InventorySessionDto, AppError>> {
         let pool = self.pool.clone();
-        Box::pin(async move { transfers_inventories::execute_cancel_inventory(&pool, cmd).await })
+        let audit_hook = self.audit_fault_hook.clone();
+        Box::pin(async move {
+            transfers_inventories::execute_cancel_inventory(&pool, cmd, audit_hook.as_ref()).await
+        })
     }
 }
 
@@ -846,40 +897,16 @@ pub(super) async fn insert_outbox_events_in_tx(
     Ok(())
 }
 
-/// Écrit une entrée immuable chaînée dans `audit_log` (**toujours en dernier avant `COMMIT`**).
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn insert_audit_in_tx(
+/// Écrit un [`AuditEvent`] typé et rédigé dans `audit_log` (**toujours en dernier avant `COMMIT`**).
+pub(super) async fn insert_stock_audit_in_tx(
     tx: &mut Transaction<'_, Postgres>,
-    actor_id: Option<UserId>,
-    client_ip: Option<&str>,
-    action: &str,
-    resource_type: &str,
-    resource_id: Uuid,
-    before_state: Option<Value>,
-    after_state: Option<Value>,
+    fault_hook: Option<&AuditWriteFaultHook>,
+    event: &AuditEvent,
 ) -> Result<(), AppError> {
-    let ip_str = client_ip
-        .and_then(|raw| raw.trim().parse::<std::net::IpAddr>().ok())
-        .map(|ip| ip.to_string());
-    sqlx::query!(
-        r#"
-        INSERT INTO audit_log (
-            actor_id, actor_ip, action, resource_type, resource_id, before_state, after_state
-        )
-        VALUES ($1, $2::TEXT::INET, $3, $4, $5, $6, $7)
-        "#,
-        actor_id.map(UserId::as_uuid),
-        ip_str,
-        action,
-        resource_type,
-        resource_id,
-        before_state,
-        after_state
-    )
-    .execute(&mut **tx)
-    .await
-    .map_err(|err| AppError::Internal(format!("écriture audit_log stock: {err}")))?;
-    Ok(())
+    if let Some(hook) = fault_hook {
+        hook(event)?;
+    }
+    insert_audit_event_in_tx(tx, event).await
 }
 
 pub(super) fn map_stock_domain_error(err: &DomainError) -> AppError {

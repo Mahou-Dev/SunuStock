@@ -9,24 +9,26 @@ use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
 use sunustock_application::{
-    AppError, AuditLogRepository, AuthService, CancelInventoryCommand, CancelPurchaseOrderCommand,
-    CancelTransferCommand, CatalogService, CategoryRepository, CreatePurchaseOrderCommand,
-    CreateSaleCommand, CreateTransferCommand, FileStorage, HealthService, InventoryRepository,
-    LoadedFile, NewUserRecord, OpenInventoryCommand, PhotoProcessor, ProcessedPhoto,
-    ProductListQuery, ProductPage, ProductRepository, ProductWithStock, PurchaseOrderListQuery,
-    PurchaseOrderPage, PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork,
-    ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecordAdjustmentCommand,
-    RecordInventoryCountsCommand, RecordOutputCommand, RefreshTokenRepository,
-    SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage, StockMovementQuery,
-    StockRepository, StockScope, StockService, StockUnitOfWork, SupplierListQuery, SupplierPage,
-    SupplierRepository, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
-    UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
-    ValidatePurchaseOrderCommand, WarehouseAccessRepository,
+    AppError, AuditCursor, AuditExportFilter, AuditListQuery, AuditLogRepository, AuditPage,
+    AuditQueryRepository, AuditRecordView, AuditService, AuthService, CancelInventoryCommand,
+    CancelPurchaseOrderCommand, CancelTransferCommand, CatalogService, CategoryRepository,
+    CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand, FileStorage,
+    HealthService, InventoryRepository, LoadedFile, NewUserRecord, OpenInventoryCommand,
+    PhotoProcessor, ProcessedPhoto, ProductListQuery, ProductPage, ProductRepository,
+    ProductWithStock, PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository,
+    PurchasingService, PurchasingUnitOfWork, ReceivePurchaseOrderCommand, ReceiveTransferCommand,
+    RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand,
+    RefreshTokenRepository, SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage,
+    StockMovementQuery, StockRepository, StockScope, StockService, StockUnitOfWork,
+    SupplierListQuery, SupplierPage, SupplierRepository, TransferListFilter, TransferRepository,
+    UnavailablePaymentStatusProvider, UpdatePurchaseOrderCommand, UserRepository,
+    ValidateInventoryCommand, ValidatePurchaseOrderCommand, WarehouseAccessRepository,
 };
 use sunustock_domain::{
-    AuditEntry, Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, DomainError, Email,
-    InventorySessionId, Product, ProductId, PurchaseOrderId, ReadinessProbe, RefreshTokenRecord,
-    Role, Supplier, SupplierId, TransferId, UserAccount, UserId, WarehouseId,
+    AuditChainRow, AuditEvent, AuditEventId, Barcode, BoxFuture, Category, CategoryId,
+    CategoryUsageCounts, DomainError, Email, InventorySessionId, Product, ProductId,
+    PurchaseOrderId, ReadinessProbe, RefreshTokenRecord, Role, Supplier, SupplierId, TransferId,
+    UserAccount, UserId, WarehouseId,
 };
 use sunustock_infrastructure::{Argon2PasswordHasher, JwtTokenService, SystemClock};
 use sunustock_shared::{
@@ -75,7 +77,11 @@ impl UserRepository for NoopUsers {
     fn count_active_admins(&self) -> BoxFuture<'_, Result<i64, AppError>> {
         Box::pin(async { Ok(0) })
     }
-    fn create(&self, _: NewUserRecord) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn create(
+        &self,
+        _: NewUserRecord,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn update_login_state(
@@ -84,25 +90,50 @@ impl UserRepository for NoopUsers {
         _: i16,
         _: Option<DateTime<Utc>>,
         _: Option<DateTime<Utc>>,
+        _: &[AuditEvent],
     ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn update_password(&self, _: UserId, _: &str, _: bool) -> BoxFuture<'_, Result<(), AppError>> {
+    fn complete_login_success(
+        &self,
+        _: UserId,
+        _: DateTime<Utc>,
+        _: RefreshTokenRecord,
+        _: &[AuditEvent],
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn update_role(&self, _: UserId, _: Role) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn update_password(
+        &self,
+        _: UserId,
+        _: &str,
+        _: bool,
+        _: Option<DateTime<Utc>>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn update_role(
+        &self,
+        _: UserId,
+        _: Role,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update_active(&self, _: UserId, _: bool) -> BoxFuture<'_, Result<UserAccount, AppError>> {
+    fn update_active(
+        &self,
+        _: UserId,
+        _: bool,
+        _: Option<DateTime<Utc>>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<UserAccount, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
 }
 
 struct NoopTokens;
 impl RefreshTokenRepository for NoopTokens {
-    fn insert(&self, _: RefreshTokenRecord) -> BoxFuture<'_, Result<(), AppError>> {
-        Box::pin(async { Ok(()) })
-    }
     fn find_by_hash(&self, _: &str) -> BoxFuture<'_, Result<Option<RefreshTokenRecord>, AppError>> {
         Box::pin(async { Ok(None) })
     }
@@ -111,16 +142,32 @@ impl RefreshTokenRepository for NoopTokens {
         _: Uuid,
         _: RefreshTokenRecord,
         _: DateTime<Utc>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn revoke_family(&self, _: Uuid, _: DateTime<Utc>) -> BoxFuture<'_, Result<u64, AppError>> {
+    fn revoke_family(
+        &self,
+        _: Uuid,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<u64, AppError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn revoke_reuse_incident(
+        &self,
+        _: Uuid,
+        _: UserId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<u64, AppError>> {
         Box::pin(async { Ok(0) })
     }
     fn revoke_all_for_user(
         &self,
         _: UserId,
         _: DateTime<Utc>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<u64, AppError>> {
         Box::pin(async { Ok(0) })
     }
@@ -128,8 +175,50 @@ impl RefreshTokenRepository for NoopTokens {
 
 struct NoopAudit;
 impl AuditLogRepository for NoopAudit {
-    fn append(&self, _: AuditEntry) -> BoxFuture<'_, Result<(), AppError>> {
+    fn append(&self, _: AuditEvent) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
+    }
+}
+impl AuditQueryRepository for NoopAudit {
+    fn list(&self, _: &AuditListQuery) -> BoxFuture<'_, Result<AuditPage, AppError>> {
+        Box::pin(async {
+            Ok(AuditPage {
+                items: vec![],
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn find_by_id(
+        &self,
+        _: AuditEventId,
+    ) -> BoxFuture<'_, Result<Option<AuditRecordView>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn max_seq(&self) -> BoxFuture<'_, Result<Option<i64>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn fetch_hash_at_seq(&self, _: i64) -> BoxFuture<'_, Result<Option<String>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn fetch_chain_batch(
+        &self,
+        _: i64,
+        _: Option<i64>,
+        _: u32,
+    ) -> BoxFuture<'_, Result<Vec<AuditChainRow>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
+    }
+    fn recompute_v1_hash(&self, _: i64) -> BoxFuture<'_, Result<Option<String>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn fetch_export_batch(
+        &self,
+        _: &AuditExportFilter,
+        _: Option<&AuditCursor>,
+        _: u32,
+    ) -> BoxFuture<'_, Result<Vec<AuditRecordView>, AppError>> {
+        Box::pin(async { Ok(vec![]) })
     }
 }
 
@@ -141,19 +230,28 @@ impl CategoryRepository for NoopCategories {
     fn list_active(&self) -> BoxFuture<'_, Result<Vec<Category>, AppError>> {
         Box::pin(async { Ok(vec![]) })
     }
-    fn create(&self, _: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+    fn create(&self, _: &Category, _: &AuditEvent) -> BoxFuture<'_, Result<Category, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update(&self, _: &Category) -> BoxFuture<'_, Result<Category, AppError>> {
+    fn update(&self, _: &Category, _: &AuditEvent) -> BoxFuture<'_, Result<Category, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn usage_counts(&self, _: CategoryId) -> BoxFuture<'_, Result<CategoryUsageCounts, AppError>> {
         Box::pin(async { Ok(CategoryUsageCounts::default()) })
     }
-    fn archive(&self, _: CategoryId, _: DateTime<Utc>) -> BoxFuture<'_, Result<(), AppError>> {
+    fn archive(
+        &self,
+        _: CategoryId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn delete_physically(&self, _: CategoryId) -> BoxFuture<'_, Result<(), AppError>> {
+    fn delete_physically(
+        &self,
+        _: CategoryId,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
 }
@@ -183,10 +281,18 @@ impl ProductRepository for NoopProducts {
             })
         })
     }
-    fn create(&self, _: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+    fn create(
+        &self,
+        _: &Product,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update(&self, _: &Product) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
+    fn update(
+        &self,
+        _: &Product,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn set_archived(
@@ -194,6 +300,7 @@ impl ProductRepository for NoopProducts {
         _: ProductId,
         _: bool,
         _: Option<DateTime<Utc>>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
@@ -201,6 +308,7 @@ impl ProductRepository for NoopProducts {
         &self,
         _: ProductId,
         _: Option<&str>,
+        _: &AuditEvent,
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
@@ -253,19 +361,28 @@ impl SupplierRepository for NoopSuppliers {
             })
         })
     }
-    fn create(&self, _: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+    fn create(&self, _: &Supplier, _: &AuditEvent) -> BoxFuture<'_, Result<Supplier, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
-    fn update(&self, _: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+    fn update(&self, _: &Supplier, _: &AuditEvent) -> BoxFuture<'_, Result<Supplier, AppError>> {
         Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
     }
     fn has_history(&self, _: SupplierId) -> BoxFuture<'_, Result<bool, AppError>> {
         Box::pin(async { Ok(false) })
     }
-    fn archive(&self, _: SupplierId, _: DateTime<Utc>) -> BoxFuture<'_, Result<(), AppError>> {
+    fn archive(
+        &self,
+        _: SupplierId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
-    fn delete_physically(&self, _: SupplierId) -> BoxFuture<'_, Result<(), AppError>> {
+    fn delete_physically(
+        &self,
+        _: SupplierId,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
     }
 }
@@ -461,7 +578,6 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopWarehouses),
         Arc::new(NoopStorage),
         Arc::new(NoopPhotoProcessor),
-        Arc::new(NoopAudit),
         Arc::new(SystemClock),
     );
     let purchasing = PurchasingService::new(
@@ -469,7 +585,6 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopPurchaseOrders),
         Arc::new(NoopPurchasingUow),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(NoopAudit),
         Arc::new(SystemClock),
     );
     let stock = StockService::new(
@@ -480,12 +595,18 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopWarehouses),
         Arc::new(SystemClock),
     );
+    let audit = AuditService::new(
+        Arc::new(NoopAudit),
+        Arc::new(NoopAudit),
+        Arc::new(SystemClock),
+    );
     Ok(build_router(AppState::new(
         health,
         auth,
         catalog,
         purchasing,
         stock,
+        audit,
         SecurityHttpConfig::default(),
     )))
 }
@@ -589,6 +710,10 @@ async fn openapi_and_swagger_ui_document_auth_and_bearer_scheme()
     assert!(doc["paths"]["/api/v1/purchase-orders/{id}/receive"].is_object());
     assert!(doc["paths"]["/api/v1/purchase-orders/{id}/settle"].is_object());
     assert!(doc["paths"]["/api/v1/purchase-orders/{id}/history"].is_object());
+    assert!(doc["paths"]["/api/v1/audit"].is_object());
+    assert!(doc["paths"]["/api/v1/audit/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/audit/verify"].is_object());
+    assert!(doc["paths"]["/api/v1/audit/export.csv"].is_object());
     assert_eq!(
         doc["components"]["securitySchemes"]["bearer_auth"]["scheme"],
         "bearer"

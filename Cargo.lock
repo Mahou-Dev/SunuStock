@@ -2651,6 +2651,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bytes",
  "chrono",
  "http",
  "http-body-util",
@@ -2670,6 +2671,7 @@ dependencies = [
  "sunustock-shared",
  "tokio",
  "tokio-rustls",
+ "tokio-stream",
  "tower",
  "tower-http",
  "tower-service",

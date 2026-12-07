@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT current_hash FROM audit_log WHERE seq = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "current_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "current_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0865e63cf24e7590d26297e82205e3fec57db038852e58bc7aa1b1c092ce6f45"
+}

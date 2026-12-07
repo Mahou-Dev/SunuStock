@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AppError, AuthService, CatalogService, DomainEventOutboxConsumer, HealthService,
+    AppError, AuditService, AuthService, CatalogService, DomainEventOutboxConsumer, HealthService,
     PurchasingService, RequestContext, StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
@@ -64,10 +64,11 @@ fn build_stock_router(
 ) -> Result<(Router, AuthService), Box<dyn std::error::Error>> {
     let clock = Arc::new(SystemClock);
     let tokens = JwtTokenService::new(TEST_SECRET, 900, 604_800)?;
+    let audit_repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
+        audit_repo.clone(),
         Arc::new(Argon2PasswordHasher::owasp_default()),
         Arc::new(tokens),
         clock.clone(),
@@ -80,7 +81,6 @@ fn build_stock_router(
             std::env::temp_dir().join("sunustock-stock-test-media"),
         )),
         Arc::new(ImagePhotoProcessor),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let purchasing = PurchasingService::new(
@@ -88,7 +88,6 @@ fn build_stock_router(
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
         Arc::new(UnavailablePaymentStatusProvider),
-        Arc::new(PgAuditLogRepository::new(pool.clone())),
         clock.clone(),
     );
     let mut stock_uow = PgStockUnitOfWork::new(pool.clone());
@@ -104,8 +103,9 @@ fn build_stock_router(
         Arc::new(PgInventoryRepository::new(pool.clone())),
         Arc::new(stock_uow),
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
-        clock,
+        clock.clone(),
     );
+    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock);
     let health = HealthService::new(
         SERVICE_NAME,
         SERVICE_VERSION,
@@ -124,6 +124,7 @@ fn build_stock_router(
         catalog,
         purchasing,
         stock,
+        audit,
         security,
     ));
     Ok((router, auth))
@@ -137,6 +138,7 @@ async fn setup_env_with_hooks(
     let (router, auth) = build_stock_router(pool, transfer_hook, inventory_hook)?;
     let ctx = RequestContext {
         actor_ip: Some("127.0.0.1".to_owned()),
+        ..RequestContext::default()
     };
 
     let admin_dto = auth

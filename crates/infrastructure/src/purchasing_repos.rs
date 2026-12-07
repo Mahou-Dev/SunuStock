@@ -5,6 +5,7 @@
 //! `purchase_orders -> purchase_order_lines (product_id ASC) -> products (id ASC)`
 //! `-> stock_levels (product_id ASC, warehouse_id ASC, batch_id ASC NULLS FIRST) -> audit_log`.
 
+use crate::audit_repos::{AuditWriteFaultHook, AuditedTx, insert_audit_event_in_tx};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -19,10 +20,11 @@ use sunustock_application::{
     SupplierRepository, UpdatePurchaseOrderCommand, ValidatePurchaseOrderCommand,
 };
 use sunustock_domain::{
-    BoxFuture, DomainError, Email, Money, OrderLine, PhoneNumber, ProductId, PurchaseOrder,
-    PurchaseOrderId, PurchaseOrderLineId, PurchaseOrderNumber, PurchaseOrderStatus, Quantity,
-    Supplier, SupplierCode, SupplierId, SupplierName, TaxRate, UserId, WarehouseId,
-    compute_purchase_order_totals, recalculate_cump, validate_receipt_batch,
+    AuditAction, AuditEvent, AuditResourceType, BoxFuture, DomainError, Email, Money, OrderLine,
+    PhoneNumber, ProductId, PurchaseOrder, PurchaseOrderId, PurchaseOrderLineId,
+    PurchaseOrderNumber, PurchaseOrderStatus, Quantity, Supplier, SupplierCode, SupplierId,
+    SupplierName, TaxRate, UserId, WarehouseId, compute_purchase_order_totals, recalculate_cump,
+    validate_receipt_batch,
 };
 use sunustock_shared::{
     GoodsReceiptDto, PurchaseOrderDto, PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse,
@@ -101,17 +103,28 @@ impl TryFrom<SupplierDbRow> for Supplier {
     }
 }
 
-/// Dépôt PostgreSQL des fournisseurs (`suppliers`).
+/// Dépôt PostgreSQL des fournisseurs (`suppliers`) avec atomicité d'audit (`AuditedTx`).
 #[derive(Clone)]
 pub struct PgSupplierRepository {
     pool: PgPool,
+    audit_fault_hook: Option<AuditWriteFaultHook>,
 }
 
 impl PgSupplierRepository {
     /// Crée le dépôt à partir du pool `SQLx`.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            audit_fault_hook: None,
+        }
+    }
+
+    /// Attache un hook d'injection d'erreur d'audit (tests d'atomicité uniquement).
+    #[must_use]
+    pub fn with_audit_fault_hook(mut self, hook: AuditWriteFaultHook) -> Self {
+        self.audit_fault_hook = Some(hook);
+        self
     }
 }
 
@@ -243,9 +256,16 @@ impl SupplierRepository for PgSupplierRepository {
         })
     }
 
-    fn create(&self, supplier: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+    fn create(
+        &self,
+        supplier: &Supplier,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Supplier, AppError>> {
         let supplier = supplier.clone();
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let email_str = supplier.email.as_ref().map(|e| e.as_str().to_owned());
             let wave_str = supplier.wave_phone.as_ref().map(|p| p.as_str().to_owned());
 
@@ -276,17 +296,26 @@ impl SupplierRepository for PgSupplierRepository {
                 supplier.updated_at,
                 supplier.deleted_at
             )
-            .fetch_one(&self.pool)
+            .fetch_one(tx.conn())
             .await
             .map_err(|err| map_supplier_db_error(&err))?;
 
-            Supplier::try_from(row)
+            let created = Supplier::try_from(row)?;
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(created)
         })
     }
 
-    fn update(&self, supplier: &Supplier) -> BoxFuture<'_, Result<Supplier, AppError>> {
+    fn update(
+        &self,
+        supplier: &Supplier,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<Supplier, AppError>> {
         let supplier = supplier.clone();
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let email_str = supplier.email.as_ref().map(|e| e.as_str().to_owned());
             let wave_str = supplier.wave_phone.as_ref().map(|p| p.as_str().to_owned());
 
@@ -322,14 +351,16 @@ impl SupplierRepository for PgSupplierRepository {
                 supplier.is_active,
                 supplier.deleted_at
             )
-            .fetch_optional(&self.pool)
+            .fetch_optional(tx.conn())
             .await
             .map_err(|err| map_supplier_db_error(&err))?
             .ok_or(AppError::NotFound {
                 resource: "supplier",
             })?;
 
-            Supplier::try_from(row)
+            let saved = Supplier::try_from(row)?;
+            tx.commit_with_audit(&[audit]).await?;
+            Ok(saved)
         })
     }
 
@@ -356,8 +387,12 @@ impl SupplierRepository for PgSupplierRepository {
         &self,
         id: SupplierId,
         deleted_at: DateTime<Utc>,
+        audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let res = sqlx::query!(
                 r#"
                 UPDATE suppliers
@@ -367,7 +402,7 @@ impl SupplierRepository for PgSupplierRepository {
                 id.as_uuid(),
                 deleted_at
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| AppError::Internal(err.to_string()))?;
 
@@ -376,12 +411,19 @@ impl SupplierRepository for PgSupplierRepository {
                     resource: "supplier",
                 });
             }
-            Ok(())
+            tx.commit_with_audit(&[audit]).await
         })
     }
 
-    fn delete_physically(&self, id: SupplierId) -> BoxFuture<'_, Result<(), AppError>> {
+    fn delete_physically(
+        &self,
+        id: SupplierId,
+        audit: &AuditEvent,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        let audit = audit.clone();
         Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
             let res = sqlx::query!(
                 r#"
                 DELETE FROM suppliers
@@ -389,7 +431,7 @@ impl SupplierRepository for PgSupplierRepository {
                 "#,
                 id.as_uuid()
             )
-            .execute(&self.pool)
+            .execute(tx.conn())
             .await
             .map_err(|err| map_supplier_db_error(&err))?;
 
@@ -398,7 +440,7 @@ impl SupplierRepository for PgSupplierRepository {
                     resource: "supplier",
                 });
             }
-            Ok(())
+            tx.commit_with_audit(&[audit]).await
         })
     }
 }
@@ -716,13 +758,11 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
             )
             .await?;
 
-            insert_audit_in_tx(
-                &mut tx,
+            let audit = cmd.request_ctx.build_audit_event(
                 Some(cmd.actor_id),
-                cmd.actor_ip.as_deref(),
-                "purchase_order.create",
-                "purchase_order",
-                cmd.id.as_uuid(),
+                AuditAction::PurchaseOrderCreated,
+                AuditResourceType::PurchaseOrder,
+                Some(cmd.id.as_uuid()),
                 None,
                 Some(json!({
                     "order_number": parsed_number.as_str(),
@@ -733,8 +773,9 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
                     "total_centimes": cmd.totals.total_centimes.centimes(),
                     "line_count": cmd.lines.len(),
                 })),
-            )
-            .await?;
+                cmd.now,
+            );
+            insert_audit_event_in_tx(&mut tx, &audit).await?;
 
             let detail = load_purchase_order_detail(&mut tx, cmd.id)
                 .await?
@@ -819,13 +860,11 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
             .await
             .map_err(|err| AppError::Internal(err.to_string()))?;
 
-            insert_audit_in_tx(
-                &mut tx,
+            let audit = cmd.request_ctx.build_audit_event(
                 Some(cmd.actor_id),
-                cmd.actor_ip.as_deref(),
-                "purchase_order.update",
-                "purchase_order",
-                cmd.id.as_uuid(),
+                AuditAction::PurchaseOrderUpdated,
+                AuditResourceType::PurchaseOrder,
+                Some(cmd.id.as_uuid()),
                 Some(before),
                 Some(json!({
                     "version": next_version,
@@ -835,8 +874,9 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
                     "vat_centimes": next_vat,
                     "total_centimes": next_tot,
                 })),
-            )
-            .await?;
+                cmd.now,
+            );
+            insert_audit_event_in_tx(&mut tx, &audit).await?;
 
             let detail = load_purchase_order_detail(&mut tx, cmd.id)
                 .await?
@@ -926,13 +966,11 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
             )
             .await?;
 
-            insert_audit_in_tx(
-                &mut tx,
+            let audit = cmd.request_ctx.build_audit_event(
                 Some(cmd.actor_id),
-                cmd.actor_ip.as_deref(),
-                "purchase_order.validate",
-                "purchase_order",
-                cmd.id.as_uuid(),
+                AuditAction::PurchaseOrderValidated,
+                AuditResourceType::PurchaseOrder,
+                Some(cmd.id.as_uuid()),
                 Some(json!({ "status": current_status.as_str(), "version": header.version })),
                 Some(json!({
                     "status": "validated",
@@ -940,8 +978,9 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
                     "validated_at": cmd.now,
                     "total_centimes": totals.total_centimes.centimes(),
                 })),
-            )
-            .await?;
+                cmd.now,
+            );
+            insert_audit_event_in_tx(&mut tx, &audit).await?;
 
             let detail = load_purchase_order_detail(&mut tx, cmd.id)
                 .await?
@@ -1007,21 +1046,20 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
             )
             .await?;
 
-            insert_audit_in_tx(
-                &mut tx,
+            let audit = cmd.request_ctx.build_audit_event(
                 Some(cmd.actor_id),
-                cmd.actor_ip.as_deref(),
-                "purchase_order.cancel",
-                "purchase_order",
-                cmd.id.as_uuid(),
+                AuditAction::PurchaseOrderCancelled,
+                AuditResourceType::PurchaseOrder,
+                Some(cmd.id.as_uuid()),
                 Some(json!({ "status": current_status.as_str(), "version": header.version })),
                 Some(json!({
                     "status": "cancelled",
                     "version": next_version,
                     "reason": validated_reason,
                 })),
-            )
-            .await?;
+                cmd.now,
+            );
+            insert_audit_event_in_tx(&mut tx, &audit).await?;
 
             let detail = load_purchase_order_detail(&mut tx, cmd.id)
                 .await?
@@ -1178,21 +1216,20 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
             )
             .await?;
 
-            insert_audit_in_tx(
-                &mut tx,
+            let audit = cmd.request_ctx.build_audit_event(
                 Some(cmd.actor_id),
-                cmd.actor_ip.as_deref(),
-                "purchase_order.settle",
-                "purchase_order",
-                cmd.id.as_uuid(),
+                AuditAction::PurchaseOrderSettled,
+                AuditResourceType::PurchaseOrder,
+                Some(cmd.id.as_uuid()),
                 Some(json!({ "status": current_status.as_str(), "version": header.version })),
                 Some(json!({
                     "status": "settled",
                     "version": next_version,
                     "settled_at": cmd.now,
                 })),
-            )
-            .await?;
+                cmd.now,
+            );
+            insert_audit_event_in_tx(&mut tx, &audit).await?;
 
             let detail = load_purchase_order_detail(&mut tx, cmd.id)
                 .await?
@@ -1437,17 +1474,15 @@ async fn finalize_reception_in_tx(
 
     // ADR-0004 (5) : audit_log toujours en dernier avant COMMIT
     let audit_action = if cmd.close_remainder {
-        "purchase_order.receive_close_remainder"
+        AuditAction::PurchaseOrderReceiveCloseRemainder
     } else {
-        "purchase_order.receive"
+        AuditAction::PurchaseOrderReceived
     };
-    insert_audit_in_tx(
-        tx,
+    let audit = cmd.request_ctx.build_audit_event(
         Some(cmd.actor_id),
-        cmd.actor_ip.as_deref(),
         audit_action,
-        "purchase_order",
-        cmd.id.as_uuid(),
+        AuditResourceType::PurchaseOrder,
+        Some(cmd.id.as_uuid()),
         Some(json!({ "status": current_status.as_str(), "version": header.version })),
         Some(json!({
             "status": next_status.as_str(),
@@ -1458,8 +1493,9 @@ async fn finalize_reception_in_tx(
             "warehouse_id": target_warehouse_id.as_uuid(),
             "lines_summary": lines_summary,
         })),
-    )
-    .await
+        cmd.now,
+    );
+    insert_audit_event_in_tx(tx, &audit).await
 }
 
 async fn execute_receive_lines_in_tx(
@@ -1971,44 +2007,6 @@ async fn insert_status_history_in_tx(
         reason,
         metadata,
         changed_at
-    )
-    .execute(&mut **tx)
-    .await
-    .map_err(|err| AppError::Internal(err.to_string()))?;
-
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn insert_audit_in_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    actor_id: Option<UserId>,
-    client_ip: Option<&str>,
-    action: &str,
-    resource_type: &str,
-    resource_id: Uuid,
-    before_state: Option<Value>,
-    after_state: Option<Value>,
-) -> Result<(), AppError> {
-    let actor_uuid = actor_id.map(UserId::as_uuid);
-    let validated_ip: Option<String> = client_ip
-        .and_then(|raw| raw.parse::<std::net::IpAddr>().ok())
-        .map(|ip| ip.to_string());
-
-    sqlx::query!(
-        r#"
-        INSERT INTO audit_log (
-            actor_id, actor_ip, action, resource_type, resource_id, before_state, after_state
-        )
-        VALUES ($1, $2::TEXT::INET, $3, $4, $5, $6, $7)
-        "#,
-        actor_uuid,
-        validated_ip,
-        action,
-        resource_type,
-        Some(resource_id),
-        before_state,
-        after_state
     )
     .execute(&mut **tx)
     .await
