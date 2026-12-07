@@ -86,6 +86,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 proptest = "1"
 uuid = { version = "1", features = ["v7", "v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

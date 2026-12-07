@@ -1,11 +1,17 @@
 //! Contrats DTO partagés entre le backend `SunuStock` et le futur frontend WASM (Leptos).
 
+pub mod alerts;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod problem;
 pub mod purchasing;
 pub mod stock;
+
+pub use alerts::{
+    AlertDto, AlertListResponse, AlertRuleDto, AlertRuleListResponse, CreateAlertRuleRequest,
+    NotificationListResponse, NotificationOutboxDto, UpdateAlertRuleRequest,
+};
 
 pub use audit::{
     AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto, AuditFieldDiffDto,

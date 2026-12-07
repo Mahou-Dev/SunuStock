@@ -3,11 +3,22 @@
 //! Ce crate ne possède aucune dépendance vers un framework HTTP, une base de données
 //! ou un runtime asynchrone particulier (architecture hexagonale stricte).
 
+pub mod alerts;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod purchasing;
 pub mod stock;
+
+pub use alerts::{
+    Alert, AlertChannel, AlertId, AlertRule, AlertRuleId, AlertRuleType, AlertSeverity,
+    AlertStatus, AlertType, DEFAULT_EXPIRY_CRITICAL_DAYS, DEFAULT_EXPIRY_WARNING_DAYS,
+    DEFAULT_NOTIFICATION_MAX_ATTEMPTS, DEFAULT_RETRY_BASE_SECONDS, DEFAULT_RETRY_MAX_SECONDS,
+    DedupKey, ExpiryEvaluation, ExpiryThreshold, MAX_EXPIRY_THRESHOLD_DAYS, MAX_RETRY_JITTER_BPS,
+    NotificationId, NotificationStatus, PhoneNumberE164, classify_batch_expiry,
+    compute_retry_delay_seconds, dakar_date, escape_html, evaluate_stock_alert,
+    format_expiry_alert_message, format_quantity_millis_fr, format_stock_alert_message,
+};
 
 pub use audit::{
     AuditAction, AuditAnomalyKind, AuditChainAnomaly, AuditChainRow, AuditDiffKind, AuditEvent,
@@ -266,6 +277,38 @@ pub enum DomainError {
     /// Résultat d'audit inconnu (`success` ou `failure`).
     #[error("résultat d'audit invalide (attendu success ou failure): {0}")]
     InvalidAuditOutcome(String),
+    /// Type de règle d'alerte inconnu (`low_stock` ou `expiry`).
+    #[error("type de règle d'alerte invalide: {0}")]
+    InvalidAlertRuleType(String),
+    /// Type d'alerte inconnu.
+    #[error("type d'alerte invalide: {0}")]
+    InvalidAlertType(String),
+    /// Sévérité d'alerte inconnue.
+    #[error("sévérité d'alerte invalide: {0}")]
+    InvalidAlertSeverity(String),
+    /// Statut d'alerte inconnu.
+    #[error("statut d'alerte invalide: {0}")]
+    InvalidAlertStatus(String),
+    /// Transition de statut illégale sur une alerte (`open -> acknowledged -> resolved`).
+    #[error("transition de statut interdite sur l'alerte : {from} -> {to}")]
+    InvalidAlertTransition { from: AlertStatus, to: AlertStatus },
+    /// Canal d'alerte inconnu (`email`, `sms`, `in_app`).
+    #[error("canal d'alerte invalide: {0}")]
+    InvalidAlertChannel(String),
+    /// Statut de notification outbox inconnu.
+    #[error("statut de notification invalide: {0}")]
+    InvalidNotificationStatus(String),
+    /// Seuils de péremption invalides (`warning_days > critical_days >= 1`).
+    #[error(
+        "seuils de péremption invalides (warning={warning_days} j, critical={critical_days} j ; requis 1 <= critical < warning <= {MAX_EXPIRY_THRESHOLD_DAYS})"
+    )]
+    InvalidExpiryThreshold {
+        warning_days: u16,
+        critical_days: u16,
+    },
+    /// Règle d'alerte incohérente.
+    #[error("règle d'alerte invalide: {0}")]
+    InvalidAlertRule(String),
     /// Mot de passe non conforme à `PasswordPolicy`.
     #[error("mot de passe non conforme: {0}")]
     WeakPassword(String),
