@@ -149,6 +149,7 @@ pub enum AuditResourceType {
     Alert,
     Notification,
     AuditLog,
+    Report,
     System,
 }
 
@@ -171,6 +172,7 @@ impl AuditResourceType {
             Self::Alert => "alert",
             Self::Notification => "notification",
             Self::AuditLog => "audit_log",
+            Self::Report => "report",
             Self::System => "system",
         }
     }
@@ -193,6 +195,7 @@ impl AuditResourceType {
             Self::Alert,
             Self::Notification,
             Self::AuditLog,
+            Self::Report,
             Self::System,
         ]
     }
@@ -223,6 +226,7 @@ impl FromStr for AuditResourceType {
             "alert" => Ok(Self::Alert),
             "notification" => Ok(Self::Notification),
             "audit_log" => Ok(Self::AuditLog),
+            "report" => Ok(Self::Report),
             "system" => Ok(Self::System),
             other => Err(DomainError::InvalidAuditResourceType(other.to_owned())),
         }
@@ -304,6 +308,14 @@ pub enum AuditAction {
     AuditEntryViewed,
     AuditIntegrityVerified,
     AuditExportedCsv,
+    // --- Exports PDF & Excel (.xlsx) (P12) ---
+    ReportInventoryPdfExported,
+    ReportInventoryXlsxExported,
+    PurchaseOrderPdfExported,
+    ReportProductsXlsxExported,
+    ReportStockMovementsXlsxExported,
+    ReportPurchaseOrdersXlsxExported,
+    ReportAnalyticsXlsxExported,
     // --- Système / Initialisation ---
     SystemSeedInitialized,
 }
@@ -376,6 +388,13 @@ impl AuditAction {
             Self::AuditEntryViewed => "audit.read",
             Self::AuditIntegrityVerified => "audit.verify",
             Self::AuditExportedCsv => "audit.export_csv",
+            Self::ReportInventoryPdfExported => "report.inventory.export_pdf",
+            Self::ReportInventoryXlsxExported => "report.inventory.export_xlsx",
+            Self::PurchaseOrderPdfExported => "purchase_order.export_pdf",
+            Self::ReportProductsXlsxExported => "report.products.export_xlsx",
+            Self::ReportStockMovementsXlsxExported => "report.stock_movements.export_xlsx",
+            Self::ReportPurchaseOrdersXlsxExported => "report.purchase_orders.export_xlsx",
+            Self::ReportAnalyticsXlsxExported => "report.analytics.export_xlsx",
             Self::SystemSeedInitialized => "system.seed_initialized",
         }
     }
@@ -463,6 +482,13 @@ impl AuditAction {
             Self::AuditEntryViewed,
             Self::AuditIntegrityVerified,
             Self::AuditExportedCsv,
+            Self::ReportInventoryPdfExported,
+            Self::ReportInventoryXlsxExported,
+            Self::PurchaseOrderPdfExported,
+            Self::ReportProductsXlsxExported,
+            Self::ReportStockMovementsXlsxExported,
+            Self::ReportPurchaseOrdersXlsxExported,
+            Self::ReportAnalyticsXlsxExported,
             Self::SystemSeedInitialized,
         ]
     }
@@ -544,6 +570,13 @@ impl FromStr for AuditAction {
             "audit.read" => Ok(Self::AuditEntryViewed),
             "audit.verify" => Ok(Self::AuditIntegrityVerified),
             "audit.export_csv" => Ok(Self::AuditExportedCsv),
+            "report.inventory.export_pdf" => Ok(Self::ReportInventoryPdfExported),
+            "report.inventory.export_xlsx" => Ok(Self::ReportInventoryXlsxExported),
+            "purchase_order.export_pdf" => Ok(Self::PurchaseOrderPdfExported),
+            "report.products.export_xlsx" => Ok(Self::ReportProductsXlsxExported),
+            "report.stock_movements.export_xlsx" => Ok(Self::ReportStockMovementsXlsxExported),
+            "report.purchase_orders.export_xlsx" => Ok(Self::ReportPurchaseOrdersXlsxExported),
+            "report.analytics.export_xlsx" => Ok(Self::ReportAnalyticsXlsxExported),
             "system.seed_initialized" => Ok(Self::SystemSeedInitialized),
             other => Err(DomainError::InvalidAuditAction(other.to_owned())),
         }
@@ -1177,30 +1210,35 @@ fn join_path(prefix: &str, key: &str) -> String {
 // Échappement CSV sécurisé (RFC 4180 + protection anti-injection de formules OWASP)
 // =============================================================================
 
+fn is_dangerous_formula_prefix(s: &str) -> bool {
+    s.chars()
+        .next()
+        .is_some_and(|c| matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r' | '\n'))
+}
+
+/// Neutralise une cellule texte destinée à un tableur (`CSV` ou `XLSX`) contre les attaques
+/// d'injection de formule OWASP (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, même précédés d'espaces).
+///
+/// Ne doit JAMAIS être appliqué aux colonnes numériques natives (`i64` / `f64`).
+#[must_use]
+pub fn sanitize_spreadsheet_text(raw: &str) -> String {
+    if is_dangerous_formula_prefix(raw) || is_dangerous_formula_prefix(raw.trim_start_matches(' '))
+    {
+        format!("'{raw}")
+    } else {
+        raw.to_owned()
+    }
+}
+
 /// Échappe une cellule CSV selon RFC 4180 tout en neutralisant toute tentative d'injection
 /// de formule tableur (Excel / `LibreOffice` Calc / Google Sheets : `=`, `+`, `-`, `@`, `\t`,
 /// `\r`, `\n` en tête de cellule ou après espaces initiaux).
 #[must_use]
 pub fn escape_csv_cell(raw: &str) -> String {
-    let starts_dangerous = raw
-        .chars()
-        .next()
-        .is_some_and(|c| matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r' | '\n'));
-    let trimmed_starts_dangerous = raw
-        .trim_start_matches(' ')
-        .chars()
-        .next()
-        .is_some_and(|c| matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r' | '\n'));
+    let neutralized = sanitize_spreadsheet_text(raw);
+    let was_prefixed = neutralized.len() != raw.len();
 
-    let neutralized = if starts_dangerous || trimmed_starts_dangerous {
-        format!("'{raw}")
-    } else {
-        raw.to_owned()
-    };
-
-    let needs_quotes = neutralized.contains([',', '"', '\n', '\r'])
-        || starts_dangerous
-        || trimmed_starts_dangerous;
+    let needs_quotes = was_prefixed || neutralized.contains([',', '"', '\n', '\r']);
 
     if needs_quotes {
         let escaped = neutralized.replace('"', "\"\"");
