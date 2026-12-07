@@ -346,6 +346,134 @@ mod tests {
         assert!(summary.dependencies_ready);
     }
 
+    struct ActiveEngine {
+        fail: bool,
+    }
+    impl AlertEvaluationEngine for ActiveEngine {
+        fn process_outbox_batch(
+            &self,
+            _: DateTime<Utc>,
+            _: i64,
+        ) -> BoxFuture<'_, Result<OutboxProcessSummary, AppError>> {
+            let fail = self.fail;
+            Box::pin(async move {
+                if fail {
+                    Err(AppError::Internal("erreur simulée outbox".to_owned()))
+                } else {
+                    Ok(OutboxProcessSummary {
+                        events_processed: 2,
+                        alerts_opened: 1,
+                        alerts_resolved: 0,
+                        notifications_enqueued: 1,
+                    })
+                }
+            })
+        }
+        fn run_global_sweep(
+            &self,
+            _: DateTime<Utc>,
+        ) -> BoxFuture<'_, Result<SweepSummary, AppError>> {
+            let fail = self.fail;
+            Box::pin(async move {
+                if fail {
+                    Err(AppError::Internal("erreur simulée sweep".to_owned()))
+                } else {
+                    Ok(SweepSummary {
+                        lock_acquired: true,
+                        stock_pairs_evaluated: 3,
+                        batches_evaluated: 1,
+                        alerts_opened: 1,
+                        alerts_resolved: 0,
+                        notifications_enqueued: 1,
+                    })
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn worker_runtime_executes_poll_loops_cron_and_handles_errors()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        // 1. Flux actif avec CRON chaque seconde (`* * * * * *`) + ticks outbox/dispatch/health
+        let processor_ok = AlertProcessorService::new(
+            Arc::new(ActiveEngine { fail: false }),
+            Arc::new(StubNotifs),
+            Arc::new(NoopEmail),
+            Arc::new(NoopSms),
+            Arc::new(NowClock),
+            AlertProcessorConfig::default(),
+        );
+        let health = HealthService::new(WORKER_NAME, WORKER_VERSION, vec![Arc::new(OkProbe)]);
+        let token = CancellationToken::new();
+        let cancel_clone = token.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1_150)).await;
+            cancel_clone.cancel();
+        });
+        run_worker_runtime(
+            processor_ok,
+            health.clone(),
+            WorkerRuntimeConfig {
+                outbox_poll_ms: 40,
+                dispatch_poll_ms: 40,
+                sweep_cron: "* * * * * *".to_owned(),
+                ..WorkerRuntimeConfig::default()
+            },
+            token,
+        )
+        .await?;
+
+        // 2. Flux résilient face aux erreurs transitoires d'outbox/sweep
+        let processor_err = AlertProcessorService::new(
+            Arc::new(ActiveEngine { fail: true }),
+            Arc::new(StubNotifs),
+            Arc::new(NoopEmail),
+            Arc::new(NoopSms),
+            Arc::new(NowClock),
+            AlertProcessorConfig::default(),
+        );
+        let token2 = CancellationToken::new();
+        let cancel2 = token2.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            cancel2.cancel();
+        });
+        run_worker_runtime(
+            processor_err,
+            health.clone(),
+            WorkerRuntimeConfig {
+                outbox_poll_ms: 30,
+                dispatch_poll_ms: 30,
+                sweep_cron: "0 0 7 * * *".to_owned(),
+                ..WorkerRuntimeConfig::default()
+            },
+            token2,
+        )
+        .await?;
+
+        // 3. Expression CRON invalide rejetée proprement
+        let processor_bad = AlertProcessorService::new(
+            Arc::new(StubEngine),
+            Arc::new(StubNotifs),
+            Arc::new(NoopEmail),
+            Arc::new(NoopSms),
+            Arc::new(NowClock),
+            AlertProcessorConfig::default(),
+        );
+        let bad_res = run_worker_runtime(
+            processor_bad,
+            health,
+            WorkerRuntimeConfig {
+                sweep_cron: "not-a-cron".to_owned(),
+                ..WorkerRuntimeConfig::default()
+            },
+            CancellationToken::new(),
+        )
+        .await;
+        assert!(bad_res.is_err());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn worker_runtime_starts_cron_and_shuts_down_cleanly()
     -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

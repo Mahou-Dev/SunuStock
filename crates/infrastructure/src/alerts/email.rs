@@ -123,3 +123,45 @@ impl EmailSender for LettreEmailSender {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smtp_config_debug_redacts_password_and_validates_sender() -> Result<(), AppError> {
+        let cfg = SmtpEmailConfig {
+            host: "127.0.0.1".to_owned(),
+            port: 1025,
+            username: Some("smtp-user".to_owned()),
+            password: Some("SUPER_SECRET_SMTP_PASS".to_owned()),
+            from: "alertes@sunustock.sn".to_owned(),
+            use_tls: false,
+            timeout_secs: 5,
+        };
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains("SUPER_SECRET_SMTP_PASS"));
+        assert!(dbg.contains("[REDACTED]"));
+        assert!(dbg.contains("[SET]"));
+
+        // Constructeur plain + credentials
+        let _plain = LettreEmailSender::new(&cfg)?;
+
+        // Constructeur STARTTLS
+        let tls_cfg = SmtpEmailConfig {
+            use_tls: true,
+            host: "smtp.example.sn".to_owned(),
+            port: 587,
+            ..cfg.clone()
+        };
+        let _tls = LettreEmailSender::new(&tls_cfg)?;
+
+        // Adresse expéditeur invalide -> erreur explicite
+        let bad = SmtpEmailConfig {
+            from: "not-an-email".to_owned(),
+            ..cfg
+        };
+        assert!(LettreEmailSender::new(&bad).is_err());
+        Ok(())
+    }
+}

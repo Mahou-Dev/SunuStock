@@ -351,6 +351,65 @@ mod tests {
         assert!(dbg_s.contains("[REDACTED]"));
 
         assert_eq!(mask_phone("+221771001002"), "+221*****02");
+        assert_eq!(mask_phone("12345"), "[REDACTED]");
+
+        // Validation configuration Twilio & SendFlash
+        assert!(TwilioSmsSender::new("http://127.0.0.1", "", "tok", "+221771001001").is_err());
+        assert!(TwilioSmsSender::new("http://127.0.0.1", "AC1", "tok", "+12").is_err());
+        assert!(SendFlashSmsSender::new("", "key", "SunuStock").is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn console_sms_records_and_factory_selects_provider() -> Result<(), AppError> {
+        let console = ConsoleSmsSender::new();
+        assert_eq!(console.provider_name(), "console");
+        console
+            .send(&SmsMessage {
+                to: PhoneNumberE164::parse("+221771234567")
+                    .map_err(|e| AppError::Internal(e.to_string()))?,
+                body: "Alerte stock test".to_owned(),
+                idempotency_key: Some("idem-1".to_owned()),
+            })
+            .await?;
+        assert_eq!(console.recorded_messages().len(), 1);
+
+        let mut vars = std::collections::HashMap::new();
+        vars.insert(
+            "DATABASE_URL".to_owned(),
+            "postgres://u:p@127.0.0.1:5432/db".to_owned(),
+        );
+        vars.insert(
+            "JWT_SECRET".to_owned(),
+            "sunustock-unit-test-secret-key-at-least-32-chars".to_owned(),
+        );
+
+        vars.insert("SMS_PROVIDER".to_owned(), "console".to_owned());
+        let cfg_console =
+            AppConfig::from_map(&vars).map_err(|e| AppError::Internal(e.to_string()))?;
+        assert_eq!(
+            build_sms_sender_from_config(&cfg_console)?.provider_name(),
+            "console"
+        );
+
+        vars.insert("SMS_PROVIDER".to_owned(), "twilio".to_owned());
+        vars.insert("TWILIO_ACCOUNT_SID".to_owned(), "AC_UNIT_1".to_owned());
+        vars.insert("TWILIO_AUTH_TOKEN".to_owned(), "TOK_UNIT_1".to_owned());
+        vars.insert("TWILIO_FROM".to_owned(), "+221771001001".to_owned());
+        let cfg_twilio =
+            AppConfig::from_map(&vars).map_err(|e| AppError::Internal(e.to_string()))?;
+        assert_eq!(
+            build_sms_sender_from_config(&cfg_twilio)?.provider_name(),
+            "twilio"
+        );
+
+        vars.insert("SMS_PROVIDER".to_owned(), "sendflash".to_owned());
+        vars.insert("SMS_API_KEY".to_owned(), "SF_UNIT_KEY".to_owned());
+        let cfg_sf = AppConfig::from_map(&vars).map_err(|e| AppError::Internal(e.to_string()))?;
+        assert_eq!(
+            build_sms_sender_from_config(&cfg_sf)?.provider_name(),
+            "sendflash"
+        );
         Ok(())
     }
 }
