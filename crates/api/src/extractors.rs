@@ -289,6 +289,24 @@ impl PermissionRequirement for PermNotificationsManage {
     const REQUIRED: Permission = Permission::NotificationsManage;
 }
 
+/// Exige la permission `Permission::AnalyticsDashboardRead` (`Admin` & `StockManager`).
+pub struct PermAnalyticsDashboardRead;
+impl PermissionRequirement for PermAnalyticsDashboardRead {
+    const REQUIRED: Permission = Permission::AnalyticsDashboardRead;
+}
+
+/// Exige la permission `Permission::OwnSalesSummaryRead` (`Admin`, `StockManager`, et `Seller` cloisonné).
+pub struct PermOwnSalesSummaryRead;
+impl PermissionRequirement for PermOwnSalesSummaryRead {
+    const REQUIRED: Permission = Permission::OwnSalesSummaryRead;
+}
+
+/// Exige la permission `Permission::ReportsExport` (`Admin` & `StockManager` — exports CSV).
+pub struct PermReportsExport;
+impl PermissionRequirement for PermReportsExport {
+    const REQUIRED: Permission = Permission::ReportsExport;
+}
+
 /// Extrait l'en-tête HTTP optionnel `Idempotency-Key`.
 #[must_use]
 pub fn extract_idempotency_key(headers: &axum::http::HeaderMap) -> Option<String> {

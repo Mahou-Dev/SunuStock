@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            m.product_id AS \"product_id!\",\n            (m.occurred_at AT TIME ZONE 'Africa/Dakar')::DATE AS \"day_dakar!: NaiveDate\",\n            GREATEST(\n                COALESCE(SUM(CASE\n                    WHEN m.movement_type = 'sale'::movement_type THEN -((m.quantity * 1000)::BIGINT)\n                    WHEN m.movement_type = 'customer_return'::movement_type THEN -((m.quantity * 1000)::BIGINT)\n                    ELSE 0\n                END), 0),\n                0\n            )::BIGINT AS \"sold_millis!: i64\",\n            COALESCE(SUM(CASE\n                WHEN m.quantity > 0 AND m.movement_type <> 'customer_return'::movement_type\n                THEN (m.quantity * 1000)::BIGINT\n                ELSE 0\n            END), 0)::BIGINT AS \"received_millis!: i64\",\n            COALESCE(SUM((m.quantity * 1000)::BIGINT), 0)::BIGINT AS \"net_change_millis!: i64\"\n        FROM stock_movements m\n        WHERE m.occurred_at >= $1::TIMESTAMPTZ\n          AND m.occurred_at < $2::TIMESTAMPTZ\n          AND ($3::BOOL = FALSE OR m.warehouse_id = ANY($4::UUID[]))\n        GROUP BY m.product_id, (m.occurred_at AT TIME ZONE 'Africa/Dakar')::DATE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stock_movements",
+            "name": "product_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "day_dakar!: NaiveDate",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "sold_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "received_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "net_change_millis!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Bool",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "86fcae4f495d2f8fefaf85ca9a996a3288f2bbe45eee8d31166ef528261a878e"
+}

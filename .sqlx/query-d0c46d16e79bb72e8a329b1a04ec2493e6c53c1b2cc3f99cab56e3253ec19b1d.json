@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH prod_stock AS (\n            SELECT\n                sl.product_id,\n                SUM((sl.quantity * 1000)::BIGINT)::BIGINT AS stock_qty_millis,\n                SUM(ROUND(sl.quantity * p.avg_purchase_price_centimes)::BIGINT)::BIGINT AS stock_val_centimes\n            FROM stock_levels sl\n            JOIN warehouses w\n                ON w.id = sl.warehouse_id\n               AND w.deleted_at IS NULL\n               AND w.is_active = TRUE\n            JOIN products p\n                ON p.id = sl.product_id\n               AND p.is_archived = FALSE\n               AND p.deleted_at IS NULL\n            WHERE sl.quantity > 0\n              AND ($1::BOOL = FALSE OR sl.warehouse_id = ANY($2::UUID[]))\n            GROUP BY sl.product_id\n            HAVING SUM(sl.quantity) > 0\n        ),\n        last_sales AS (\n            SELECT\n                sl.product_id,\n                MAX(s.sold_at) AS last_sale_at\n            FROM sale_lines sl\n            JOIN sales s ON s.id = sl.sale_id\n            WHERE s.status <> 'returned'::sale_status\n              AND s.sold_at <= $4::TIMESTAMPTZ\n              AND ($1::BOOL = FALSE OR s.warehouse_id = ANY($2::UUID[]))\n            GROUP BY sl.product_id\n        )\n        SELECT\n            p.id AS \"product_id!\",\n            p.sku AS \"sku!\",\n            p.name AS \"product_name!\",\n            c.id AS \"category_id!\",\n            c.name AS \"category_name!\",\n            ps.stock_qty_millis AS \"stock_qty_millis!\",\n            ps.stock_val_centimes AS \"stock_val_centimes!\",\n            ls.last_sale_at AS \"last_sale_at?\"\n        FROM prod_stock ps\n        JOIN products p ON p.id = ps.product_id\n        JOIN categories c ON c.id = p.category_id\n        LEFT JOIN last_sales ls ON ls.product_id = ps.product_id\n        WHERE ls.last_sale_at IS NULL\n           OR ls.last_sale_at < $3::TIMESTAMPTZ\n        ORDER BY ps.stock_val_centimes DESC, ls.last_sale_at ASC NULLS FIRST, p.sku ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sku!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "sku"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "product_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "products",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "category_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "category_name!",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "stock_qty_millis!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "stock_val_centimes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_sale_at?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "UuidArray",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d0c46d16e79bb72e8a329b1a04ec2493e6c53c1b2cc3f99cab56e3253ec19b1d"
+}
