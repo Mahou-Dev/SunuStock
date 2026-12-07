@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT DISTINCT pair.product_id AS \"product_id!\", pair.warehouse_id AS \"warehouse_id!\"\n        FROM (\n            SELECT sl.product_id, sl.warehouse_id\n            FROM stock_levels sl\n            INNER JOIN products p ON p.id = sl.product_id\n            WHERE p.is_archived = FALSE\n            UNION\n            SELECT a.product_id, a.warehouse_id\n            FROM alerts a\n            WHERE a.status IN ('open'::alert_status, 'acknowledged'::alert_status)\n              AND a.alert_type IN ('low_stock'::alert_type_kind, 'out_of_stock'::alert_type_kind)\n        ) pair\n        ORDER BY pair.product_id ASC, pair.warehouse_id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "warehouse_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a4a007be9068cf99d81b2c929819e083bde58f814edf68ee4261b90737f88467"
+}

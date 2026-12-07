@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT COALESCE(SUM(sl.quantity * 1000), 0)::BIGINT AS \"avail!\"\n        FROM stock_levels sl\n        LEFT JOIN product_batches pb ON pb.id = sl.batch_id\n        WHERE sl.product_id = $1\n          AND sl.warehouse_id = $2\n          AND (pb.expiry_date IS NULL OR pb.expiry_date >= $3)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "avail!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "285a87078aa37e44ffd713f6a4997a4c5e58d2853073255c7bc1ee7ee720ccb8"
+}

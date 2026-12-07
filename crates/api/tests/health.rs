@@ -9,31 +9,35 @@ use sunustock_api::{
     AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router, run_healthcheck,
 };
 use sunustock_application::{
-    AppError, AuditCursor, AuditExportFilter, AuditListQuery, AuditLogRepository, AuditPage,
+    AlertListQuery, AlertPage, AlertRepository, AlertRuleRepository, AlertService, AppError,
+    AuditCursor, AuditExportFilter, AuditListQuery, AuditLogRepository, AuditPage,
     AuditQueryRepository, AuditRecordView, AuditService, AuthService, CancelInventoryCommand,
     CancelPurchaseOrderCommand, CancelTransferCommand, CatalogService, CategoryRepository,
-    CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand, FileStorage,
-    HealthService, InventoryRepository, LoadedFile, NewUserRecord, OpenInventoryCommand,
-    PhotoProcessor, ProcessedPhoto, ProductListQuery, ProductPage, ProductRepository,
-    ProductWithStock, PurchaseOrderListQuery, PurchaseOrderPage, PurchaseOrderRepository,
-    PurchasingService, PurchasingUnitOfWork, ReceivePurchaseOrderCommand, ReceiveTransferCommand,
-    RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand,
-    RefreshTokenRepository, SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage,
-    StockMovementQuery, StockRepository, StockScope, StockService, StockUnitOfWork,
-    SupplierListQuery, SupplierPage, SupplierRepository, TransferListFilter, TransferRepository,
-    UnavailablePaymentStatusProvider, UpdatePurchaseOrderCommand, UserRepository,
-    ValidateInventoryCommand, ValidatePurchaseOrderCommand, WarehouseAccessRepository,
+    ClaimedNotification, CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand,
+    FileStorage, HealthService, InventoryRepository, LoadedFile, NewOutboxNotification,
+    NewUserRecord, NotificationListQuery, NotificationOutboxRepository, NotificationPage,
+    OpenInventoryCommand, PhotoProcessor, ProcessedPhoto, ProductListQuery, ProductPage,
+    ProductRepository, ProductWithStock, PurchaseOrderListQuery, PurchaseOrderPage,
+    PurchaseOrderRepository, PurchasingService, PurchasingUnitOfWork, ReceivePurchaseOrderCommand,
+    ReceiveTransferCommand, RecipientResolver, RecordAdjustmentCommand,
+    RecordInventoryCountsCommand, RecordOutputCommand, RefreshTokenRepository, ResolvedRecipient,
+    SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage, StockMovementQuery,
+    StockRepository, StockScope, StockService, StockUnitOfWork, SupplierListQuery, SupplierPage,
+    SupplierRepository, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
+    ValidatePurchaseOrderCommand, WarehouseAccessRepository,
 };
 use sunustock_domain::{
-    AuditChainRow, AuditEvent, AuditEventId, Barcode, BoxFuture, Category, CategoryId,
-    CategoryUsageCounts, DomainError, Email, InventorySessionId, Product, ProductId,
-    PurchaseOrderId, ReadinessProbe, RefreshTokenRecord, Role, Supplier, SupplierId, TransferId,
-    UserAccount, UserId, WarehouseId,
+    AlertChannel, AlertId, AlertRule, AlertRuleId, AuditChainRow, AuditEvent, AuditEventId,
+    Barcode, BoxFuture, Category, CategoryId, CategoryUsageCounts, DomainError, Email,
+    InventorySessionId, NotificationId, Product, ProductId, PurchaseOrderId, ReadinessProbe,
+    RefreshTokenRecord, Role, Supplier, SupplierId, TransferId, UserAccount, UserId, WarehouseId,
 };
 use sunustock_infrastructure::{Argon2PasswordHasher, JwtTokenService, SystemClock};
 use sunustock_shared::{
-    HealthResponse, InventorySessionDto, PurchaseOrderDto, PurchaseOrderHistoryResponse,
-    ReadinessResponse, SaleDto, StockLevelDto, StockMutationResponse, TransferDto,
+    AlertDto, HealthResponse, InventorySessionDto, NotificationOutboxDto, PurchaseOrderDto,
+    PurchaseOrderHistoryResponse, ReadinessResponse, SaleDto, StockLevelDto, StockMutationResponse,
+    TransferDto,
 };
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -558,6 +562,155 @@ impl StockUnitOfWork for NoopStockUow {
     }
 }
 
+struct NoopAlertRules;
+impl AlertRuleRepository for NoopAlertRules {
+    fn list_all(&self) -> BoxFuture<'_, Result<Vec<AlertRule>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn find_by_id(&self, _: AlertRuleId) -> BoxFuture<'_, Result<Option<AlertRule>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn create(&self, _: &AlertRule, _: &AuditEvent) -> BoxFuture<'_, Result<AlertRule, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn update(&self, _: &AlertRule, _: &AuditEvent) -> BoxFuture<'_, Result<AlertRule, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn delete(&self, _: AlertRuleId, _: &AuditEvent) -> BoxFuture<'_, Result<bool, AppError>> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
+struct NoopAlerts;
+impl AlertRepository for NoopAlerts {
+    fn list(&self, _: &AlertListQuery) -> BoxFuture<'_, Result<AlertPage, AppError>> {
+        Box::pin(async {
+            Ok(AlertPage {
+                items: Vec::new(),
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn find_by_id(&self, _: AlertId) -> BoxFuture<'_, Result<Option<AlertDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn acknowledge(
+        &self,
+        _: AlertId,
+        _: UserId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<AlertDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+}
+
+struct NoopNotifications;
+impl NotificationOutboxRepository for NoopNotifications {
+    fn list(&self, _: &NotificationListQuery) -> BoxFuture<'_, Result<NotificationPage, AppError>> {
+        Box::pin(async {
+            Ok(NotificationPage {
+                items: Vec::new(),
+                next_cursor: None,
+                has_more: false,
+            })
+        })
+    }
+    fn find_by_id(
+        &self,
+        _: NotificationId,
+    ) -> BoxFuture<'_, Result<Option<NotificationOutboxDto>, AppError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn retry_failed(
+        &self,
+        _: NotificationId,
+        _: DateTime<Utc>,
+        _: &AuditEvent,
+    ) -> BoxFuture<'_, Result<NotificationOutboxDto, AppError>> {
+        Box::pin(async { Err(AppError::Internal("noop".to_owned())) })
+    }
+    fn recover_stale_processing(&self, _: DateTime<Utc>) -> BoxFuture<'_, Result<u64, AppError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn claim_due_batch(
+        &self,
+        _: DateTime<Utc>,
+        _: i64,
+    ) -> BoxFuture<'_, Result<Vec<ClaimedNotification>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn count_sent_since(
+        &self,
+        _: AlertChannel,
+        _: &str,
+        _: DateTime<Utc>,
+    ) -> BoxFuture<'_, Result<u32, AppError>> {
+        Box::pin(async { Ok(0) })
+    }
+    fn mark_sent(
+        &self,
+        _: NotificationId,
+        _: DateTime<Utc>,
+        _: Option<&[Uuid]>,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn mark_merged_into_digest(
+        &self,
+        _: NotificationId,
+        _: NotificationId,
+        _: DateTime<Utc>,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn schedule_retry(
+        &self,
+        _: NotificationId,
+        _: i16,
+        _: DateTime<Utc>,
+        _: &str,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn mark_failed(
+        &self,
+        _: NotificationId,
+        _: i16,
+        _: &str,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn mark_quota_exceeded_with_fallback(
+        &self,
+        _: NotificationId,
+        _: &str,
+        _: AlertChannel,
+        _: Option<&NewOutboxNotification>,
+    ) -> BoxFuture<'_, Result<(), AppError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct NoopRecipients;
+impl RecipientResolver for NoopRecipients {
+    fn validate_recipient_users(
+        &self,
+        _: &[UserId],
+    ) -> BoxFuture<'_, Result<Vec<ResolvedRecipient>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn resolve_for_warehouse(
+        &self,
+        _: WarehouseId,
+        _: &[Role],
+        _: &[UserId],
+    ) -> BoxFuture<'_, Result<Vec<ResolvedRecipient>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
 fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
     let probe = Arc::new(StubProbe {
         healthy: db_healthy,
@@ -600,6 +753,14 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         Arc::new(NoopAudit),
         Arc::new(SystemClock),
     );
+    let alerts = AlertService::new(
+        Arc::new(NoopAlertRules),
+        Arc::new(NoopAlerts),
+        Arc::new(NoopNotifications),
+        Arc::new(NoopRecipients),
+        Arc::new(NoopWarehouses),
+        Arc::new(SystemClock),
+    );
     Ok(build_router(AppState::new(
         health,
         auth,
@@ -607,6 +768,7 @@ fn test_router(db_healthy: bool) -> Result<axum::Router, AppError> {
         purchasing,
         stock,
         audit,
+        alerts,
         SecurityHttpConfig::default(),
     )))
 }
@@ -714,6 +876,13 @@ async fn openapi_and_swagger_ui_document_auth_and_bearer_scheme()
     assert!(doc["paths"]["/api/v1/audit/{id}"].is_object());
     assert!(doc["paths"]["/api/v1/audit/verify"].is_object());
     assert!(doc["paths"]["/api/v1/audit/export.csv"].is_object());
+    assert!(doc["paths"]["/api/v1/alerts"].is_object());
+    assert!(doc["paths"]["/api/v1/alerts/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/alerts/{id}/acknowledge"].is_object());
+    assert!(doc["paths"]["/api/v1/alert-rules"].is_object());
+    assert!(doc["paths"]["/api/v1/alert-rules/{id}"].is_object());
+    assert!(doc["paths"]["/api/v1/notifications"].is_object());
+    assert!(doc["paths"]["/api/v1/notifications/{id}/retry"].is_object());
     assert_eq!(
         doc["components"]["securitySchemes"]["bearer_auth"]["scheme"],
         "bearer"

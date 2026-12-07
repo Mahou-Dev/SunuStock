@@ -24,16 +24,18 @@ use sunustock_api::{
 #[cfg(feature = "pq-experimental")]
 use sunustock_application::DataCipher;
 use sunustock_application::{
-    AuditService, AuthService, CatalogService, HealthService, PasswordHasher, PurchasingService,
-    StockService, TokenService, UnavailablePaymentStatusProvider,
+    AlertService, AuditService, AuthService, CatalogService, HealthService, PasswordHasher,
+    PurchasingService, StockService, TokenService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
-    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
-    PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock, build_pq_tls_client_config,
-    build_pq_tls_server_config_from_pem, install_pq_crypto_provider,
+    PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository, PgCategoryRepository,
+    PgInventoryRepository, PgNotificationOutboxRepository, PgProductRepository,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
+    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
+    SystemClock, build_pq_tls_client_config, build_pq_tls_server_config_from_pem,
+    install_pq_crypto_provider,
 };
 #[cfg(feature = "pq-experimental")]
 use sunustock_infrastructure::{HybridPqBackupCipher, HybridPqKeypair, MlDsa65TokenService};
@@ -82,7 +84,15 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
         clock.clone(),
     );
-    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock);
+    let audit = AuditService::new(audit_repo.clone(), audit_repo, clock.clone());
+    let alerts = AlertService::new(
+        Arc::new(PgAlertRuleRepository::new(pool.clone())),
+        Arc::new(PgAlertRepository::new(pool.clone())),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
+        Arc::new(PgRecipientResolver::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock,
+    );
     let health = HealthService::new(
         SERVICE_NAME,
         SERVICE_VERSION,
@@ -102,6 +112,7 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         purchasing,
         stock,
         audit,
+        alerts,
         security,
     ));
     (router, auth)

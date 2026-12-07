@@ -11,15 +11,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sunustock_api::{AppState, SERVICE_NAME, SERVICE_VERSION, SecurityHttpConfig, build_router};
 use sunustock_application::{
-    AuditService, AuthService, CatalogService, Clock, HealthService, PurchasingService,
-    StockService, UnavailablePaymentStatusProvider,
+    AlertService, AuditService, AuthService, CatalogService, Clock, HealthService,
+    PurchasingService, StockService, UnavailablePaymentStatusProvider,
 };
 use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
-    PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository, PgProductRepository,
-    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRefreshTokenRepository, PgStockRepository,
-    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
-    PgWarehouseAccessRepository, PostgresReadinessProbe,
+    PgAlertRepository, PgAlertRuleRepository, PgAuditLogRepository, PgCategoryRepository,
+    PgInventoryRepository, PgNotificationOutboxRepository, PgProductRepository,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
+    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
 };
 use sunustock_shared::{AuthTokensResponse, MeResponse, UserDto, UserListResponse};
 use tower::ServiceExt;
@@ -79,6 +80,14 @@ fn build_test_app(
     );
     let audit_repo = Arc::new(PgAuditLogRepository::new(pool.clone()));
     let audit = AuditService::new(audit_repo.clone(), audit_repo.clone(), clock.clone());
+    let alerts = AlertService::new(
+        Arc::new(PgAlertRuleRepository::new(pool.clone())),
+        Arc::new(PgAlertRepository::new(pool.clone())),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
+        Arc::new(PgRecipientResolver::new(pool.clone())),
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        clock.clone(),
+    );
     let auth = AuthService::new(
         Arc::new(PgUserRepository::new(pool.clone())),
         Arc::new(PgRefreshTokenRepository::new(pool.clone())),
@@ -106,6 +115,7 @@ fn build_test_app(
         purchasing,
         stock,
         audit,
+        alerts,
         security,
     ));
     Ok((router, auth))
@@ -256,7 +266,8 @@ async fn full_auth_lifecycle_rotation_reuse_logout_and_no_secret_leak(
     assert_no_secret_leak(&me_body, "GET /auth/me");
     let me: MeResponse = serde_json::from_str(&me_body)?;
     assert_eq!(me.user.role, "admin");
-    assert_eq!(me.permissions.len(), 29);
+    assert_eq!(me.permissions.len(), 30);
+    assert!(me.permissions.iter().any(|p| p == "notifications:manage"));
 
     // 4. Expiration de l'access token après +15 min -> 401
     clock.advance(Duration::minutes(15));

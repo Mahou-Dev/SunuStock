@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE notification_outbox\n                SET\n                    status = 'sent'::outbox_status,\n                    sent_at = $2,\n                    locked_at = NULL,\n                    payload = payload || $3::JSONB,\n                    updated_at = $2\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b77b43973a24de185074a21c78cad6ed214426dfd8a0f3ba7fa823481f3240d7"
+}
