@@ -370,6 +370,7 @@ mod tests {
             email: None,
             address: None,
             wave_phone: None,
+            wave_phone_changed_at: None,
             payment_terms_days: 30,
             lead_time_days: 5,
             is_active: true,

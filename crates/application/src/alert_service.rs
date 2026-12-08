@@ -908,6 +908,9 @@ pub fn build_email_message(item: &ClaimedNotification) -> Result<EmailMessage, A
         field: "recipient",
         message: err.to_string(),
     })?;
+    if item.payload.get("kind").and_then(Value::as_str) == Some("supplier_payment") {
+        return Ok(build_supplier_payment_email_message(to, item));
+    }
     let alert_type_raw = item
         .payload
         .get("alert_type")
@@ -985,6 +988,93 @@ pub fn build_email_message(item: &ClaimedNotification) -> Result<EmailMessage, A
         html_body,
         idempotency_key: item.idempotency_key.clone(),
     })
+}
+
+fn build_supplier_payment_email_message(to: Email, item: &ClaimedNotification) -> EmailMessage {
+    let severity = item
+        .payload
+        .get("severity")
+        .and_then(Value::as_str)
+        .unwrap_or("info");
+    let badge = match severity {
+        "critical" => "ALERTE SÉCURITÉ",
+        "warning" => "ATTENTION",
+        _ => "PAIEMENT FOURNISSEUR",
+    };
+    let title = item
+        .payload
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Événement règlement fournisseur Wave");
+    let order_number = item
+        .payload
+        .get("order_number")
+        .and_then(Value::as_str)
+        .unwrap_or("-");
+    let supplier_name = item
+        .payload
+        .get("supplier_name")
+        .and_then(Value::as_str)
+        .unwrap_or("-");
+    let amount_fcfa = item
+        .payload
+        .get("amount_fcfa")
+        .and_then(Value::as_i64)
+        .map_or_else(|| "-".to_owned(), |v| format!("{v} FCFA"));
+    let simulated = item
+        .payload
+        .get("simulated")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let mode_note = if simulated {
+        "Mode simulation (Wave sandbox / mock — aucun transfert réel)."
+    } else {
+        "Passerelle Wave."
+    };
+    let message = item
+        .payload
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("Un événement de règlement fournisseur nécessite votre attention.");
+
+    let subject = format!("[SunuStock][{badge}] {title} — {order_number}");
+    let text_body = format!(
+        "Bonjour Administrateur,\n\n\
+         {title}\n\
+         - Bon de commande : {order_number}\n\
+         - Fournisseur : {supplier_name}\n\
+         - Montant : {amount_fcfa}\n\
+         - Détail : {message}\n\
+         - Environnement : {mode_note}\n\n\
+         Connectez-vous à SunuStock pour vérifier ce règlement et la piste d'audit.\n"
+    );
+    let html_body = format!(
+        "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"></head>\
+         <body style=\"font-family:sans-serif;color:#1f2937;\">\
+         <h2>[SunuStock] {}</h2>\
+         <ul>\
+           <li><strong>Bon de commande :</strong> {}</li>\
+           <li><strong>Fournisseur :</strong> {}</li>\
+           <li><strong>Montant :</strong> {}</li>\
+         </ul>\
+         <p>{}</p>\
+         <p style=\"color:#6b7280;font-size:12px;\">{}</p>\
+         </body></html>",
+        escape_html(title),
+        escape_html(order_number),
+        escape_html(supplier_name),
+        escape_html(&amount_fcfa),
+        escape_html(message),
+        escape_html(mode_note),
+    );
+
+    EmailMessage {
+        to,
+        subject,
+        text_body,
+        html_body,
+        idempotency_key: item.idempotency_key.clone(),
+    }
 }
 
 /// Construit un SMS unitaire ou un digest récapitulatif français sans aucune donnée sensible.
