@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    UPDATE supplier_payments\n                    SET wave_reference = COALESCE(wave_reference, $2),\n                        wave_checkout_url = COALESCE(wave_checkout_url, $3),\n                        gateway_attempt_locked_until = NULL,\n                        version = version + 1\n                    WHERE id = $1\n                    ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da738ef4da9755ab77579125c8c51990831b499bd1aa60b36e0534bebab5daea"
+}

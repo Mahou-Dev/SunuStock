@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                UPDATE supplier_payments\n                SET status = $2::TEXT::payment_status,\n                    sub_status = $3::TEXT::payment_sub_status,\n                    dispute_reason = $4,\n                    gateway_attempt_locked_until = NULL,\n                    version = version + 1\n                WHERE id = $1\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db8f3869e0141eb05222ec1eb34d5fdc5a9d2025bb19d2742deb9d8164f164ee"
+}

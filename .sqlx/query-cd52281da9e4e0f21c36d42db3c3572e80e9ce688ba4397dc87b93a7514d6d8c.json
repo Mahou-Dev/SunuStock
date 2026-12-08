@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO supplier_payments (\n                    id, purchase_order_id, supplier_id, amount_centimes,\n                    status, sub_status, recipient_phone, idempotency_key,\n                    version, gateway_attempt_locked_until, initiated_by, initiated_at, updated_at\n                )\n                VALUES (\n                    $1, $2, $3, $4,\n                    'pending'::payment_status, 'initiated'::payment_sub_status, $5, $6,\n                    1, $7, $8, $9, $9\n                )\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Varchar",
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cd52281da9e4e0f21c36d42db3c3572e80e9ce688ba4397dc87b93a7514d6d8c"
+}

@@ -1,0 +1,319 @@
+//! Handlers HTTP (`Axum`) du module **Paiements fournisseurs Wave** (`EP-06` — P13).
+//!
+//! Routes exposées :
+//! - `POST /api/v1/purchase-orders/{id}/payments` (Admin, `Idempotency-Key` UUID obligatoire)
+//! - `GET  /api/v1/purchase-orders/{id}/payments` (Admin ; `StockManager` cloisonné fail-closed ; `Seller` -> `403`)
+//! - `GET  /api/v1/payments/{id}` (Admin ; `StockManager` cloisonné fail-closed ; `Seller` -> `403`)
+//! - `GET  /api/v1/payments/{id}/history` (Admin ; `StockManager` cloisonné fail-closed ; `Seller` -> `403`)
+//! - `POST /api/v1/payments/{id}/dispute` (Admin seul, interdit si BC `settled` -> `409`)
+//! - `POST /api/v1/payments/{id}/resolve-dispute` (Admin seul)
+//! - `POST /api/v1/payments/{id}/reconcile` (Admin seul)
+//! - `POST /api/v1/webhooks/wave` (signature HMAC-SHA256 `Wave-Signature`, plafond 64 Kio, rate-limit dédié)
+
+use crate::AppState;
+use crate::error::ApiError;
+use crate::extractors::{
+    ClientContext, PermSupplierPaymentManage, PermSupplierPaymentRead, RequirePermission,
+    extract_idempotency_key,
+};
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use sunustock_application::AppError;
+use sunustock_domain::{PaymentId, PurchaseOrderId};
+use sunustock_shared::{
+    DisputePaymentRequest, InitiatePaymentRequest, PaymentHistoryResponse,
+    PaymentReconcileResultDto, ProblemDetails, PurchaseOrderPaymentsResponse,
+    ResolveDisputeRequest, SupplierPaymentDto, WaveWebhookAckResponse,
+};
+use uuid::Uuid;
+
+/// Taille maximale autorisée pour une charge utile webhook Wave (`64 Kio` — Amendement 5).
+pub const MAX_WAVE_WEBHOOK_BODY_BYTES: usize = 64 * 1024;
+
+/// Initie un règlement fournisseur Wave (partiel ou total) sur un bon de commande `received`.
+#[utoipa::path(
+    post,
+    path = "/api/v1/purchase-orders/{id}/payments",
+    tag = "payments",
+    security(("bearer_auth" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Identifiant UUID du bon de commande (statut `received` requis)"),
+        ("Idempotency-Key" = String, Header, description = "Clé d'idempotence UUID obligatoire empêchant tout double décaissement (RG-21)")
+    ),
+    request_body = InitiatePaymentRequest,
+    responses(
+        (status = 201, description = "Règlement fournisseur initié auprès de la passerelle (simulated: true en mock/sandbox)", body = SupplierPaymentDto),
+        (status = 200, description = "Rejeu idempotent d'un règlement déjà finalisé pour cette Idempotency-Key", body = SupplierPaymentDto),
+        (status = 401, description = "Non authentifié", body = ProblemDetails),
+        (status = 403, description = "Réservé strictement à l'Administrateur (SoD)", body = ProblemDetails),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails),
+        (status = 409, description = "BC non payable, litige ouvert, dépassement total, montant différent sur même Idempotency-Key ou initiation concurrente déjà en cours", body = ProblemDetails),
+        (status = 422, description = "Montant invalide, Idempotency-Key manquante/invalide, wave_phone fournisseur absent/invalide ou rejet 4xx Wave", body = ProblemDetails),
+        (status = 502, description = "Passerelle Wave indisponible (bail libéré pour réessai idempotent)", body = ProblemDetails),
+        (status = 504, description = "Timeout passerelle Wave (bail libéré pour réessai idempotent)", body = ProblemDetails)
+    )
+)]
+pub async fn initiate_payment_handler(
+    State(state): State<AppState>,
+    RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
+    ClientContext(ctx): ClientContext,
+    Path(po_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(payload): Json<InitiatePaymentRequest>,
+) -> Result<(StatusCode, Json<SupplierPaymentDto>), ApiError> {
+    let idem_key = extract_idempotency_key(&headers);
+    let result = state
+        .payments()?
+        .initiate_payment(
+            &actor,
+            PurchaseOrderId::from_uuid(po_id),
+            &payload,
+            idem_key.as_deref(),
+            &ctx,
+        )
+        .await?;
+    let status = if result.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(result.payment)))
+}
+
+/// Liste les règlements d'un bon de commande et leur synthèse financière (`paid`, `pending`, reste dû).
+#[utoipa::path(
+    get,
+    path = "/api/v1/purchase-orders/{id}/payments",
+    tag = "payments",
+    security(("bearer_auth" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")
+    ),
+    responses(
+        (status = 200, description = "Synthèse et liste des règlements du bon de commande", body = PurchaseOrderPaymentsResponse),
+        (status = 401, description = "Non authentifié", body = ProblemDetails),
+        (status = 403, description = "Vendeur interdit ou dépôt non affecté au Gestionnaire de stock (fail-closed)", body = ProblemDetails),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails)
+    )
+)]
+pub async fn list_purchase_order_payments_handler(
+    State(state): State<AppState>,
+    RequirePermission(actor, _): RequirePermission<PermSupplierPaymentRead>,
+    Path(po_id): Path<Uuid>,
+) -> Result<Json<PurchaseOrderPaymentsResponse>, ApiError> {
+    let response = state
+        .payments()?
+        .list_for_purchase_order(&actor, PurchaseOrderId::from_uuid(po_id))
+        .await?;
+    Ok(Json(response))
+}
+
+/// Retourne le détail complet d'un règlement fournisseur.
+#[utoipa::path(
+    get,
+    path = "/api/v1/payments/{id}",
+    tag = "payments",
+    security(("bearer_auth" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Identifiant UUID du règlement fournisseur")
+    ),
+    responses(
+        (status = 200, description = "Détail du règlement fournisseur", body = SupplierPaymentDto),
+        (status = 401, description = "Non authentifié", body = ProblemDetails),
+        (status = 403, description = "Vendeur interdit ou dépôt non affecté au Gestionnaire de stock", body = ProblemDetails),
+        (status = 404, description = "Règlement introuvable", body = ProblemDetails)
+    )
+)]
+pub async fn get_payment_handler(
+    State(state): State<AppState>,
+    RequirePermission(actor, _): RequirePermission<PermSupplierPaymentRead>,
+    Path(payment_id): Path<Uuid>,
+) -> Result<Json<SupplierPaymentDto>, ApiError> {
+    let dto = state
+        .payments()?
+        .get_payment(&actor, PaymentId::from_uuid(payment_id))
+        .await?;
+    Ok(Json(dto))
+}
+
+/// Retourne l'historique chronologique complet des transitions d'un règlement (`payment_status_history`).
+#[utoipa::path(
+    get,
+    path = "/api/v1/payments/{id}/history",
+    tag = "payments",
+    security(("bearer_auth" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Identifiant UUID du règlement fournisseur")
+    ),
+    responses(
+        (status = 200, description = "Chronologie des transitions du règlement", body = PaymentHistoryResponse),
+        (status = 401, description = "Non authentifié", body = ProblemDetails),
+        (status = 403, description = "Vendeur interdit ou dépôt non affecté au Gestionnaire de stock", body = ProblemDetails),
+        (status = 404, description = "Règlement introuvable", body = ProblemDetails)
+    )
+)]
+pub async fn get_payment_history_handler(
+    State(state): State<AppState>,
+    RequirePermission(actor, _): RequirePermission<PermSupplierPaymentRead>,
+    Path(payment_id): Path<Uuid>,
+) -> Result<Json<PaymentHistoryResponse>, ApiError> {
+    let history = state
+        .payments()?
+        .get_history(&actor, PaymentId::from_uuid(payment_id))
+        .await?;
+    Ok(Json(history))
+}
+
+/// Ouvre un litige sur un règlement fournisseur (motif obligatoire, interdit si le BC est déjà `settled`).
+#[utoipa::path(
+    post,
+    path = "/api/v1/payments/{id}/dispute",
+    tag = "payments",
+    security(("bearer_auth" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Identifiant UUID du règlement fournisseur")
+    ),
+    request_body = DisputePaymentRequest,
+    responses(
+        (status = 200, description = "Litige ouvert (`status = dispute`, `sub_status = dispute_opened`)", body = SupplierPaymentDto),
+        (status = 401, description = "Non authentifié", body = ProblemDetails),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
+        (status = 404, description = "Règlement introuvable", body = ProblemDetails),
+        (status = 409, description = "Transition illégale ou BC déjà soldé (`settled`)", body = ProblemDetails),
+        (status = 422, description = "Motif manquant ou trop court (< 5 caractères)", body = ProblemDetails)
+    )
+)]
+pub async fn open_dispute_handler(
+    State(state): State<AppState>,
+    RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
+    ClientContext(ctx): ClientContext,
+    Path(payment_id): Path<Uuid>,
+    Json(payload): Json<DisputePaymentRequest>,
+) -> Result<Json<SupplierPaymentDto>, ApiError> {
+    let dto = state
+        .payments()?
+        .open_dispute(&actor, PaymentId::from_uuid(payment_id), &payload, &ctx)
+        .await?;
+    Ok(Json(dto))
+}
+
+/// Arbitre un litige ouvert (`pay_supplier` → `paid/resolved_supplier` ou `refund_cancel` → `dispute/refunded_cancelled`).
+#[utoipa::path(
+    post,
+    path = "/api/v1/payments/{id}/resolve-dispute",
+    tag = "payments",
+    security(("bearer_auth" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Identifiant UUID du règlement en litige")
+    ),
+    request_body = ResolveDisputeRequest,
+    responses(
+        (status = 200, description = "Litige arbitré et enregistré dans l'historique et la piste d'audit", body = SupplierPaymentDto),
+        (status = 401, description = "Non authentifié", body = ProblemDetails),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
+        (status = 404, description = "Règlement introuvable", body = ProblemDetails),
+        (status = 409, description = "Le règlement n'est pas dans l'état `dispute_opened`", body = ProblemDetails),
+        (status = 422, description = "Issue invalide ou motif < 5 caractères", body = ProblemDetails)
+    )
+)]
+pub async fn resolve_dispute_handler(
+    State(state): State<AppState>,
+    RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
+    ClientContext(ctx): ClientContext,
+    Path(payment_id): Path<Uuid>,
+    Json(payload): Json<ResolveDisputeRequest>,
+) -> Result<Json<SupplierPaymentDto>, ApiError> {
+    let dto = state
+        .payments()?
+        .resolve_dispute(&actor, PaymentId::from_uuid(payment_id), &payload, &ctx)
+        .await?;
+    Ok(Json(dto))
+}
+
+/// Réconcilie manuellement un règlement `pending/initiated` (y compris orphelin sans `wave_reference`) auprès de Wave.
+#[utoipa::path(
+    post,
+    path = "/api/v1/payments/{id}/reconcile",
+    tag = "payments",
+    security(("bearer_auth" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Identifiant UUID du règlement à réconcilier")
+    ),
+    responses(
+        (status = 200, description = "Résultat de réconciliation passerelle", body = PaymentReconcileResultDto),
+        (status = 401, description = "Non authentifié", body = ProblemDetails),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
+        (status = 404, description = "Règlement introuvable", body = ProblemDetails),
+        (status = 502, description = "Passerelle Wave indisponible", body = ProblemDetails),
+        (status = 504, description = "Timeout passerelle Wave", body = ProblemDetails)
+    )
+)]
+pub async fn reconcile_payment_handler(
+    State(state): State<AppState>,
+    RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
+    ClientContext(ctx): ClientContext,
+    Path(payment_id): Path<Uuid>,
+) -> Result<Json<PaymentReconcileResultDto>, ApiError> {
+    let result = state
+        .payments()?
+        .reconcile_payment(&actor, PaymentId::from_uuid(payment_id), &ctx)
+        .await?;
+    Ok(Json(result))
+}
+
+/// Endpoint Webhook Wave authentifié par signature HMAC-SHA256 (`Wave-Signature`).
+///
+/// Sécurité (Amendements 5, 6, 14) :
+/// - Vérification cryptographique `Wave-Signature: t=<unix>,v1=<hex>[,v1=<hex>...]` + tolérance
+///   anti-rejeu **avant** tout accès base de données et **avant** tout parsing JSON ;
+/// - Plafond strict de corps HTTP à `64 Kio` (`413 Payload Too Large`) ;
+/// - Rate-limiter dédié par IP (`429 Too Many Requests`) ;
+/// - Déduplication persistante (`wave_webhook_events`) et idempotence même avec un `event_id` différent ;
+/// - Rejet `422` sans mutation d'état + audit + alerte Admin en cas d'incohérence montant/devise/référence.
+#[utoipa::path(
+    post,
+    path = "/api/v1/webhooks/wave",
+    tag = "webhooks",
+    security(("wave_signature" = [])),
+    params(
+        ("Wave-Signature" = String, Header, description = "Signature HMAC-SHA256 Wave au format `t=<unix_ts>,v1=<hex_hmac>[,v1=<hex_hmac>...]` calculée sur `timestamp_ascii || raw_body_bytes`")
+    ),
+    request_body(content = String, content_type = "application/json", description = "Charge utile JSON brute envoyée par Wave (max 64 Kio)"),
+    responses(
+        (status = 200, description = "Webhook authentifié reçu (traité, doublon ignoré, déjà confirmé ou paiement inconnu audité)", body = WaveWebhookAckResponse),
+        (status = 400, description = "Signature valide mais corps JSON malformé", body = ProblemDetails),
+        (status = 401, description = "Signature Wave-Signature absente, invalide ou horodatage expiré", body = ProblemDetails),
+        (status = 413, description = "Charge utile supérieure à 64 Kio", body = ProblemDetails),
+        (status = 422, description = "Incohérence de montant, devise ou référence Wave (aucune mutation, incident audité et alerté)", body = ProblemDetails),
+        (status = 429, description = "Limite de débit webhook dépassée", body = ProblemDetails)
+    )
+)]
+pub async fn wave_webhook_handler(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    headers: HeaderMap,
+    raw_body_res: Result<Bytes, BytesRejection>,
+) -> Result<Json<WaveWebhookAckResponse>, ApiError> {
+    let raw_body = raw_body_res.map_err(|_| {
+        ApiError::from(AppError::PayloadTooLarge(format!(
+            "La charge utile du webhook dépasse la limite autorisée ({MAX_WAVE_WEBHOOK_BODY_BYTES} octets)."
+        )))
+    })?;
+
+    if raw_body.len() > MAX_WAVE_WEBHOOK_BODY_BYTES {
+        return Err(ApiError::from(AppError::PayloadTooLarge(format!(
+            "La charge utile du webhook dépasse la limite autorisée ({MAX_WAVE_WEBHOOK_BODY_BYTES} octets)."
+        ))));
+    }
+
+    let sig_header = headers.get("wave-signature").and_then(|v| v.to_str().ok());
+
+    let ack = state
+        .payments()?
+        .handle_wave_webhook(sig_header, &raw_body, &ctx)
+        .await?;
+    Ok(Json(ack))
+}

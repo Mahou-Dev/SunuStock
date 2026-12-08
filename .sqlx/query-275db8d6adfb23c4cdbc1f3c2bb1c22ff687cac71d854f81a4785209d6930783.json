@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO payment_status_history (\n            id, payment_id, from_status, to_status,\n            from_sub_status, to_sub_status, changed_by, reason, metadata, changed_at\n        )\n        VALUES (\n            $1, $2, $3::TEXT::payment_status, $4::TEXT::payment_status,\n            $5::TEXT::payment_sub_status, $6::TEXT::payment_sub_status, $7, $8, $9, $10\n        )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "275db8d6adfb23c4cdbc1f3c2bb1c22ff687cac71d854f81a4785209d6930783"
+}

@@ -229,6 +229,12 @@ impl PermissionRequirement for PermPurchaseOrderReceive {
     const REQUIRED: Permission = Permission::PurchaseOrderReceive;
 }
 
+/// Exige la permission `Permission::SupplierPaymentRead` (`Admin`, ou `StockManager` cloisonné fail-closed).
+pub struct PermSupplierPaymentRead;
+impl PermissionRequirement for PermSupplierPaymentRead {
+    const REQUIRED: Permission = Permission::SupplierPaymentRead;
+}
+
 /// Exige la permission `Permission::SupplierPaymentManage` (Administrateur uniquement — `SoD`).
 pub struct PermSupplierPaymentManage;
 impl PermissionRequirement for PermSupplierPaymentManage {
