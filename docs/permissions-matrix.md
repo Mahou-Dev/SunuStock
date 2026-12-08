@@ -82,10 +82,10 @@
 
 | Action | Administrateur | Gestionnaire de stock | Vendeur | Condition / Règle |
 | :--- | :---: | :---: | :---: | :--- |
-| Consulter l'historique des règlements fournisseurs | ✅ | ✅ | ❌ | Lecture seule pour le Gestionnaire |
-| Initier un règlement fournisseur Wave sandbox | ✅ | ❌ | ❌ | BC doit être `reçu` ; clé d'idempotence (`RG-20`, `RG-21`) |
-| Déclarer un litige, régulariser un paiement (`litige → payé`) ou solder un BC (`/settle`) | ✅ | ❌ | ❌ | Motif obligatoire sur litige ; `/settle` exige un paiement `paid` confirmé (`RG-20`, `RG-24`, `P8`) |
-| Endpoint Webhook Wave (`POST /api/v1/webhooks/wave`) | — | — | — | Authentifié par signature **HMAC-SHA256** (pas de JWT utilisateur) |
+| Consulter les règlements et l'historique d'un BC (`GET /api/v1/purchase-orders/{id}/payments`, `GET /api/v1/payments/{id}`, `GET /api/v1/payments/{id}/history`) | ✅ | ⚠️ | ❌ | `Permission::SupplierPaymentRead` — lecture seule pour le Gestionnaire, cloisonné **fail-closed** aux dépôts affectés `user_warehouses` sur `purchase_orders.warehouse_id` (`403` si affectation vide ou autre dépôt) ; `403` pour le Vendeur (`PY5`) |
+| Initier un règlement fournisseur Wave sandbox (`POST /api/v1/purchase-orders/{id}/payments`) | ✅ | ❌ | ❌ | `Permission::SupplierPaymentManage` — BC `received` obligatoire ; `Idempotency-Key` UUID obligatoire (`RG-21`) ; bénéficiaire lu uniquement depuis `suppliers.wave_phone` (alerte si modifié < 24 h) ; somme engagée ≤ total TTC (`RG-20`) |
+| Ouvrir un litige, arbitrer (`pay_supplier` / `refund_cancel`), réconcilier ou solder un BC (`POST /api/v1/payments/{id}/{dispute,resolve-dispute,reconcile}`, `POST /api/v1/purchase-orders/{id}/settle`) | ✅ | ❌ | ❌ | `Permission::SupplierPaymentManage` — motif ≥ 5 car. sur litige/arbitrage ; litige interdit après `settled` (`409`) ; `/settle` vérifie en transaction `SUM(paid) == total_centimes` sans `initiated` ni `dispute_opened` (`RG-20`, `RG-24`, `ADR-0004`) |
+| Endpoint Webhook Wave (`POST /api/v1/webhooks/wave`) | — | — | — | Authentifié par signature **HMAC-SHA256** `Wave-Signature` (multi-`v1=`, anti-rejeu temporel, plafond 64 Kio, rate-limit dédié ; pas de JWT utilisateur) |
 
 ### 7. Administration, Sécurité & Traçabilité (`EP-07`)
 

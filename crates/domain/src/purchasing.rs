@@ -211,6 +211,7 @@ pub struct Supplier {
     pub email: Option<Email>,
     pub address: Option<String>,
     pub wave_phone: Option<PhoneNumber>,
+    pub wave_phone_changed_at: Option<DateTime<Utc>>,
     pub payment_terms_days: i16,
     pub lead_time_days: i16,
     pub is_active: bool,
