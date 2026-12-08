@@ -392,8 +392,212 @@ async fn dispatch_outbox_event_in_tx(
                     .await?,
             );
         }
+        DomainEvent::SupplierPaymentConfirmed { .. }
+        | DomainEvent::SupplierPaymentFailed { .. }
+        | DomainEvent::SupplierPaymentDisputed { .. }
+        | DomainEvent::SupplierPaymentSecurityAlert { .. } => {
+            delta.notifications_enqueued +=
+                dispatch_payment_outbox_event_in_tx(tx, event, now).await?;
+        }
     }
     Ok(delta)
+}
+
+fn payment_email_payload(
+    severity: &str,
+    title: &str,
+    order_number: &str,
+    supplier_name: &str,
+    amount_fcfa: Option<i64>,
+    simulated: bool,
+    message: &str,
+) -> serde_json::Value {
+    json!({
+        "kind": "supplier_payment",
+        "severity": severity,
+        "title": title,
+        "order_number": order_number,
+        "supplier_name": supplier_name,
+        "amount_fcfa": amount_fcfa,
+        "simulated": simulated,
+        "message": message,
+    })
+}
+
+#[allow(clippy::too_many_lines)]
+fn build_payment_outbox_email(
+    event: &DomainEvent,
+    now: DateTime<Utc>,
+) -> Option<(String, serde_json::Value)> {
+    let (key, sev, title, po, sup, fcfa, sim, msg) = match event {
+        DomainEvent::SupplierPaymentConfirmed {
+            payment_id,
+            order_number,
+            supplier_name,
+            amount_centimes,
+            wave_reference,
+            simulated,
+            ..
+        } => {
+            let amt = amount_centimes / 100;
+            let r = wave_reference.as_deref().unwrap_or("-");
+            (
+                format!("payment:confirmed:{payment_id}"),
+                "info",
+                "Règlement fournisseur confirmé (payé)".to_owned(),
+                order_number.as_str(),
+                supplier_name.as_str(),
+                Some(amt),
+                *simulated,
+                format!(
+                    "Le règlement {payment_id} de {amt} FCFA pour {supplier_name} ({order_number}) est confirmé (référence Wave : {r})."
+                ),
+            )
+        }
+        DomainEvent::SupplierPaymentFailed {
+            payment_id,
+            order_number,
+            supplier_name,
+            amount_centimes,
+            reason,
+            simulated,
+            ..
+        } => {
+            let amt = amount_centimes / 100;
+            (
+                format!("payment:failed:{payment_id}"),
+                "warning",
+                "Échec d'un règlement fournisseur Wave".to_owned(),
+                order_number.as_str(),
+                supplier_name.as_str(),
+                Some(amt),
+                *simulated,
+                format!(
+                    "Le règlement {payment_id} de {amt} FCFA pour {supplier_name} ({order_number}) a échoué : {reason}."
+                ),
+            )
+        }
+        DomainEvent::SupplierPaymentDisputed {
+            payment_id,
+            order_number,
+            supplier_name,
+            amount_centimes,
+            reason,
+            ..
+        } => {
+            let amt = amount_centimes / 100;
+            (
+                format!("payment:disputed:{payment_id}:{}", now.timestamp_millis()),
+                "warning",
+                "Litige ouvert sur un règlement fournisseur".to_owned(),
+                order_number.as_str(),
+                supplier_name.as_str(),
+                Some(amt),
+                true,
+                format!(
+                    "Un litige a été ouvert sur le règlement {payment_id} ({amt} FCFA, {supplier_name}, {order_number}) : {reason}."
+                ),
+            )
+        }
+        DomainEvent::SupplierPaymentSecurityAlert {
+            payment_id,
+            alert_code,
+            summary,
+            occurred_at,
+            ..
+        } => {
+            let suffix = payment_id.map_or_else(
+                || occurred_at.timestamp_millis().to_string(),
+                |id| id.to_string(),
+            );
+            (
+                format!(
+                    "payment:security:{alert_code}:{suffix}:{}",
+                    occurred_at.timestamp_millis()
+                ),
+                "critical",
+                format!("Alerte sécurité règlement Wave ({alert_code})"),
+                "-",
+                "-",
+                None,
+                true,
+                summary.clone(),
+            )
+        }
+        _ => return None,
+    };
+    Some((
+        key,
+        payment_email_payload(sev, &title, po, sup, fcfa, sim, &msg),
+    ))
+}
+
+async fn dispatch_payment_outbox_event_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    event: &DomainEvent,
+    now: DateTime<Utc>,
+) -> Result<usize, AppError> {
+    let Some((event_key, payload)) = build_payment_outbox_email(event, now) else {
+        return Ok(0);
+    };
+    enqueue_admin_payment_emails_in_tx(tx, &event_key, &payload, now).await
+}
+
+async fn enqueue_admin_payment_emails_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    event_key: &str,
+    payload: &serde_json::Value,
+    now: DateTime<Utc>,
+) -> Result<usize, AppError> {
+    let admin_emails = sqlx::query_scalar!(
+        r#"
+        SELECT email::TEXT AS "email!"
+        FROM users
+        WHERE role = 'admin'::user_role
+          AND is_active = TRUE
+        ORDER BY id ASC
+        "#
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|err| {
+        AppError::Internal(format!("lecture admins pour notification paiement: {err}"))
+    })?;
+
+    let mut enqueued = 0usize;
+    for email in admin_emails {
+        let idem_key = format!("{event_key}:{email}");
+        let inserted = sqlx::query_scalar!(
+            r#"
+            INSERT INTO notification_outbox (
+                id, alert_id, channel, recipient, payload, status,
+                attempts, max_attempts, next_retry_at, idempotency_key,
+                digest_alert_ids, created_at, updated_at
+            )
+            VALUES (
+                $1, NULL, 'email'::notification_channel, $2, $3, 'pending'::outbox_status,
+                0, $4, $5, $6, '{}'::UUID[], $5, $5
+            )
+            ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL
+            DO NOTHING
+            RETURNING id
+            "#,
+            Uuid::now_v7(),
+            email,
+            payload,
+            sunustock_domain::DEFAULT_NOTIFICATION_MAX_ATTEMPTS,
+            now,
+            idem_key
+        )
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|err| AppError::Internal(format!("enqueue notification paiement admin: {err}")))?;
+
+        if inserted.is_some() {
+            enqueued += 1;
+        }
+    }
+    Ok(enqueued)
 }
 
 /// Évalue le niveau de stock d'un couple `(product_id, warehouse_id)` dans la transaction en cours.

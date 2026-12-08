@@ -2,13 +2,19 @@
 
 use std::process::ExitCode;
 use std::sync::Arc;
-use sunustock_application::{AlertProcessorConfig, AlertProcessorService, HealthService};
+use sunustock_application::{
+    AlertProcessorConfig, AlertProcessorService, HealthService, SupplierPaymentService,
+};
 use sunustock_infrastructure::{
     AppConfig, LettreEmailSender, PgAlertEvaluationEngine, PgNotificationOutboxRepository,
-    PostgresReadinessProbe, SmtpEmailConfig, SystemClock, build_sms_sender_from_config,
-    create_pool_lazy, init_tracing, install_pq_crypto_provider,
+    PgPaymentReconciler, PgSupplierPaymentRepository, PgSupplierPaymentUnitOfWork,
+    PgWarehouseAccessRepository, PostgresReadinessProbe, SmtpEmailConfig, SystemClock,
+    build_payment_gateway_from_config, build_sms_sender_from_config, create_pool_lazy,
+    init_tracing, install_pq_crypto_provider,
 };
-use sunustock_worker::{WORKER_NAME, WORKER_VERSION, WorkerRuntimeConfig, run_worker_runtime};
+use sunustock_worker::{
+    WORKER_NAME, WORKER_VERSION, WorkerRuntimeConfig, run_worker_runtime_with_payments,
+};
 use tokio_util::sync::CancellationToken;
 
 #[tokio::main]
@@ -44,7 +50,7 @@ async fn run_worker() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let processor = AlertProcessorService::new(
         Arc::new(PgAlertEvaluationEngine::new(pool.clone())),
-        Arc::new(PgNotificationOutboxRepository::new(pool)),
+        Arc::new(PgNotificationOutboxRepository::new(pool.clone())),
         email_sender,
         sms_sender,
         Arc::new(SystemClock),
@@ -55,6 +61,16 @@ async fn run_worker() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         },
     );
 
+    let payment_gateway = build_payment_gateway_from_config(&config)?;
+    let payment_service = SupplierPaymentService::new(
+        Arc::new(PgSupplierPaymentRepository::new(pool.clone())),
+        Arc::new(PgSupplierPaymentUnitOfWork::new(pool.clone())),
+        payment_gateway,
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    );
+    let payment_reconciler = PgPaymentReconciler::new(pool, payment_service);
+
     let shutdown = CancellationToken::new();
     let shutdown_signal = shutdown.clone();
     tokio::spawn(async move {
@@ -62,13 +78,16 @@ async fn run_worker() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         shutdown_signal.cancel();
     });
 
-    run_worker_runtime(
+    run_worker_runtime_with_payments(
         processor,
+        Some(payment_reconciler),
         health,
         WorkerRuntimeConfig {
             outbox_poll_ms: config.worker_outbox_poll_ms,
             dispatch_poll_ms: config.worker_dispatch_poll_ms,
             sweep_cron: config.worker_sweep_cron.clone(),
+            payment_reconcile_poll_secs: config.worker_payment_reconcile_poll_secs,
+            payment_reconcile_min_age_secs: config.worker_payment_reconcile_min_age_secs,
             ..WorkerRuntimeConfig::default()
         },
         shutdown,

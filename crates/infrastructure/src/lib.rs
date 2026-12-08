@@ -8,6 +8,7 @@ pub mod catalog_repos;
 pub mod config;
 pub mod db;
 pub mod media;
+pub mod payments;
 #[cfg(feature = "pq-experimental")]
 pub mod pq_experimental;
 pub mod purchasing_repos;
@@ -27,11 +28,18 @@ pub use analytics_repos::PgAnalyticsRepository;
 pub use audit_repos::{AuditWriteFaultHook, AuditedTx, PgAuditLogRepository};
 pub use auth_repos::{PgRefreshTokenRepository, PgUserRepository};
 pub use catalog_repos::{PgCategoryRepository, PgProductRepository, PgWarehouseAccessRepository};
-pub use config::{AppConfig, AppEnv, ConfigError, LogFormat, TokenSigningMode};
+pub use config::{AppConfig, AppEnv, ConfigError, LogFormat, TokenSigningMode, WaveGatewayMode};
 pub use db::{PostgresReadinessProbe, create_pool_lazy};
 pub use media::{
     ImagePhotoProcessor, LocalDiskFileStorage, MAX_DECODE_ALLOC_BYTES, MAX_DECODE_HEIGHT,
     MAX_DECODE_PIXELS, MAX_DECODE_WIDTH, MAX_PHOTO_UPLOAD_BYTES, MAX_STORED_DIMENSION,
+};
+pub use payments::{
+    MockGateway, MockGatewayBehavior, PAYMENT_RECONCILE_ADVISORY_LOCK_KEY, PgPaymentReconciler,
+    PgPaymentStatusProvider, PgSupplierPaymentRepository, PgSupplierPaymentUnitOfWork,
+    WaveSandboxConfig, WaveSandboxGateway, build_payment_gateway_from_config,
+    compute_wave_hmac_hex, compute_wave_signature_header, verify_po_settled_payments_in_tx,
+    verify_wave_webhook_signature_and_parse,
 };
 #[cfg(feature = "pq-experimental")]
 pub use pq_experimental::{
