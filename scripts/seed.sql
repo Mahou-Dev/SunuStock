@@ -558,16 +558,18 @@ BEGIN
 
     v_pay_id := '01930000-0000-7000-8810-000000000001';
     INSERT INTO supplier_payments (
-        id, purchase_order_id, supplier_id, amount_centimes, status,
-        wave_reference, idempotency_key, initiated_by, initiated_at, settled_at
+        id, purchase_order_id, supplier_id, amount_centimes, status, sub_status,
+        recipient_phone, wave_reference, idempotency_key, initiated_by, initiated_at, settled_at
     ) VALUES (
-        v_pay_id, v_po_id, v_suppliers[1], 48380000, 'paid',
-        'WAVE-SBX-2026-0001', '01930000-0000-7000-8820-000000000001',
+        v_pay_id, v_po_id, v_suppliers[1], 48380000, 'paid', 'succeeded',
+        '+221775101001', 'WAVE-SBX-2026-0001', '01930000-0000-7000-8820-000000000001',
         v_admin_id, now() - INTERVAL '55 days', now() - INTERVAL '55 days'
     );
-    INSERT INTO payment_status_history (payment_id, from_status, to_status, changed_by, reason, changed_at) VALUES
-        (v_pay_id, NULL, 'pending', v_admin_id, 'Initiation règlement Wave sandbox', now() - INTERVAL '55 days'),
-        (v_pay_id, 'pending', 'paid', v_admin_id, 'Confirmation webhook Wave sandbox', now() - INTERVAL '55 days');
+    INSERT INTO payment_status_history (
+        payment_id, from_status, to_status, from_sub_status, to_sub_status, changed_by, reason, changed_at
+    ) VALUES
+        (v_pay_id, NULL, 'pending', NULL, 'initiated', v_admin_id, 'Initiation règlement Wave sandbox', now() - INTERVAL '55 days'),
+        (v_pay_id, 'pending', 'paid', 'initiated', 'succeeded', v_admin_id, 'Confirmation webhook Wave sandbox', now() - INTERVAL '55 days');
 
     -- BC 2 : Reçu (en attente de règlement)
     INSERT INTO purchase_orders (
