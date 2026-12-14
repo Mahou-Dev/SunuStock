@@ -58,7 +58,7 @@ Contrairement à un back-office générique conçu pour des bureaux climatisés 
 
 ### 3 éléments identitaires propres à SunuStock (anti-modèle générique)
 
-1. **Trame géométrique « Tissage Manjak / Casamance »** : un liseré supérieur bicolore de `3 px` (`#134E4A` mangrove + `#D97706` ocre latérite) sur le panneau de marque et un motif vectoriel hairline géométrique discret (`opacity: 0,04–0,06`) inspiré des motifs losangiques du pagne tissé de Casamance en arrière-plan du panneau d'accueil et des zones d'état vide — jamais criard, toujours respectueux de la lisibilité.
+1. **Motif « géométrie d'inspiration casamançaise »** : un liseré supérieur bicolore de `3 px` (`#134E4A` mangrove + `#D97706` ocre latérite) sur le panneau de marque et un motif vectoriel hairline discret à losanges imbriqués (`opacity: 0,04–0,06`, géométrie d'inspiration casamançaise) en arrière-plan du panneau d'accueil et en angle subtil de la carte KPI phare — jamais criard, toujours respectueux de la lisibilité.
 2. **Illustrations SVG bicolores sur mesure** : au lieu d'icônes génériques agrandies, les états vides et écrans d'erreur (`403`, hors-ligne, catalogue vide) utilisent des illustrations trait fin bicolores (`vert mangrove` + `ocre latérite`) ancrées dans le métier local (sacs de chantier & faisceau EAN-13, pirogue/lanterne hors-ligne, portail d'entrepôt cadenassé).
 3. **Traitement typographique « Grand-Livre FCFA » des chiffres clés** : chaque montant KPI ou total caisse associe des chiffres en `tnum` serrés (`letter-spacing: -0.025em`) à l'unité **`FCFA`** stylisée en petite capitale contrastée (`0.56em`, `font-weight: 600`, `letter-spacing: 0.08em`), soulignée sur la métrique phare par un filet ocre de `24 px` et une pilule de tendance vectorielle.
 

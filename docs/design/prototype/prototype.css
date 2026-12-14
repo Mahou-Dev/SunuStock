@@ -56,18 +56,18 @@ select {
   border: 0;
 }
 
-/* Signature 1 : Trame géométrique Manjak Casamance (discrète) */
-.manjak-bg {
+/* Signature 1 : Motif géométrie d'inspiration casamançaise (discret) */
+.casamance-pattern-bg {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 2L30 16L16 30L2 16Z' fill='none' stroke='%23FFFFFF' stroke-opacity='0.075' stroke-width='1'/%3E%3Cpath d='M16 9L23 16L16 23L9 16Z' fill='none' stroke='%23F09B24' stroke-opacity='0.14' stroke-width='1'/%3E%3C/svg%3E");
   background-size: 32px 32px;
 }
 
-.manjak-corner {
+.casamance-pattern-corner {
   position: relative;
   overflow: hidden;
 }
 
-.manjak-corner::after {
+.casamance-pattern-corner::after {
   content: "";
   position: absolute;
   top: 0;
@@ -81,7 +81,7 @@ select {
   -webkit-mask-image: radial-gradient(circle at top right, black 10%, transparent 72%);
 }
 
-[data-theme="dark"] .manjak-corner::after {
+[data-theme="dark"] .casamance-pattern-corner::after {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M14 2L26 14L14 26L2 14Z' fill='none' stroke='%232EC4B6' stroke-opacity='0.22' stroke-width='1'/%3E%3C/svg%3E");
 }
 

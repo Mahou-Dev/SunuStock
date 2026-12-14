@@ -10,4 +10,4 @@ Ce dossier recense les décisions d'architecture majeures prises pour **SunuStoc
 | [0004-gestion-concurrence-stock.md](0004-gestion-concurrence-stock.md) | Gestion de la concurrence stock, intégrité FEFO et atomicité PostgreSQL | Accepté |
 | [0005-offline-pwa.md](0005-offline-pwa.md) | Stratégie PWA hors-ligne (IndexedDB, synchronisation idempotente et arbitrage de conflits) | Accepté |
 | [0006-agilite-cryptographique-et-post-quantique.md](0006-agilite-cryptographique-et-post-quantique.md) | Agilité cryptographique et préparation post-quantique (`X25519MLKEM768`, rotation `kid`, Argon2id versionné, `pq-experimental`) | Accepté |
-| [0007-hebergement-frontend.md](0007-hebergement-frontend.md) | Hébergement mono-origine du frontend Leptos WASM via `sunustock-api` et politique CSP | Proposée |
+| [0007-hebergement-frontend.md](0007-hebergement-frontend.md) | Hébergement mono-origine du frontend Leptos WASM via `sunustock-api` et politique CSP | Accepté |

@@ -23,7 +23,7 @@ flowchart LR
 ```text
 +----------------------------------+------------------------------------------+
 |  PANNEAU IDENTITE CASAMANCE      |  CARTE FORMULAIRE CENTREE                |
-|  Fond #134E4A + trame Manjak     |  Liseré bicolore 3px (#134E4A / #D97706) |
+|  Fond #134E4A + motif géométrique |  Liseré bicolore 3px (#134E4A / #D97706) |
 |  5% opacite + filet #D97706      |  Fond #FFFFFF sur #F7F5F0                |
 |                                  |                                          |
 |  [Logo SunuStock]                |  [Bascule theme clair/sombre]            |
@@ -156,7 +156,7 @@ flowchart TD
 ## 6. Intégration des 3 signatures visuelles Casamance & prototype
 
 Le prototype HTML/CSS statique livré sous [`docs/design/prototype/`](prototype/) matérialise ces maquettes avec :
-1. **Liseré & trame Manjak** : barre supérieure bicolore `3 px` (`#134E4A` / `#D97706`) sur la carte de connexion et le panier comptoir, plus motif géométrique losangique discret sur le panneau d'accueil et l'angle de la carte KPI phare `Valeur du stock vendable`.
+1. **Liseré & géométrie d'inspiration casamançaise** : barre supérieure bicolore `3 px` (`#134E4A` / `#D97706`) sur la carte de connexion et le panier comptoir, plus motif géométrique losangique discret sur le panneau d'accueil et l'angle de la carte KPI phare `Valeur du stock vendable`.
 2. **Traitement « Grand-Livre FCFA »** : montants clés en `tabular-nums` serrés avec petite capitale `FCFA` (`0.54em`) et filet ocre (`28 px × 2 px`).
 3. **Illustrations SVG bicolores** : état vide « Aucun litige de paiement ouvert » sur le tableau de bord.
 

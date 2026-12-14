@@ -1,6 +1,7 @@
 # SunuStock — Design Tokens & Système Visuel Casamance
 
 > Tous les ratios de contraste ci-dessous ont été calculés selon la formule **WCAG 2.1** de luminance relative.  
+> **Source unique des tokens** : [`docs/design/prototype/tokens.css`](prototype/tokens.css) constitue la source de vérité unique consommée directement par `frontend/ui` (y compris via `@theme` Tailwind v4, **sans aucune duplication** de valeurs hexadécimales) et contrôlée en CI par [`scripts/check-design-tokens-contrast.py`](../../scripts/check-design-tokens-contrast.py).  
 > Les couleurs primaires et d'accentuation s'alignent directement sur les constantes métier des exports PDF P12 ([crates/domain/src/reports.rs](../../crates/domain/src/reports.rs) : `BRAND_MANGROVE_GREEN_RGB = #134E4A`, `BRAND_OCHRE_RGB = #D97706`).
 
 ---
