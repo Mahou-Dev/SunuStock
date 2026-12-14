@@ -120,13 +120,19 @@ impl ApiError {
     /// Crée une erreur `403 Forbidden`.
     #[must_use]
     pub fn forbidden() -> Self {
+        Self::forbidden_with_detail("Droits insuffisants pour accéder à cette ressource.")
+    }
+
+    /// Crée une erreur `403 Forbidden` avec un motif détaillé explicite.
+    #[must_use]
+    pub fn forbidden_with_detail(detail: impl Into<String>) -> Self {
         Self::boxed(
             StatusCode::FORBIDDEN,
             ProblemDetails::new(
                 "https://sunustock.sn/problems/forbidden",
                 "Forbidden",
                 StatusCode::FORBIDDEN.as_u16(),
-                "Droits insuffisants pour accéder à cette ressource.",
+                detail,
             ),
         )
     }

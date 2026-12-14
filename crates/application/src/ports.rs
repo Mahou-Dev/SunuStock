@@ -263,6 +263,43 @@ pub trait UserRepository: Send + Sync {
     ) -> BoxFuture<'_, Result<UserAccount, AppError>>;
 }
 
+/// Durée par défaut de la fenêtre de grâce lors d'une rotation concurrente de refresh token (en secondes).
+pub const DEFAULT_REFRESH_GRACE_SECONDS: u64 = 15;
+
+/// Borne minimale autorisée pour `AUTH_REFRESH_GRACE_SECONDS`.
+pub const MIN_REFRESH_GRACE_SECONDS: u64 = 10;
+
+/// Borne maximale autorisée pour `AUTH_REFRESH_GRACE_SECONDS`.
+pub const MAX_REFRESH_GRACE_SECONDS: u64 = 30;
+
+/// Paramètres atomiques pour la rotation avec fenêtre de grâce d'un refresh token.
+#[derive(Debug, Clone)]
+pub struct RotateOrGraceCommand {
+    pub token_id: Uuid,
+    pub family_id: Uuid,
+    pub user_id: UserId,
+    pub new_record: RefreshTokenRecord,
+    pub now: DateTime<Utc>,
+    pub grace_seconds: i64,
+    pub rotate_audit: AuditEvent,
+    pub grace_audit: AuditEvent,
+    pub expired_audit: AuditEvent,
+    pub reuse_audit: AuditEvent,
+}
+
+/// Issue atomique d'une demande de renouvellement par refresh token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefreshRotationOutcome {
+    /// Jeton actif consommé et remplacé par `new_record`.
+    Rotated,
+    /// Ancien jeton immédiatement remplacé représenté dans la fenêtre de grâce : famille préservée.
+    GraceAccepted { elapsed_seconds: i64 },
+    /// Jeton expiré : famille révoquée.
+    Expired,
+    /// Réutilisation suspecte hors fenêtre de grâce ou sur session révoquée : révocation globale.
+    ReuseDetected,
+}
+
 /// Port de persistance des refresh tokens (`refresh_tokens`).
 ///
 /// Toutes les mutations de jetons écrivent leur [`AuditEvent`] dans la même transaction ACID.
@@ -279,6 +316,11 @@ pub trait RefreshTokenRepository: Send + Sync {
         revoked_at: DateTime<Utc>,
         audit: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>>;
+    /// Sérialise la rotation d'un refresh token par famille avec gestion de fenêtre de grâce concurrente.
+    fn rotate_with_grace(
+        &self,
+        cmd: RotateOrGraceCommand,
+    ) -> BoxFuture<'_, Result<RefreshRotationOutcome, AppError>>;
     /// Révoque toute la famille de jetons et audite dans une même transaction (logout / expiration).
     fn revoke_family(
         &self,
