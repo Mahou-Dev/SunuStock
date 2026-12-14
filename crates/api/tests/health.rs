@@ -858,6 +858,27 @@ async fn health_endpoint_returns_200_json_with_security_headers()
             .and_then(|v| v.to_str().ok()),
         Some("DENY")
     );
+    assert_eq!(
+        response
+            .headers()
+            .get("referrer-policy")
+            .and_then(|v| v.to_str().ok()),
+        Some("strict-origin-when-cross-origin")
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get("permissions-policy")
+            .and_then(|v| v.to_str().ok()),
+        Some("camera=(self), microphone=(), geolocation=()")
+    );
+    let csp = response
+        .headers()
+        .get("content-security-policy")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(csp.contains("'wasm-unsafe-eval'"));
+    assert!(!csp.contains("'unsafe-inline'"));
 
     let body = response.into_body().collect().await?.to_bytes();
     let payload: HealthResponse = serde_json::from_slice(&body)?;

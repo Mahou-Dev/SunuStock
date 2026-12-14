@@ -260,6 +260,8 @@ pub struct AppConfig {
     pub openapi_enabled: bool,
     /// URL publique optionnelle ajoutée au bloc `servers` `OpenAPI` (`OPENAPI_SERVER_URL`).
     pub openapi_server_url: Option<String>,
+    /// Répertoire du bundle frontend statique servi en mono-origine par `sunustock-api` (`FRONTEND_DIST_DIR`).
+    pub frontend_dist_dir: Option<PathBuf>,
 }
 
 impl fmt::Debug for AppConfig {
@@ -297,6 +299,7 @@ impl fmt::Debug for AppConfig {
             )
             .field("openapi_enabled", &self.openapi_enabled)
             .field("openapi_server_url", &self.openapi_server_url)
+            .field("frontend_dist_dir", &self.frontend_dist_dir)
             .field("cookie_secure", &self.cookie_secure)
             .field(
                 "auth_refresh_grace_seconds",
@@ -342,6 +345,18 @@ impl AppConfig {
         let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
         let report_cfg = parse_report_settings(vars)?;
         let (openapi_enabled, openapi_server_url) = parse_openapi_settings(vars, app_env)?;
+        let frontend_dist_dir = match get_opt(vars, "FRONTEND_DIST_DIR") {
+            Some(raw) => {
+                if raw.contains('\0') {
+                    return Err(ConfigError::InvalidValue {
+                        var: "FRONTEND_DIST_DIR",
+                        reason: "caractère NUL interdit dans le chemin".to_owned(),
+                    });
+                }
+                Some(PathBuf::from(raw))
+            }
+            None => None,
+        };
 
         Ok(Self {
             app_env,
@@ -401,6 +416,7 @@ impl AppConfig {
             report_max_concurrent: report_cfg.max_concurrent,
             openapi_enabled,
             openapi_server_url,
+            frontend_dist_dir,
         })
     }
 
@@ -1319,14 +1335,20 @@ mod tests {
         let dev_cfg = AppConfig::from_map(&valid_vars())?;
         assert!(!dev_cfg.cookie_secure);
         assert_eq!(dev_cfg.auth_refresh_grace_seconds, 15);
+        assert!(dev_cfg.frontend_dist_dir.is_none());
 
         // Surcharge dev COOKIE_SECURE=true + bornes 10..=30
         let mut dev_override = valid_vars();
         dev_override.insert("COOKIE_SECURE".to_owned(), "true".to_owned());
         dev_override.insert("AUTH_REFRESH_GRACE_SECONDS".to_owned(), "10".to_owned());
+        dev_override.insert("FRONTEND_DIST_DIR".to_owned(), "/app/dist".to_owned());
         let ov_cfg = AppConfig::from_map(&dev_override)?;
         assert!(ov_cfg.cookie_secure);
         assert_eq!(ov_cfg.auth_refresh_grace_seconds, 10);
+        assert_eq!(
+            ov_cfg.frontend_dist_dir.as_deref(),
+            Some(std::path::Path::new("/app/dist"))
+        );
 
         dev_override.insert("AUTH_REFRESH_GRACE_SECONDS".to_owned(), "30".to_owned());
         let ov_max = AppConfig::from_map(&dev_override)?;

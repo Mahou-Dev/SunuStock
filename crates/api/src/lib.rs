@@ -6,6 +6,7 @@ pub mod audit_handlers;
 pub mod catalog_handlers;
 pub mod error;
 pub mod extractors;
+pub mod frontend;
 pub mod handlers;
 pub mod openapi;
 pub mod payment_handlers;
@@ -30,12 +31,15 @@ pub use openapi::{ApiDoc, build_openapi_spec};
 pub use routes::{RouteAccess, RouteDescriptor, registered_routes};
 pub use tls_server::serve_tls;
 
+use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, header};
-use axum::response::IntoResponse;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::time::Duration;
 use sunustock_application::{
     AlertService, AnalyticsService, AppError, AuditService, AuthService, CatalogService,
@@ -74,6 +78,8 @@ pub struct SecurityHttpConfig {
     pub openapi_enabled: bool,
     /// URL serveur optionnelle ajoutée à la section `servers` d'`OpenAPI`.
     pub openapi_server_url: Option<String>,
+    /// Répertoire du bundle frontend statique servi en mono-origine (`FRONTEND_DIST_DIR`).
+    pub frontend_dist_dir: Option<PathBuf>,
 }
 
 impl SecurityHttpConfig {
@@ -88,6 +94,7 @@ impl SecurityHttpConfig {
             secure_cookies: config.cookie_secure,
             openapi_enabled: config.openapi_enabled,
             openapi_server_url: config.openapi_server_url.clone(),
+            frontend_dist_dir: config.frontend_dist_dir.clone(),
         }
     }
 }
@@ -102,6 +109,7 @@ impl Default for SecurityHttpConfig {
             secure_cookies: false,
             openapi_enabled: true,
             openapi_server_url: None,
+            frontend_dist_dir: None,
         }
     }
 }
@@ -351,11 +359,28 @@ pub(crate) fn rate_limit_error_response(err: &GovernorError) -> axum::response::
     ApiError::too_many_requests_with_retry_after(wait).into_response()
 }
 
+async fn apply_csp_header(openapi_enabled: bool, req: Request<Body>, next: Next) -> Response {
+    let is_swagger = openapi_enabled && frontend::is_swagger_ui_path(req.uri().path());
+    let mut response = next.run(req).await;
+    let csp = if is_swagger {
+        frontend::SWAGGER_UI_CSP_HEADER
+    } else {
+        frontend::STRICT_CSP_HEADER
+    };
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(csp),
+    );
+    response
+}
+
 /// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
-/// en-têtes de sécurité et `/swagger-ui`.
+/// en-têtes de sécurité, service optionnel du frontend statique et `/swagger-ui`.
 pub fn build_router(state: AppState) -> Router {
     let request_id_header = HeaderName::from_static("x-request-id");
     let cors_layer = build_cors_layer(&state.security.cors_allowed_origins);
+    let openapi_enabled = state.security.openapi_enabled;
+    let frontend_dist_dir = state.security.frontend_dist_dir.clone();
 
     let (mut api_router, _routes) = routes::build_api_routes(
         state.security.auth_rate_limit_per_second,
@@ -364,7 +389,7 @@ pub fn build_router(state: AppState) -> Router {
         state.webhook_rate_limit_burst,
     );
 
-    if state.security.openapi_enabled {
+    if openapi_enabled {
         let swagger_ui = SwaggerUi::new("/swagger-ui")
             .url(
                 "/api-docs/openapi.json",
@@ -374,8 +399,19 @@ pub fn build_router(state: AppState) -> Router {
         api_router = api_router.merge(swagger_ui);
     }
 
-    with_problem_fallbacks(api_router)
+    let router = if let Some(dist_dir) = frontend_dist_dir {
+        api_router
+            .fallback(move |req| frontend::serve_frontend_fallback(dist_dir.clone(), req))
+            .method_not_allowed_fallback(method_not_allowed_fallback)
+    } else {
+        with_problem_fallbacks(api_router)
+    };
+
+    router
         .with_state(state)
+        .layer(middleware::from_fn(move |req, next| {
+            apply_csp_header(openapi_enabled, req, next)
+        }))
         .layer(SetResponseHeaderLayer::overriding(
             header::X_CONTENT_TYPE_OPTIONS,
             HeaderValue::from_static("nosniff"),
@@ -386,11 +422,11 @@ pub fn build_router(state: AppState) -> Router {
         ))
         .layer(SetResponseHeaderLayer::overriding(
             header::REFERRER_POLICY,
-            HeaderValue::from_static("no-referrer"),
+            HeaderValue::from_static("strict-origin-when-cross-origin"),
         ))
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("permissions-policy"),
-            HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+            HeaderValue::from_static("camera=(self), microphone=(), geolocation=()"),
         ))
         .layer(PropagateRequestIdLayer::new(request_id_header.clone()))
         .layer(SetRequestIdLayer::new(request_id_header, MakeRequestUuid))
