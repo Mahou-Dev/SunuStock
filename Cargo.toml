@@ -7,6 +7,7 @@ members = [
     "crates/shared",
     "crates/api",
     "crates/worker",
+    "xtask",
 ]
 
 [workspace.package]
@@ -23,6 +24,7 @@ sunustock-domain = { version = "0.1.0", path = "crates/domain" }
 sunustock-application = { version = "0.1.0", path = "crates/application" }
 sunustock-infrastructure = { version = "0.1.0", path = "crates/infrastructure" }
 sunustock-shared = { version = "0.1.0", path = "crates/shared" }
+sunustock-api = { version = "0.1.0", path = "crates/api" }
 
 # Web & async runtime
 axum = { version = "0.8", features = ["multipart"] }
@@ -77,6 +79,7 @@ zeroize = "=1.9.2"
 # Serialization & OpenAPI
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+yaml_serde = "0.10"
 utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid", "yaml", "openapi_extensions"] }
 utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 
