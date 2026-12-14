@@ -747,7 +747,7 @@ async fn wiremock_wave_sandbox_retry_500_timeout_zero_double_debit_and_4xx_rejec
         api_key: TEST_WAVE_API_KEY.to_owned(),
         webhook_secret: TEST_WEBHOOK_SECRET.to_owned(),
         webhook_tolerance_secs: 300,
-        http_timeout_ms: 300,
+        http_timeout_ms: 500,
         max_retries: 2,
     })?);
     let env = setup_env(&pool, wave_gw, start, 30).await?;
@@ -803,10 +803,10 @@ async fn wiremock_wave_sandbox_retry_500_timeout_zero_double_debit_and_4xx_rejec
         .and(wm_header("Idempotency-Key", idem_timeout.as_str()))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_delay(std::time::Duration::from_millis(550))
+                .set_delay(std::time::Duration::from_millis(1_000))
                 .set_body_json(json!({ "id": "pt-late", "status": "processing" })),
         )
-        .up_to_n_times(3) // couvre 1 appel + 2 retries internes -> tous timeout (> 300 ms)
+        .up_to_n_times(3) // couvre 1 appel + 2 retries internes -> tous timeout (> 500 ms)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
@@ -2106,7 +2106,7 @@ async fn worker_reconciles_orphan_under_advisory_lock_and_manual_reconcile_wirem
         api_key: TEST_WAVE_API_KEY.to_owned(),
         webhook_secret: TEST_WEBHOOK_SECRET.to_owned(),
         webhook_tolerance_secs: 300,
-        http_timeout_ms: 300,
+        http_timeout_ms: 500,
         max_retries: 0,
     })?);
     let env = setup_env(&pool, wave_gw, start, 30).await?;
@@ -2129,7 +2129,7 @@ async fn worker_reconciles_orphan_under_advisory_lock_and_manual_reconcile_wirem
         .and(wm_header("Idempotency-Key", idem_orphan.as_str()))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_delay(std::time::Duration::from_millis(500))
+                .set_delay(std::time::Duration::from_millis(1_000))
                 .set_body_json(json!({ "id": "pt-orphan-wave-01", "status": "succeeded" })),
         )
         .mount(&server)
@@ -2284,7 +2284,7 @@ async fn missing_wave_phone_non_payable_po_webhook_failed_conflict_and_orphan_pr
         api_key: TEST_WAVE_API_KEY.to_owned(),
         webhook_secret: TEST_WEBHOOK_SECRET.to_owned(),
         webhook_tolerance_secs: 300,
-        http_timeout_ms: 400,
+        http_timeout_ms: 500,
         max_retries: 0,
     })?);
     let env = setup_env(&pool, wave_gw, start, 30).await?;
@@ -2365,7 +2365,7 @@ async fn missing_wave_phone_non_payable_po_webhook_failed_conflict_and_orphan_pr
         .and(wm_header("Idempotency-Key", idem_proc.as_str()))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_delay(std::time::Duration::from_millis(600))
+                .set_delay(std::time::Duration::from_millis(1_000))
                 .set_body_json(json!({ "id": "pt-orphan-proc", "status": "processing" })),
         )
         .mount(&server)

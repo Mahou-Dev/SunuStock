@@ -133,7 +133,7 @@ jobs:
         run: sqlx migrate run
 
       - name: Run workspace tests (default features)
-        run: cargo test --workspace
+        run: cargo test --workspace -- --test-threads=4
 
       - name: Run experimental PQ tests (pq-experimental feature)
         run: >-
@@ -145,6 +145,7 @@ jobs:
           cargo llvm-cov --workspace
           --lcov --output-path lcov.info
           --fail-under-lines ${{ env.COV_MIN_LINES }}
+          -- --test-threads=4
 
   docker-build:
     name: Docker API Build (< 50 MB, no push)
