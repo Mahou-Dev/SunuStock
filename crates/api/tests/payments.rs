@@ -212,6 +212,7 @@ async fn setup_env(
         auth_rate_limit_burst: 100,
         refresh_ttl_seconds: 86_400,
         secure_cookies: false,
+        ..SecurityHttpConfig::default()
     };
     let state = AppState::new(
         health,

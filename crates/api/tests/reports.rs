@@ -249,6 +249,7 @@ fn build_reports_router_with(
         auth_rate_limit_burst: 5_000,
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
+        ..SecurityHttpConfig::default()
     };
     let state = AppState::new(
         health,

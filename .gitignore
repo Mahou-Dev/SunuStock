@@ -11,6 +11,10 @@
 # Local uploaded media (dev FileStorage)
 storage/
 
+# Local Postman environments/collections containing live tokens or secrets
+docs/postman/*.local.json
+*.postman_environment.local.json
+
 # Coverage artifacts
 *.profraw
 *.profdata

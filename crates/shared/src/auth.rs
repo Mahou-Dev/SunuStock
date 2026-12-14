@@ -12,10 +12,10 @@ use uuid::Uuid;
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LoginRequest {
     /// Adresse email du compte.
-    #[cfg_attr(feature = "openapi", schema(example = "admin@sunustock.sn"))]
+    #[cfg_attr(feature = "openapi", schema(example = "admin@exemple.sn"))]
     pub email: String,
     /// Mot de passe en clair (jamais loggé ni retourné).
-    #[cfg_attr(feature = "openapi", schema(example = "AdminSunuStock#2026"))]
+    #[cfg_attr(feature = "openapi", schema(example = "MotDePasseExemple#2026"))]
     pub password: String,
 }
 
@@ -33,6 +33,12 @@ impl std::fmt::Debug for LoginRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AuthTokensResponse {
     /// Jeton d'accès JWT (`HS256`, 15 min).
+    #[cfg_attr(
+        feature = "openapi",
+        schema(
+            example = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMTkzMDAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEifQ.signature_factice_exemple"
+        )
+    )]
     pub access_token: String,
     /// Type d'en-tête (`Bearer`).
     #[cfg_attr(feature = "openapi", schema(example = "Bearer"))]
@@ -41,6 +47,10 @@ pub struct AuthTokensResponse {
     #[cfg_attr(feature = "openapi", schema(example = 900))]
     pub expires_in: u64,
     /// Jeton de rafraîchissement opaque (également posé en cookie `HttpOnly`).
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "rt_exemple_factice_01930000000070008000")
+    )]
     pub refresh_token: String,
     /// Profil public de l'utilisateur connecté.
     pub user: UserDto,
@@ -52,6 +62,10 @@ pub struct AuthTokensResponse {
 pub struct RefreshRequest {
     /// Jeton de rafraîchissement opaque (optionnel si fourni via cookie `HttpOnly`).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "rt_exemple_factice_01930000000070008000")
+    )]
     pub refresh_token: Option<String>,
 }
 
@@ -61,6 +75,10 @@ pub struct RefreshRequest {
 pub struct LogoutRequest {
     /// Jeton de rafraîchissement opaque à révoquer (optionnel si fourni via cookie `HttpOnly`).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "rt_exemple_factice_01930000000070008000")
+    )]
     pub refresh_token: Option<String>,
 }
 
@@ -69,8 +87,10 @@ pub struct LogoutRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChangePasswordRequest {
     /// Mot de passe actuel.
+    #[cfg_attr(feature = "openapi", schema(example = "MotDePasseActuel#2026"))]
     pub current_password: String,
     /// Nouveau mot de passe conforme à la politique (≥ 10 car., complexité).
+    #[cfg_attr(feature = "openapi", schema(example = "NouveauMotDePasse#2027"))]
     pub new_password: String,
 }
 
@@ -87,18 +107,25 @@ impl std::fmt::Debug for ChangePasswordRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UserDto {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8000-000000000001")
+    )]
     pub id: Uuid,
     #[cfg_attr(feature = "openapi", schema(example = "Mamadou Diatta"))]
     pub full_name: String,
-    #[cfg_attr(feature = "openapi", schema(example = "admin@sunustock.sn"))]
+    #[cfg_attr(feature = "openapi", schema(example = "admin@exemple.sn"))]
     pub email: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(example = "+221771001001"))]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000001"))]
     pub phone: Option<String>,
     #[cfg_attr(feature = "openapi", schema(example = "admin"))]
     pub role: String,
+    #[cfg_attr(feature = "openapi", schema(example = true))]
     pub is_active: bool,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-14T08:30:00Z"))]
     pub last_login_at: Option<DateTime<Utc>>,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-09-01T08:00:00Z"))]
     pub created_at: DateTime<Utc>,
 }
 
@@ -108,6 +135,10 @@ pub struct UserDto {
 pub struct MeResponse {
     pub user: UserDto,
     /// Permissions RBAC effectives du rôle courant.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = json!(["catalog:read", "sale:create", "users:manage"]))
+    )]
     pub permissions: Vec<String>,
 }
 
@@ -116,6 +147,7 @@ pub struct MeResponse {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UserListResponse {
     pub items: Vec<UserDto>,
+    #[cfg_attr(feature = "openapi", schema(example = 3))]
     pub total: usize,
 }
 
@@ -125,12 +157,12 @@ pub struct UserListResponse {
 pub struct CreateUserRequest {
     #[cfg_attr(feature = "openapi", schema(example = "Fatou Diallo"))]
     pub full_name: String,
-    #[cfg_attr(feature = "openapi", schema(example = "fatou.vendeur@sunustock.sn"))]
+    #[cfg_attr(feature = "openapi", schema(example = "fatou.vendeur@exemple.sn"))]
     pub email: String,
     #[serde(default)]
-    #[cfg_attr(feature = "openapi", schema(example = "+221771009999"))]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000099"))]
     pub phone: Option<String>,
-    #[cfg_attr(feature = "openapi", schema(example = "VendeurZig#2026"))]
+    #[cfg_attr(feature = "openapi", schema(example = "VendeurExemple#2026"))]
     pub password: String,
     #[cfg_attr(feature = "openapi", schema(example = "seller"))]
     pub role: String,
@@ -159,6 +191,7 @@ pub struct UpdateUserRoleRequest {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateUserStatusRequest {
+    #[cfg_attr(feature = "openapi", schema(example = true))]
     pub is_active: bool,
 }
 
@@ -166,7 +199,7 @@ pub struct UpdateUserStatusRequest {
 #[derive(Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ResetPasswordRequest {
-    #[cfg_attr(feature = "openapi", schema(example = "NouveauPass#2026"))]
+    #[cfg_attr(feature = "openapi", schema(example = "NouveauPassExemple#2026"))]
     pub new_password: String,
 }
 

@@ -5,114 +5,50 @@
 
 use crate::AppState;
 use crate::error::ApiError;
-use crate::extractors::{ClientContext, PermAuditLogRead, RequirePermission};
+use crate::extractors::{ApiPath, ApiQuery, ClientContext, PermAuditLogRead, RequirePermission};
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use chrono::Utc;
 use sunustock_application::{
     AuditCursor, CSV_EXPORT_BATCH_SIZE, ExportAuditParams, ListAuditParams, VerifyAuditParams,
     format_audit_csv_header, format_audit_csv_record,
 };
 use sunustock_domain::AuditEventId;
 use sunustock_shared::{
-    AuditEntryDetailDto, AuditListResponse, AuditVerifyResponse, ProblemDetails,
+    AuditEntryDetailDto, AuditExportQueryParams, AuditListQueryParams, AuditListResponse,
+    AuditVerifyQueryParams, AuditVerifyResponse, ProblemDetails,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use utoipa::IntoParams;
 use uuid::Uuid;
-
-/// Paramètres de requête de `GET /api/v1/audit`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct AuditListQueryParams {
-    /// Filtre par identifiant UUID de l'acteur.
-    pub actor_id: Option<Uuid>,
-    /// Filtre par action du catalogue typé (ex. `sale.created`, `user.role.changed`).
-    #[param(example = "sale.created")]
-    pub action: Option<String>,
-    /// Filtre par type de ressource (ex. `user`, `product`, `purchase_order`, `sale`, `audit_log`).
-    #[param(example = "sale")]
-    pub resource_type: Option<String>,
-    /// Filtre par identifiant UUID de la ressource ciblée.
-    pub resource_id: Option<Uuid>,
-    /// Borne inférieure UTC sur `occurred_at` (ISO 8601).
-    pub from: Option<DateTime<Utc>>,
-    /// Borne supérieure UTC sur `occurred_at` (ISO 8601).
-    pub to: Option<DateTime<Utc>>,
-    /// Filtre par résultat (`success` ou `failure`).
-    #[param(example = "success")]
-    pub outcome: Option<String>,
-    /// Ordre chronologique (`desc` par défaut, ou `asc`).
-    #[param(example = "desc")]
-    pub order: Option<String>,
-    /// Taille de page (`1..=100`, défaut `25`).
-    #[param(example = 25)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor`.
-    pub cursor: Option<String>,
-}
-
-/// Paramètres de requête de `GET /api/v1/audit/verify`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct AuditVerifyQueryParams {
-    /// Séquence de départ (défaut `1` ; permet la reprise sur plage).
-    #[param(example = 1)]
-    pub from_seq: Option<i64>,
-    /// Séquence de fin inclusive (optionnelle).
-    pub to_seq: Option<i64>,
-    /// Nombre maximal d'entrées vérifiées sur cet appel (`1..=50000`, défaut `10000`).
-    #[param(example = 10000)]
-    pub max_rows: Option<u32>,
-    /// Taille de lot interne (`50..=5000`, défaut `500`).
-    #[param(example = 500)]
-    pub batch_size: Option<u32>,
-}
-
-/// Paramètres de requête de `GET /api/v1/audit/export.csv`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct AuditExportQueryParams {
-    pub actor_id: Option<Uuid>,
-    #[param(example = "sale.created")]
-    pub action: Option<String>,
-    #[param(example = "sale")]
-    pub resource_type: Option<String>,
-    pub resource_id: Option<Uuid>,
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
-    #[param(example = "success")]
-    pub outcome: Option<String>,
-    /// Ordre chronologique (`asc` par défaut pour les exports comptables, ou `desc`).
-    #[param(example = "asc")]
-    pub order: Option<String>,
-}
 
 /// Liste filtrée et paginée par curseur keyset de la piste d'audit (`GET /api/v1/audit`).
 #[utoipa::path(
     get,
     path = "/api/v1/audit",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Journal d'audit immuable (paginé)",
+    description = "Liste les événements du journal d'audit chaîné SHA-256 par curseur keyset. \
+                   La consultation est elle-même enregistrée dans `audit_log`. Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(AuditListQueryParams),
     responses(
-        (status = 200, description = "Page d'entrées d'audit (consultation elle-même auditée)", body = AuditListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails)
+        (status = 200, description = "Page d'entrées d'audit", body = AuditListResponse),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_audit_events_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<AuditListQueryParams>,
+    ApiQuery(query): ApiQuery<AuditListQueryParams>,
 ) -> Result<Json<AuditListResponse>, ApiError> {
     let params = ListAuditParams {
         actor_id: query.actor_id,
@@ -134,21 +70,24 @@ pub async fn list_audit_events_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/audit/{id}",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Détail d'une entrée d'audit",
+    description = "Retourne l'événement complet avec les champs différentiels uniquement (champs sensibles expurgés). Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'entrée d'audit")),
     responses(
         (status = 200, description = "Entrée d'audit détaillée avec champs modifiés uniquement", body = AuditEntryDetailDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 404, description = "Entrée d'audit introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Entrée d'audit introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_audit_event_detail_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<AuditEntryDetailDto>, ApiError> {
     let dto = state
         .audit()
@@ -161,21 +100,24 @@ pub async fn get_audit_event_detail_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/audit/verify",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Vérification cryptographique de la chaîne d'audit",
+    description = "Recalcule en Rust les empreintes SHA-256 chaînées par lots avec reprise par curseur et détecte toute altération. Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(AuditVerifyQueryParams),
     responses(
-        (status = 200, description = "Rapport d'intégrité (status = ok | corrupted, première anomalie éventuelle et curseur de reprise)", body = AuditVerifyResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 422, description = "Paramètres de plage ou bornes invalides", body = ProblemDetails)
+        (status = 200, description = "Rapport d'intégrité (`status = ok | corrupted`)", body = AuditVerifyResponse),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètres de plage ou bornes invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn verify_audit_chain_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<AuditVerifyQueryParams>,
+    ApiQuery(query): ApiQuery<AuditVerifyQueryParams>,
 ) -> Result<Json<AuditVerifyResponse>, ApiError> {
     let params = VerifyAuditParams {
         from_seq: query.from_seq,
@@ -194,21 +136,33 @@ pub async fn verify_audit_chain_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/audit/export.csv",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Export CSV streaming du journal d'audit",
+    description = "Diffuse les événements d'audit filtrés au format CSV UTF-8 protégé contre l'injection de formules. L'export est lui-même audité. Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(AuditExportQueryParams),
     responses(
-        (status = 200, description = "Flux CSV (UTF-8, RFC 4180, cellules protégées contre l'injection de formules), lui-même audité", content_type = "text/csv; charset=utf-8", body = String),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 422, description = "Paramètre de filtre invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Flux CSV (UTF-8, RFC 4180, cellules protégées contre l'injection de formules)",
+            content_type = "text/csv; charset=utf-8",
+            body = String,
+            headers(
+                ("Content-Disposition" = String, description = "Nom de fichier serveur (`attachment; filename=\"sunustock-audit-...csv\"`)"),
+                ("Cache-Control" = String, description = "Directive `no-store`")
+            )
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre de filtre invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn export_audit_csv_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<AuditExportQueryParams>,
+    ApiQuery(query): ApiQuery<AuditExportQueryParams>,
 ) -> Result<Response, ApiError> {
     let params = ExportAuditParams {
         actor_id: query.actor_id,

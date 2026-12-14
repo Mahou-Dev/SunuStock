@@ -22,33 +22,38 @@ const fn default_lead_time_days() -> i16 {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SupplierDto {
     /// Identifiant UUID du fournisseur.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8300-000000000001")
+    )]
     pub id: Uuid,
     /// Code unique normalisé en majuscules.
-    #[cfg_attr(feature = "openapi", schema(example = "SUP-SOCOCIM"))]
+    #[cfg_attr(feature = "openapi", schema(example = "SUP-SOCOCIM-EX"))]
     pub code: String,
     /// Raison sociale.
-    #[cfg_attr(feature = "openapi", schema(example = "SOCOCIM Industries Sénégal"))]
+    #[cfg_attr(feature = "openapi", schema(example = "Cimenterie Exemple Sénégal SA"))]
     pub name: String,
     /// Nom du contact commercial (optionnel).
     #[cfg_attr(feature = "openapi", schema(example = "Mamadou Ndiaye"))]
     pub contact_name: Option<String>,
     /// Téléphone principal normalisé.
-    #[cfg_attr(feature = "openapi", schema(example = "+221771234567"))]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000010"))]
     pub phone: String,
     /// Adresse email normalisée (optionnelle).
-    #[cfg_attr(feature = "openapi", schema(example = "ventes@sococim.sn"))]
+    #[cfg_attr(feature = "openapi", schema(example = "ventes@fournisseur-exemple.sn"))]
     pub email: Option<String>,
     /// Adresse physique (optionnelle).
     #[cfg_attr(
         feature = "openapi",
-        schema(example = "Route de Rufisque, Km 33, Dakar")
+        schema(example = "Zone Industrielle Exemple, Km 18, Dakar")
     )]
     pub address: Option<String>,
     /// Numéro Wave dédié aux règlements fournisseurs (optionnel).
-    #[cfg_attr(feature = "openapi", schema(example = "+221771234567"))]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000010"))]
     pub wave_phone: Option<String>,
     /// Date UTC de la dernière modification du numéro Wave (détection anti-fraude < 24 h).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-01T10:00:00Z"))]
     pub wave_phone_changed_at: Option<DateTime<Utc>>,
     /// Délai de paiement contractuel en jours (`>= 0`).
     #[cfg_attr(feature = "openapi", schema(example = 30))]
@@ -57,12 +62,16 @@ pub struct SupplierDto {
     #[cfg_attr(feature = "openapi", schema(example = 5))]
     pub lead_time_days: i16,
     /// Statut actif du fournisseur (`false` si archivé).
+    #[cfg_attr(feature = "openapi", schema(example = true))]
     pub is_active: bool,
     /// Date de création UTC.
+    #[cfg_attr(feature = "openapi", schema(example = "2026-09-01T08:00:00Z"))]
     pub created_at: DateTime<Utc>,
     /// Date de dernière modification UTC.
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-01T10:00:00Z"))]
     pub updated_at: DateTime<Utc>,
     /// Date d'archivage UTC le cas échéant.
+    #[cfg_attr(feature = "openapi", schema(example = json!(null)))]
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
@@ -74,28 +83,31 @@ pub struct CreateSupplierRequest {
     #[cfg_attr(feature = "openapi", schema(example = "SUP-ZIG-MAT"))]
     pub code: String,
     /// Raison sociale (`2..=160` caractères).
-    #[cfg_attr(feature = "openapi", schema(example = "Casamance Matériaux SARL"))]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Casamance Matériaux Exemple SARL")
+    )]
     pub name: String,
     /// Nom du contact commercial (optionnel).
     #[cfg_attr(feature = "openapi", schema(example = "Ibrahima Badji"))]
     #[serde(default)]
     pub contact_name: Option<String>,
-    /// Numéro de téléphone principal (`6..=20` car., ex. `+221771234567`).
-    #[cfg_attr(feature = "openapi", schema(example = "+221775551122"))]
+    /// Numéro de téléphone principal (`6..=20` car., ex. `+221770000011`).
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000011"))]
     pub phone: String,
     /// Adresse email (optionnelle).
-    #[cfg_attr(feature = "openapi", schema(example = "contact@casamance-mat.sn"))]
+    #[cfg_attr(feature = "openapi", schema(example = "contact@casamance-exemple.sn"))]
     #[serde(default)]
     pub email: Option<String>,
     /// Adresse physique (optionnelle).
     #[cfg_attr(
         feature = "openapi",
-        schema(example = "Avenue Émile Badiane, Ziguinchor")
+        schema(example = "Avenue Émile Badiane Exemple, Ziguinchor")
     )]
     #[serde(default)]
     pub address: Option<String>,
     /// Numéro Wave pour paiements fournisseurs (optionnel).
-    #[cfg_attr(feature = "openapi", schema(example = "+221775551122"))]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000011"))]
     #[serde(default)]
     pub wave_phone: Option<String>,
     /// Délai de paiement en jours (`>= 0`, défaut `0` = comptant).
@@ -115,45 +127,68 @@ pub struct CreateSupplierRequest {
 pub struct UpdateSupplierRequest {
     /// Nouveau code unique (optionnel).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = "SUP-ZIG-MAT-2"))]
     pub code: Option<String>,
     /// Nouvelle raison sociale (optionnelle).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Casamance Matériaux & Fer SARL")
+    )]
     pub name: Option<String>,
     /// Nouveau contact commercial (optionnel).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = "Awa Diémé"))]
     pub contact_name: Option<String>,
     /// Si `true`, efface le contact commercial.
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub clear_contact_name: bool,
     /// Nouveau téléphone principal (optionnel).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000012"))]
     pub phone: Option<String>,
     /// Nouvel email (optionnel).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "commandes@casamance-exemple.sn")
+    )]
     pub email: Option<String>,
     /// Si `true`, efface l'email.
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub clear_email: bool,
     /// Nouvelle adresse physique (optionnelle).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Quartier Tilène Exemple, Ziguinchor")
+    )]
     pub address: Option<String>,
     /// Si `true`, efface l'adresse physique.
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub clear_address: bool,
     /// Nouveau numéro Wave (optionnel).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000012"))]
     pub wave_phone: Option<String>,
     /// Si `true`, efface le numéro Wave.
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub clear_wave_phone: bool,
     /// Nouveau délai de paiement en jours (`>= 0`, optionnel).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = 45))]
     pub payment_terms_days: Option<i16>,
     /// Nouveau délai moyen de livraison en jours (`0..=365`, optionnel).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = 7))]
     pub lead_time_days: Option<i16>,
     /// Active ou désactive explicitement le fournisseur (optionnel).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = true))]
     pub is_active: Option<bool>,
 }
 
@@ -162,11 +197,16 @@ pub struct UpdateSupplierRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SupplierDeletionResponse {
     /// Identifiant du fournisseur traité.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8300-000000000001")
+    )]
     pub id: Uuid,
     /// Action effectuée : `"deleted"` (aucun historique) ou `"archived"` (BC ou paiements rattachés).
     #[cfg_attr(feature = "openapi", schema(example = "archived"))]
     pub mode: String,
     /// Horodatage UTC d'archivage si `mode == "archived"`.
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-14T10:00:00Z"))]
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
@@ -177,8 +217,10 @@ pub struct SupplierListResponse {
     /// Fournisseurs de la page courante.
     pub items: Vec<SupplierDto>,
     /// Curseur opaque (base64url) pour la page suivante (`null` en fin de liste).
+    #[cfg_attr(feature = "openapi", schema(example = "ZXhhbXBsZV9jdXJzb3I"))]
     pub next_cursor: Option<String>,
     /// Indique s'il existe d'autres résultats après cette page.
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub has_more: bool,
     /// Limite appliquée (`<= 100`).
     #[cfg_attr(feature = "openapi", schema(example = 20))]
@@ -194,6 +236,10 @@ pub struct SupplierListResponse {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PurchaseOrderLineInput {
     /// Identifiant du produit actif (non archivé) à commander.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8400-000000000001")
+    )]
     pub product_id: Uuid,
     /// Quantité commandée en millièmes d'unité de base (`> 0`, ex. `50000` = `50.000` sacs).
     #[cfg_attr(feature = "openapi", schema(example = 50_000))]
@@ -212,8 +258,16 @@ pub struct PurchaseOrderLineInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreatePurchaseOrderRequest {
     /// Identifiant du fournisseur actif.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8300-000000000001")
+    )]
     pub supplier_id: Uuid,
     /// Identifiant du dépôt destinataire actif.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8100-000000000002")
+    )]
     pub warehouse_id: Uuid,
     /// Lignes initiales du brouillon (aucun doublon de `product_id`, produits actifs).
     #[serde(default)]
@@ -229,9 +283,17 @@ pub struct UpdatePurchaseOrderRequest {
     pub expected_version: i64,
     /// Nouveau fournisseur actif (optionnel).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8300-000000000001")
+    )]
     pub supplier_id: Option<Uuid>,
     /// Nouveau dépôt destinataire actif (optionnel).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8100-000000000002")
+    )]
     pub warehouse_id: Option<Uuid>,
     /// Remplacement intégral des lignes du brouillon (optionnel).
     #[serde(default)]
@@ -267,6 +329,10 @@ pub struct CancelPurchaseOrderRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ReceiveLineInput {
     /// Identifiant du produit présent sur le bon de commande.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8400-000000000001")
+    )]
     pub product_id: Uuid,
     /// Quantité physiquement réceptionnée dans cette livraison en millièmes (`> 0`).
     #[cfg_attr(feature = "openapi", schema(example = 25_000))]
@@ -290,9 +356,13 @@ pub struct ReceivePurchaseOrderRequest {
     pub expected_version: i64,
     /// Dépôt de réception (optionnel ; par défaut le dépôt cible du bon de commande).
     #[serde(default)]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8100-000000000002")
+    )]
     pub warehouse_id: Option<Uuid>,
     /// Référence du bon de livraison fournisseur (optionnelle).
-    #[cfg_attr(feature = "openapi", schema(example = "BL-SOCO-2026-084"))]
+    #[cfg_attr(feature = "openapi", schema(example = "BL-EXEMPLE-2026-084"))]
     #[serde(default)]
     pub delivery_note_ref: Option<String>,
     /// Observations de réception (optionnelles).
@@ -307,6 +377,7 @@ pub struct ReceivePurchaseOrderRequest {
     pub lines: Vec<ReceiveLineInput>,
     /// Clôture manuelle du reliquat non livré pour passer le BC en `received` (**réservé à l'Admin**).
     #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub close_remainder: bool,
     /// Motif obligatoire (`>= 5` car.) lorsque `close_remainder == true`.
     #[cfg_attr(
@@ -330,7 +401,15 @@ pub struct SettlePurchaseOrderRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PurchaseOrderLineDto {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8850-000000000001")
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8400-000000000001")
+    )]
     pub product_id: Uuid,
     #[cfg_attr(feature = "openapi", schema(example = "SUNU-01-001"))]
     pub product_sku: String,
@@ -341,6 +420,7 @@ pub struct PurchaseOrderLineDto {
     pub product_name: String,
     #[cfg_attr(feature = "openapi", schema(example = "bag"))]
     pub product_unit: String,
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub is_perishable: bool,
     #[cfg_attr(feature = "openapi", schema(example = 50_000))]
     pub ordered_quantity_millis: i64,
@@ -364,16 +444,38 @@ pub struct PurchaseOrderLineDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct GoodsReceiptDto {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8860-000000000001")
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8800-000000000001")
+    )]
     pub purchase_order_id: Uuid,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8100-000000000001")
+    )]
     pub warehouse_id: Uuid,
     #[cfg_attr(feature = "openapi", schema(example = "Magasin Principal Ziguinchor"))]
     pub warehouse_name: String,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8000-000000000002")
+    )]
     pub received_by: Uuid,
-    #[cfg_attr(feature = "openapi", schema(example = "Fatou Diallo"))]
+    #[cfg_attr(feature = "openapi", schema(example = "Aïssatou Badji"))]
     pub received_by_name: String,
+    #[cfg_attr(feature = "openapi", schema(example = "BL-EXEMPLE-2026-084"))]
     pub delivery_note_ref: Option<String>,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Livraison partielle conforme sans palette abîmée")
+    )]
     pub notes: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-10T11:30:00Z"))]
     pub received_at: DateTime<Utc>,
 }
 
@@ -381,6 +483,10 @@ pub struct GoodsReceiptDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PurchaseOrderDto {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8800-000000000001")
+    )]
     pub id: Uuid,
     #[cfg_attr(feature = "openapi", schema(example = "BC-2026-0001"))]
     pub order_number: String,
@@ -388,18 +494,30 @@ pub struct PurchaseOrderDto {
     pub status: String,
     #[cfg_attr(feature = "openapi", schema(example = 2))]
     pub version: i64,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8300-000000000001")
+    )]
     pub supplier_id: Uuid,
-    #[cfg_attr(feature = "openapi", schema(example = "SUP-SOCOCIM"))]
+    #[cfg_attr(feature = "openapi", schema(example = "SUP-SOCOCIM-EX"))]
     pub supplier_code: String,
-    #[cfg_attr(feature = "openapi", schema(example = "SOCOCIM Industries Sénégal"))]
+    #[cfg_attr(feature = "openapi", schema(example = "Cimenterie Exemple Sénégal SA"))]
     pub supplier_name: String,
-    #[cfg_attr(feature = "openapi", schema(example = "+221771234567"))]
+    #[cfg_attr(feature = "openapi", schema(example = "+221770000010"))]
     pub supplier_phone: String,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Zone Industrielle Exemple, Km 18, Dakar")
+    )]
     pub supplier_address: Option<String>,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8100-000000000001")
+    )]
     pub warehouse_id: Uuid,
-    #[cfg_attr(feature = "openapi", schema(example = "WH-MAIN"))]
+    #[cfg_attr(feature = "openapi", schema(example = "MAG-BOUCOTTE"))]
     pub warehouse_code: String,
-    #[cfg_attr(feature = "openapi", schema(example = "Magasin Principal Ziguinchor"))]
+    #[cfg_attr(feature = "openapi", schema(example = "Magasin Principal Boucotte"))]
     pub warehouse_name: String,
     #[cfg_attr(feature = "openapi", schema(example = 20_500_000))]
     pub subtotal_centimes: i64,
@@ -409,17 +527,33 @@ pub struct PurchaseOrderDto {
     pub total_centimes: i64,
     pub lines: Vec<PurchaseOrderLineDto>,
     pub receipts: Vec<GoodsReceiptDto>,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8000-000000000002")
+    )]
     pub created_by: Uuid,
-    #[cfg_attr(feature = "openapi", schema(example = "Fatou Diallo"))]
+    #[cfg_attr(feature = "openapi", schema(example = "Aïssatou Badji"))]
     pub created_by_name: String,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8000-000000000001")
+    )]
     pub validated_by: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(example = "Mamadou Diatta"))]
     pub validated_by_name: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-09T09:00:00Z"))]
     pub validated_at: Option<DateTime<Utc>>,
+    #[cfg_attr(feature = "openapi", schema(example = json!(null)))]
     pub received_at: Option<DateTime<Utc>>,
+    #[cfg_attr(feature = "openapi", schema(example = json!(null)))]
     pub settled_at: Option<DateTime<Utc>>,
+    #[cfg_attr(feature = "openapi", schema(example = json!(null)))]
     pub cancelled_at: Option<DateTime<Utc>>,
+    #[cfg_attr(feature = "openapi", schema(example = json!(null)))]
     pub cancellation_reason: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-08T16:10:00Z"))]
     pub created_at: DateTime<Utc>,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-09T09:00:00Z"))]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -427,21 +561,42 @@ pub struct PurchaseOrderDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PurchaseOrderSummaryDto {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8800-000000000001")
+    )]
     pub id: Uuid,
     #[cfg_attr(feature = "openapi", schema(example = "BC-2026-0001"))]
     pub order_number: String,
     #[cfg_attr(feature = "openapi", schema(example = "partially_received"))]
     pub status: String,
+    #[cfg_attr(feature = "openapi", schema(example = 3))]
     pub version: i64,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8300-000000000001")
+    )]
     pub supplier_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(example = "Cimenterie Exemple Sénégal SA"))]
     pub supplier_name: String,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8100-000000000001")
+    )]
     pub warehouse_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(example = "Magasin Principal Boucotte"))]
     pub warehouse_name: String,
+    #[cfg_attr(feature = "openapi", schema(example = 2))]
     pub line_count: i64,
+    #[cfg_attr(feature = "openapi", schema(example = 20_500_000))]
     pub subtotal_centimes: i64,
+    #[cfg_attr(feature = "openapi", schema(example = 3_690_000))]
     pub vat_centimes: i64,
+    #[cfg_attr(feature = "openapi", schema(example = 24_190_000))]
     pub total_centimes: i64,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-08T16:10:00Z"))]
     pub created_at: DateTime<Utc>,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-10T11:30:00Z"))]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -450,7 +605,9 @@ pub struct PurchaseOrderSummaryDto {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PurchaseOrderListResponse {
     pub items: Vec<PurchaseOrderSummaryDto>,
+    #[cfg_attr(feature = "openapi", schema(example = "ZXhhbXBsZV9jdXJzb3I"))]
     pub next_cursor: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(example = false))]
     pub has_more: bool,
     #[cfg_attr(feature = "openapi", schema(example = 20))]
     pub limit: u32,
@@ -460,15 +617,32 @@ pub struct PurchaseOrderListResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PurchaseOrderHistoryItemDto {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8870-000000000001")
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8800-000000000001")
+    )]
     pub purchase_order_id: Uuid,
+    #[cfg_attr(feature = "openapi", schema(example = "draft"))]
     pub from_status: Option<String>,
     #[cfg_attr(feature = "openapi", schema(example = "validated"))]
     pub to_status: String,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8000-000000000001")
+    )]
     pub changed_by: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(example = "Mamadou Diatta"))]
     pub changed_by_name: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(example = "Validation bon de commande"))]
     pub reason: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(example = json!({"version": 2})))]
     pub metadata: Option<Value>,
+    #[cfg_attr(feature = "openapi", schema(example = "2026-12-09T09:00:00Z"))]
     pub changed_at: DateTime<Utc>,
 }
 
@@ -476,10 +650,62 @@ pub struct PurchaseOrderHistoryItemDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PurchaseOrderHistoryResponse {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8800-000000000001")
+    )]
     pub purchase_order_id: Uuid,
     #[cfg_attr(feature = "openapi", schema(example = "BC-2026-0001"))]
     pub order_number: String,
     pub items: Vec<PurchaseOrderHistoryItemDto>,
+}
+
+/// Paramètres de requête de `GET /api/v1/suppliers`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(feature = "openapi", into_params(parameter_in = Query))]
+pub struct SuppliersQueryParams {
+    /// Recherche tolérante aux fautes sur la raison sociale (`pg_trgm`) ou le code fournisseur.
+    #[cfg_attr(feature = "openapi", param(example = "cimenterie"))]
+    pub q: Option<String>,
+    /// Inclure les fournisseurs archivés / désactivés (défaut `false`).
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", param(example = false))]
+    pub include_inactive: bool,
+    /// Taille de page (`1..=100`, défaut `20`).
+    #[cfg_attr(feature = "openapi", param(example = 20))]
+    pub limit: Option<u32>,
+    /// Curseur keyset opaque issu de `next_cursor`.
+    #[cfg_attr(feature = "openapi", param(example = "ZXhhbXBsZV9jdXJzb3I"))]
+    pub cursor: Option<String>,
+}
+
+/// Paramètres de requête de `GET /api/v1/purchase-orders`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(feature = "openapi", into_params(parameter_in = Query))]
+pub struct PurchaseOrdersQueryParams {
+    /// Filtre par statut (`draft`, `validated`, `partially_received`, `received`, `settled`, `cancelled`).
+    #[cfg_attr(feature = "openapi", param(example = "validated"))]
+    pub status: Option<String>,
+    /// Filtre par fournisseur.
+    #[cfg_attr(
+        feature = "openapi",
+        param(example = "01930000-0000-7000-8300-000000000001")
+    )]
+    pub supplier_id: Option<Uuid>,
+    /// Borne inférieure UTC sur `created_at` (ISO 8601).
+    #[cfg_attr(feature = "openapi", param(example = "2026-12-01T00:00:00Z"))]
+    pub from: Option<DateTime<Utc>>,
+    /// Borne supérieure UTC sur `created_at` (ISO 8601).
+    #[cfg_attr(feature = "openapi", param(example = "2026-12-14T23:59:59Z"))]
+    pub to: Option<DateTime<Utc>>,
+    /// Taille de page (`1..=100`, défaut `20`).
+    #[cfg_attr(feature = "openapi", param(example = 20))]
+    pub limit: Option<u32>,
+    /// Curseur keyset opaque issu de `next_cursor`.
+    #[cfg_attr(feature = "openapi", param(example = "ZXhhbXBsZV9jdXJzb3I"))]
+    pub cursor: Option<String>,
 }
 
 #[cfg(test)]

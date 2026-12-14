@@ -166,6 +166,7 @@ fn build_audit_router(
         auth_rate_limit_burst: 500,
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
+        ..SecurityHttpConfig::default()
     };
 
     let router = build_router(AppState::new(

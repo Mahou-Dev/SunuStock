@@ -7,6 +7,7 @@ members = [
     "crates/shared",
     "crates/api",
     "crates/worker",
+    "xtask",
 ]
 
 [workspace.package]
@@ -23,6 +24,7 @@ sunustock-domain = { version = "0.1.0", path = "crates/domain" }
 sunustock-application = { version = "0.1.0", path = "crates/application" }
 sunustock-infrastructure = { version = "0.1.0", path = "crates/infrastructure" }
 sunustock-shared = { version = "0.1.0", path = "crates/shared" }
+sunustock-api = { version = "0.1.0", path = "crates/api" }
 
 # Web & async runtime
 axum = { version = "0.8", features = ["multipart"] }
@@ -77,7 +79,9 @@ zeroize = "=1.9.2"
 # Serialization & OpenAPI
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
+yaml_serde = "0.10"
+jsonschema = { version = "0.66", default-features = false }
+utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid", "yaml", "openapi_extensions"] }
 utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 
 # Observability & errors
@@ -89,7 +93,7 @@ thiserror = "2"
 dotenvy = "0.15"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 proptest = "1"
-uuid = { version = "1", features = ["v7", "v4", "serde"] }
+uuid = { version = "1", features = ["serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 

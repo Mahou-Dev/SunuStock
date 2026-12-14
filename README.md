@@ -35,6 +35,7 @@ Plateforme de gestion intelligente des stocks pour quincailleries, pharmacies et
 - [Analytique, Tableaux de bord & Prévisions (`P11`)](docs/analytics.md)
 - [Exports PDF & Excel `.xlsx` (`P12`)](docs/exports.md)
 - [Paiements fournisseurs Wave Sandbox & Simulation (`P13`)](docs/payments.md)
+- [Contrat OpenAPI 3.1, Swagger UI & Collection Postman (`P14`)](docs/openapi.md) · [openapi.yaml](docs/openapi.yaml)
 - [Guide de déploiement (API, Worker, PgBouncer/Neon, SMTP/SMS)](docs/deployment.md)
 - [Scénario d'alertes & notifications (Mailpit / SMS)](docs/scenarios/alerts.md)
 - [Scénario E2E paiements fournisseurs Wave (`curl` HMAC / Mailpit / litige)](docs/scenarios/payments.md)

@@ -249,6 +249,10 @@ pub struct AppConfig {
     pub report_max_xlsx_rows: usize,
     /// Nombre maximal d'exports PDF/XLSX simultanés (`REPORT_MAX_CONCURRENT`, défaut `4`).
     pub report_max_concurrent: usize,
+    /// Active l'exposition de `/swagger-ui` et `/api-docs/openapi.json` (`OPENAPI_ENABLED`, `false` par défaut en production).
+    pub openapi_enabled: bool,
+    /// URL publique optionnelle ajoutée au bloc `servers` `OpenAPI` (`OPENAPI_SERVER_URL`).
+    pub openapi_server_url: Option<String>,
 }
 
 impl fmt::Debug for AppConfig {
@@ -284,6 +288,8 @@ impl fmt::Debug for AppConfig {
                 "wave_webhook_tolerance_secs",
                 &self.wave_webhook_tolerance_secs,
             )
+            .field("openapi_enabled", &self.openapi_enabled)
+            .field("openapi_server_url", &self.openapi_server_url)
             .finish_non_exhaustive()
     }
 }
@@ -324,6 +330,7 @@ impl AppConfig {
             parse_http_security_settings(vars)?;
         let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
         let report_cfg = parse_report_settings(vars)?;
+        let (openapi_enabled, openapi_server_url) = parse_openapi_settings(vars, app_env)?;
 
         Ok(Self {
             app_env,
@@ -379,6 +386,8 @@ impl AppConfig {
             report_max_pdf_rows: report_cfg.max_pdf_rows,
             report_max_xlsx_rows: report_cfg.max_xlsx_rows,
             report_max_concurrent: report_cfg.max_concurrent,
+            openapi_enabled,
+            openapi_server_url,
         })
     }
 
@@ -920,6 +929,45 @@ where
     }
 }
 
+fn parse_openapi_settings(
+    vars: &HashMap<String, String>,
+    app_env: AppEnv,
+) -> Result<(bool, Option<String>), ConfigError> {
+    let default_enabled = app_env != AppEnv::Production;
+    let enabled = match get_opt(vars, "OPENAPI_ENABLED") {
+        Some(raw) => match raw.to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "oui" => true,
+            "false" | "0" | "no" | "non" => false,
+            _ => {
+                return Err(ConfigError::InvalidValue {
+                    var: "OPENAPI_ENABLED",
+                    reason: format!("booléen invalide '{raw}' (attendu : true/false ou 1/0)"),
+                });
+            }
+        },
+        None => default_enabled,
+    };
+
+    let server_url = match get_opt(vars, "OPENAPI_SERVER_URL") {
+        Some(raw) => {
+            if (!raw.starts_with("http://") && !raw.starts_with("https://"))
+                || raw.chars().any(char::is_whitespace)
+            {
+                return Err(ConfigError::InvalidValue {
+                    var: "OPENAPI_SERVER_URL",
+                    reason: format!(
+                        "URL serveur OpenAPI invalide '{raw}' (doit commencer par http:// ou https:// sans espace)"
+                    ),
+                });
+            }
+            Some(raw.to_owned())
+        }
+        None => None,
+    };
+
+    Ok((enabled, server_url))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1158,6 +1206,54 @@ mod tests {
         let dbg = format!("{sbx_cfg:?}");
         assert!(!dbg.contains("wave_sandbox_test_key_123456"));
         assert!(!dbg.contains("wave_webhook_hmac_test_secret_123456"));
+        Ok(())
+    }
+
+    #[test]
+    fn openapi_settings_default_by_env_and_validate_server_url() -> Result<(), ConfigError> {
+        let dev_cfg = AppConfig::from_map(&valid_vars())?;
+        assert!(dev_cfg.openapi_enabled);
+        assert!(dev_cfg.openapi_server_url.is_none());
+
+        let mut prod_vars = valid_vars();
+        prod_vars.insert("APP_ENV".to_owned(), "production".to_owned());
+        let prod_cfg = AppConfig::from_map(&prod_vars)?;
+        assert!(!prod_cfg.openapi_enabled);
+
+        prod_vars.insert("OPENAPI_ENABLED".to_owned(), "true".to_owned());
+        prod_vars.insert(
+            "OPENAPI_SERVER_URL".to_owned(),
+            "https://demo-api.exemple.sn".to_owned(),
+        );
+        let demo_cfg = AppConfig::from_map(&prod_vars)?;
+        assert!(demo_cfg.openapi_enabled);
+        assert_eq!(
+            demo_cfg.openapi_server_url.as_deref(),
+            Some("https://demo-api.exemple.sn")
+        );
+
+        let mut bad_bool = valid_vars();
+        bad_bool.insert("OPENAPI_ENABLED".to_owned(), "maybe".to_owned());
+        assert!(matches!(
+            AppConfig::from_map(&bad_bool),
+            Err(ConfigError::InvalidValue {
+                var: "OPENAPI_ENABLED",
+                ..
+            })
+        ));
+
+        let mut bad_url = valid_vars();
+        bad_url.insert(
+            "OPENAPI_SERVER_URL".to_owned(),
+            "ftp://invalid.sn".to_owned(),
+        );
+        assert!(matches!(
+            AppConfig::from_map(&bad_url),
+            Err(ConfigError::InvalidValue {
+                var: "OPENAPI_SERVER_URL",
+                ..
+            })
+        ));
         Ok(())
     }
 }

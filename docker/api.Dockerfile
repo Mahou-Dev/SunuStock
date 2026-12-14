@@ -12,6 +12,7 @@ WORKDIR /app
 FROM chef AS planner
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY xtask ./xtask
 RUN cargo chef prepare --recipe-path recipe.json
 
 # ==============================================================================
@@ -32,6 +33,7 @@ RUN cargo chef cook --release --locked --target x86_64-unknown-linux-musl --reci
 # Compilation du binaire sunustock-api
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY xtask ./xtask
 COPY migrations ./migrations
 COPY .sqlx ./.sqlx
 RUN cargo build --release --locked --target x86_64-unknown-linux-musl --bin sunustock-api

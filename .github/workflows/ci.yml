@@ -31,12 +31,19 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
       - name: Check formatting
         run: cargo fmt --all -- --check
+
+      - name: Check sunustock-shared for wasm32-unknown-unknown (without openapi feature)
+        run: cargo check -p sunustock-shared --target wasm32-unknown-unknown
+
+      - name: Verify OpenAPI YAML and Postman collection sync
+        run: cargo xtask api-docs --check
 
       - name: Run Clippy (-D warnings, default features)
         run: cargo clippy --workspace --all-targets -- -D warnings

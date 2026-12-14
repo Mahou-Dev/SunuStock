@@ -3,11 +3,11 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    AdminOnly, AuthUser, ClientContext, PermUsersManage, REFRESH_COOKIE_NAME, RequirePermission,
-    RequireRole, extract_bearer_token, extract_refresh_cookie,
+    ApiJson, ApiPath, AuthUser, ClientContext, OptionalApiJson, PermUsersManage,
+    REFRESH_COOKIE_NAME, RequirePermission, extract_bearer_token, extract_refresh_cookie,
 };
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -48,19 +48,47 @@ fn attach_auth_headers(mut response: Response, refresh_cookie: Option<HeaderValu
 #[utoipa::path(
     post,
     path = "/api/v1/auth/login",
-    tag = "auth",
-    request_body = LoginRequest,
+    tag = "Auth",
+    summary = "Authentification utilisateur",
+    description = "Authentifie un compte actif par email et mot de passe, émet un JWT d'accès \
+                   et pose un refresh token en cookie `HttpOnly`. Route publique limitée par IP.",
+    security(()),
+    request_body(
+        content = LoginRequest,
+        example = json!({
+            "email": "admin@exemple.sn",
+            "password": "ChangeMe2026!Demo"
+        })
+    ),
     responses(
-        (status = 200, description = "Authentification réussie", body = AuthTokensResponse),
-        (status = 401, description = "Identifiants invalides (message uniforme)", body = ProblemDetails),
-        (status = 423, description = "Compte temporairement verrouillé (5 échecs -> 15 min)", body = ProblemDetails),
-        (status = 429, description = "Limite de débit atteinte", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Authentification réussie",
+            body = AuthTokensResponse,
+            headers(
+                ("Set-Cookie" = String, description = "Cookie HttpOnly `sunustock_refresh_token`"),
+                ("Cache-Control" = String, description = "Directive `no-store`")
+            )
+        ),
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Identifiants invalides (message uniforme)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON ou format email invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 423, description = "Compte temporairement verrouillé (5 échecs -> 15 min)", body = ProblemDetails, content_type = "application/problem+json"),
+        (
+            status = 429,
+            description = "Limite de débit atteinte",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+            headers(("Retry-After" = u32, description = "Délai minimal avant nouvelle tentative (secondes)"))
+        )
     )
 )]
 pub async fn login_handler(
     State(state): State<AppState>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<LoginRequest>,
+    ApiJson(payload): ApiJson<LoginRequest>,
 ) -> Result<Response, ApiError> {
     let tokens = state
         .auth()
@@ -83,23 +111,51 @@ pub async fn login_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/auth/refresh",
-    tag = "auth",
-    request_body(content = RefreshRequest, description = "Optionnel si le cookie HttpOnly est envoyé"),
+    tag = "Auth",
+    summary = "Renouvellement des jetons JWT",
+    description = "Effectue une rotation stricte du refresh token (cookie `HttpOnly` ou corps JSON). \
+                   Route publique avec détection de réutilisation révoquant toute la famille.",
+    security(()),
+    request_body(
+        content = RefreshRequest,
+        description = "Optionnel si le cookie HttpOnly `sunustock_refresh_token` est envoyé",
+        example = json!({
+            "refresh_token": "exemple-refresh-token-rotation-non-secret"
+        })
+    ),
     responses(
-        (status = 200, description = "Nouveau couple de jetons émis après rotation", body = AuthTokensResponse),
-        (status = 401, description = "Refresh token invalide, expiré ou réutilisé (famille révoquée)", body = ProblemDetails),
-        (status = 423, description = "Compte verrouillé", body = ProblemDetails),
-        (status = 429, description = "Limite de débit atteinte", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Nouveau couple de jetons émis après rotation",
+            body = AuthTokensResponse,
+            headers(
+                ("Set-Cookie" = String, description = "Nouveau cookie HttpOnly `sunustock_refresh_token`"),
+                ("Cache-Control" = String, description = "Directive `no-store`")
+            )
+        ),
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Refresh token invalide, expiré ou réutilisé (famille révoquée)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis si corps non vide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 423, description = "Compte verrouillé", body = ProblemDetails, content_type = "application/problem+json"),
+        (
+            status = 429,
+            description = "Limite de débit atteinte",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+            headers(("Retry-After" = u32, description = "Délai minimal avant nouvelle tentative (secondes)"))
+        )
     )
 )]
 pub async fn refresh_handler(
     State(state): State<AppState>,
     ClientContext(ctx): ClientContext,
     headers: HeaderMap,
-    payload: Option<Json<RefreshRequest>>,
+    OptionalApiJson(payload): OptionalApiJson<RefreshRequest>,
 ) -> Result<Response, ApiError> {
     let cookie_token = extract_refresh_cookie_from_headers(&headers);
-    let body_token = payload.and_then(|Json(req)| req.refresh_token);
+    let body_token = payload.and_then(|req| req.refresh_token);
     let raw_token = cookie_token
         .or(body_token)
         .ok_or_else(|| ApiError::unauthorized("Refresh token manquant."))?;
@@ -120,23 +176,49 @@ pub async fn refresh_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/auth/logout",
-    tag = "auth",
+    tag = "Auth",
+    summary = "Déconnexion et révocation de session",
+    description = "Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON, \
+                   et supprime le cookie client.",
     security((), ("bearer_auth" = [])),
-    request_body(content = LogoutRequest, description = "Refresh token à révoquer (optionnel si cookie ou Bearer)"),
+    request_body(
+        content = LogoutRequest,
+        description = "Refresh token à révoquer (optionnel si cookie ou Bearer)",
+        example = json!({
+            "refresh_token": "exemple-refresh-token-revocation-non-secret"
+        })
+    ),
     responses(
-        (status = 204, description = "Session révoquée"),
-        (status = 401, description = "Aucun jeton valide fourni", body = ProblemDetails),
-        (status = 429, description = "Limite de débit atteinte", body = ProblemDetails)
+        (
+            status = 204,
+            description = "Session révoquée",
+            headers(
+                ("Set-Cookie" = String, description = "Effacement du cookie `sunustock_refresh_token` (`Max-Age=0`)"),
+                ("Cache-Control" = String, description = "Directive `no-store`")
+            )
+        ),
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Aucun jeton valide fourni", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis si corps non vide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (
+            status = 429,
+            description = "Limite de débit atteinte",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+            headers(("Retry-After" = u32, description = "Délai minimal avant nouvelle tentative (secondes)"))
+        )
     )
 )]
 pub async fn logout_handler(
     State(state): State<AppState>,
     ClientContext(ctx): ClientContext,
     parts: Parts,
-    payload: Option<Json<LogoutRequest>>,
+    OptionalApiJson(payload): OptionalApiJson<LogoutRequest>,
 ) -> Result<Response, ApiError> {
     let cookie_token = extract_refresh_cookie(&parts);
-    let body_token = payload.and_then(|Json(req)| req.refresh_token);
+    let body_token = payload.and_then(|req| req.refresh_token);
     let raw_refresh = cookie_token.or(body_token);
 
     let actor_id = if let Some(bearer) = extract_bearer_token(&parts) {
@@ -166,11 +248,20 @@ pub async fn logout_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/auth/me",
-    tag = "auth",
+    tag = "Auth",
+    summary = "Profil et permissions connectées",
+    description = "Retourne l'identité, le rôle, les dépôts affectés (`user_warehouses`) et les permissions effectives de l'utilisateur authentifié.",
     security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Profil et permissions effectives", body = MeResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails)
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (
+            status = 429,
+            description = "Limite de débit atteinte",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+            headers(("Retry-After" = u32, description = "Délai minimal avant nouvelle tentative (secondes)"))
+        )
     )
 )]
 pub async fn me_handler(
@@ -185,20 +276,39 @@ pub async fn me_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/auth/change-password",
-    tag = "auth",
+    tag = "Auth",
+    summary = "Changement du mot de passe personnel",
+    description = "Vérifie le mot de passe actuel, applique la politique de complexité (`Argon2id`) et révoque toutes les sessions actives.",
     security(("bearer_auth" = [])),
     request_body = ChangePasswordRequest,
     responses(
-        (status = 204, description = "Mot de passe modifié et sessions révoquées"),
-        (status = 401, description = "Mot de passe actuel erroné ou jeton invalide", body = ProblemDetails),
-        (status = 422, description = "Nouveau mot de passe non conforme à la politique", body = ProblemDetails)
+        (
+            status = 204,
+            description = "Mot de passe modifié et sessions révoquées",
+            headers(
+                ("Set-Cookie" = String, description = "Effacement du cookie `sunustock_refresh_token`"),
+                ("Cache-Control" = String, description = "Directive `no-store`")
+            )
+        ),
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Mot de passe actuel erroné ou jeton invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Nouveau mot de passe non conforme à la politique", body = ProblemDetails, content_type = "application/problem+json"),
+        (
+            status = 429,
+            description = "Limite de débit atteinte",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+            headers(("Retry-After" = u32, description = "Délai minimal avant nouvelle tentative (secondes)"))
+        )
     )
 )]
 pub async fn change_password_handler(
     State(state): State<AppState>,
     AuthUser(principal): AuthUser,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<ChangePasswordRequest>,
+    ApiJson(payload): ApiJson<ChangePasswordRequest>,
 ) -> Result<Response, ApiError> {
     state
         .auth()
@@ -224,12 +334,14 @@ pub async fn change_password_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/users",
-    tag = "users",
+    tag = "Administration",
+    summary = "Liste des comptes utilisateurs",
+    description = "Retourne l'annuaire des comptes internes et leurs affectations dépôts. Exige `users.manage` (`Admin`).",
     security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Liste des comptes utilisateurs", body = UserListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails)
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_users_handler(
@@ -244,22 +356,27 @@ pub async fn list_users_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/users",
-    tag = "users",
+    tag = "Administration",
+    summary = "Création d'un compte utilisateur",
+    description = "Crée un compte avec rôle RBAC (`admin`, `stock_manager`, `seller`) et dépôts affectés, avec journalisation dans `audit_log`. Exige `users.manage`.",
     security(("bearer_auth" = [])),
     request_body = CreateUserRequest,
     responses(
         (status = 201, description = "Utilisateur créé", body = UserDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails),
-        (status = 409, description = "Email déjà utilisé", body = ProblemDetails),
-        (status = 422, description = "Erreur de validation", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Email déjà utilisé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Erreur de validation", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn create_user_handler(
     State(state): State<AppState>,
-    RequireRole(actor, _): RequireRole<AdminOnly>,
+    RequirePermission(actor, _): RequirePermission<PermUsersManage>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreateUserRequest>,
+    ApiJson(payload): ApiJson<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<UserDto>), ApiError> {
     let user = state.auth().create_user(&actor, &payload, &ctx).await?;
     Ok((StatusCode::CREATED, Json(user)))
@@ -269,20 +386,23 @@ pub async fn create_user_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/users/{id}",
-    tag = "users",
+    tag = "Administration",
+    summary = "Fiche détaillée d'un utilisateur",
+    description = "Consulte un compte utilisateur par son identifiant UUID. Exige `users.manage` (`Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'utilisateur")),
     responses(
         (status = 200, description = "Fiche utilisateur", body = UserDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails),
-        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_user_handler(
     State(state): State<AppState>,
-    RequireRole(actor, _): RequireRole<AdminOnly>,
-    Path(id): Path<Uuid>,
+    RequirePermission(actor, _): RequirePermission<PermUsersManage>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<UserDto>, ApiError> {
     let user = state.auth().get_user(&actor, UserId::from_uuid(id)).await?;
     Ok(Json(user))
@@ -292,25 +412,30 @@ pub async fn get_user_handler(
 #[utoipa::path(
     patch,
     path = "/api/v1/users/{id}/role",
-    tag = "users",
+    tag = "Administration",
+    summary = "Modification du rôle RBAC",
+    description = "Met à jour le rôle d'un utilisateur et écrit l'événement dans `audit_log`. Protège le dernier Administrateur actif. Exige `users.manage`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'utilisateur")),
     request_body = UpdateUserRoleRequest,
     responses(
         (status = 200, description = "Rôle mis à jour", body = UserDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails),
-        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails),
-        (status = 409, description = "Impossible de rétrograder le dernier Administrateur", body = ProblemDetails),
-        (status = 422, description = "Rôle invalide", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Impossible de rétrograder le dernier Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Rôle invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn update_user_role_handler(
     State(state): State<AppState>,
-    RequireRole(actor, _): RequireRole<AdminOnly>,
+    RequirePermission(actor, _): RequirePermission<PermUsersManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateUserRoleRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdateUserRoleRequest>,
 ) -> Result<Json<UserDto>, ApiError> {
     let user = state
         .auth()
@@ -323,24 +448,30 @@ pub async fn update_user_role_handler(
 #[utoipa::path(
     patch,
     path = "/api/v1/users/{id}/status",
-    tag = "users",
+    tag = "Administration",
+    summary = "Activation ou désactivation d'un compte",
+    description = "Active ou désactive un compte et révoque ses sessions à la désactivation. Exige `users.manage` (`Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'utilisateur")),
     request_body = UpdateUserStatusRequest,
     responses(
         (status = 200, description = "Statut mis à jour", body = UserDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails),
-        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails),
-        (status = 409, description = "Impossible de désactiver le dernier Administrateur", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Impossible de désactiver le dernier Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn update_user_status_handler(
     State(state): State<AppState>,
-    RequireRole(actor, _): RequireRole<AdminOnly>,
+    RequirePermission(actor, _): RequirePermission<PermUsersManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateUserStatusRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdateUserStatusRequest>,
 ) -> Result<Json<UserDto>, ApiError> {
     let user = state
         .auth()
@@ -353,24 +484,29 @@ pub async fn update_user_status_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/users/{id}/reset-password",
-    tag = "users",
+    tag = "Administration",
+    summary = "Réinitialisation du mot de passe d'un compte",
+    description = "Définit un nouveau mot de passe conforme à la politique (`Argon2id`) et révoque toutes les sessions de l'utilisateur. Exige `users.manage` (`Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'utilisateur")),
     request_body = ResetPasswordRequest,
     responses(
         (status = 204, description = "Mot de passe réinitialisé et sessions révoquées"),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails),
-        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails),
-        (status = 422, description = "Mot de passe non conforme à la politique", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Utilisateur introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Mot de passe non conforme à la politique", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn reset_user_password_handler(
     State(state): State<AppState>,
-    RequireRole(actor, _): RequireRole<AdminOnly>,
+    RequirePermission(actor, _): RequirePermission<PermUsersManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<ResetPasswordRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<ResetPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     state
         .auth()

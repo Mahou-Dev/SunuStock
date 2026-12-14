@@ -110,6 +110,7 @@ fn build_app_with_tokens(pool: &PgPool, tokens: Arc<dyn TokenService>) -> (Route
         auth_rate_limit_burst: 100,
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
+        ..SecurityHttpConfig::default()
     };
     let router = build_router(AppState::new(
         health,

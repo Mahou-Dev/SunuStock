@@ -81,3 +81,11 @@ En production :
 1. Exécuter les migrations avec un rôle administrateur dédié via connexion directe (`DATABASE_URL_DIRECT`).
 2. Exécuter `sunustock-api` et `sunustock-worker` avec un compte `LOGIN NOSUPERUSER` membre du rôle `sunustock_app` (migrations 15 et 17) : accès lecture/écriture sur les tables métier + `alert_rules`, `alerts`, `notification_outbox`, `domain_events_outbox`, et **strictement `SELECT, INSERT` sur `audit_log`** (`UPDATE`, `DELETE`, `TRUNCATE` révoqués).
 3. Vérifier la terminaison TLS post-quantique (`X25519MLKEM768`) avec `./scripts/verify-tls-pq.sh`.
+
+---
+
+## 6. Exposition OpenAPI / Swagger UI (`OPENAPI_ENABLED`, `OPENAPI_SERVER_URL`)
+
+- **En production (`APP_ENV=production`)** : `OPENAPI_ENABLED` vaut **`false` par défaut**. Les routes `/swagger-ui` et `/api-docs/openapi.json` ne sont pas montées et retournent `404 application/problem+json` pour limiter la surface d'énumération.
+- **Sur le déploiement de démonstration** : activer explicitement `OPENAPI_ENABLED=true` et renseigner `OPENAPI_SERVER_URL` (ex. `https://api-demo.exemple.sn`) pour pré-sélectionner le serveur cible dans Swagger UI. Idéalement, protéger `/swagger-ui/*` et `/api-docs/openapi.json` au niveau du reverse-proxy (Basic Auth ou liste blanche IP).
+- Détails complets du contrat et régénération CI dans [docs/openapi.md](openapi.md).

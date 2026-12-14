@@ -66,3 +66,11 @@ test:
 # Mesure la couverture de lignes et échoue si < COV_MIN_LINES (défaut 60 %)
 cov:
     cargo llvm-cov --workspace --fail-under-lines {{cov_min}}
+
+# Régénère docs/openapi.yaml et la collection Postman de manière déterministe
+api-docs:
+    cargo xtask api-docs
+
+# Vérifie que docs/openapi.yaml et la collection Postman sont à jour (sans modification)
+api-docs-check:
+    cargo xtask api-docs --check
