@@ -11,8 +11,8 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::{
-    BatchNumber, DomainError, Money, ProductId, Quantity, Role, StockStatus, UserId, VatRate,
-    WarehouseId,
+    BatchNumber, DomainError, Money, PaymentId, ProductId, PurchaseOrderId, Quantity, Role,
+    StockStatus, UserId, VatRate, WarehouseId,
 };
 
 /// Longueur minimale d'un motif obligatoire sur mouvement de stock (`RG-17` et contrainte SQL).
@@ -1024,6 +1024,46 @@ pub enum DomainEvent {
         available_quantity_millis: i64,
         occurred_at: DateTime<Utc>,
     },
+    /// Émis lorsqu'un règlement fournisseur Wave est confirmé (`paid` / `succeeded` ou `resolved_supplier`).
+    SupplierPaymentConfirmed {
+        payment_id: PaymentId,
+        purchase_order_id: PurchaseOrderId,
+        order_number: String,
+        supplier_name: String,
+        amount_centimes: i64,
+        wave_reference: Option<String>,
+        simulated: bool,
+        occurred_at: DateTime<Utc>,
+    },
+    /// Émis lorsqu'un règlement fournisseur Wave échoue définitivement (`failed`).
+    SupplierPaymentFailed {
+        payment_id: PaymentId,
+        purchase_order_id: PurchaseOrderId,
+        order_number: String,
+        supplier_name: String,
+        amount_centimes: i64,
+        reason: String,
+        simulated: bool,
+        occurred_at: DateTime<Utc>,
+    },
+    /// Émis lorsqu'un litige est ouvert sur un règlement fournisseur (`dispute_opened`).
+    SupplierPaymentDisputed {
+        payment_id: PaymentId,
+        purchase_order_id: PurchaseOrderId,
+        order_number: String,
+        supplier_name: String,
+        amount_centimes: i64,
+        reason: String,
+        occurred_at: DateTime<Utc>,
+    },
+    /// Alerte de sécurité paiement (changement récent de `wave_phone` < 24 h ou incohérence webhook).
+    SupplierPaymentSecurityAlert {
+        payment_id: Option<PaymentId>,
+        purchase_order_id: Option<PurchaseOrderId>,
+        alert_code: String,
+        summary: String,
+        occurred_at: DateTime<Utc>,
+    },
 }
 
 impl DomainEvent {
@@ -1034,6 +1074,10 @@ impl DomainEvent {
             Self::StockChanged { .. } => "stock.changed",
             Self::StockBelowThreshold { .. } => "stock.below_threshold",
             Self::LotNearExpiry { .. } => "stock.lot_near_expiry",
+            Self::SupplierPaymentConfirmed { .. } => "payment.confirmed",
+            Self::SupplierPaymentFailed { .. } => "payment.failed",
+            Self::SupplierPaymentDisputed { .. } => "payment.disputed",
+            Self::SupplierPaymentSecurityAlert { .. } => "payment.security_alert",
         }
     }
 
@@ -1043,6 +1087,10 @@ impl DomainEvent {
         match self {
             Self::StockChanged { .. } | Self::StockBelowThreshold { .. } => "stock_level",
             Self::LotNearExpiry { .. } => "product_batch",
+            Self::SupplierPaymentConfirmed { .. }
+            | Self::SupplierPaymentFailed { .. }
+            | Self::SupplierPaymentDisputed { .. }
+            | Self::SupplierPaymentSecurityAlert { .. } => "supplier_payment",
         }
     }
 
@@ -1053,6 +1101,22 @@ impl DomainEvent {
             Self::StockChanged { product_id, .. }
             | Self::StockBelowThreshold { product_id, .. } => product_id.as_uuid(),
             Self::LotNearExpiry { batch_id, .. } => batch_id.as_uuid(),
+            Self::SupplierPaymentConfirmed { payment_id, .. }
+            | Self::SupplierPaymentFailed { payment_id, .. }
+            | Self::SupplierPaymentDisputed { payment_id, .. } => payment_id.as_uuid(),
+            Self::SupplierPaymentSecurityAlert {
+                payment_id,
+                purchase_order_id,
+                ..
+            } => {
+                if let Some(id) = payment_id {
+                    id.as_uuid()
+                } else if let Some(po_id) = purchase_order_id {
+                    po_id.as_uuid()
+                } else {
+                    Uuid::nil()
+                }
+            }
         }
     }
 
@@ -1062,7 +1126,11 @@ impl DomainEvent {
         match self {
             Self::StockChanged { occurred_at, .. }
             | Self::StockBelowThreshold { occurred_at, .. }
-            | Self::LotNearExpiry { occurred_at, .. } => *occurred_at,
+            | Self::LotNearExpiry { occurred_at, .. }
+            | Self::SupplierPaymentConfirmed { occurred_at, .. }
+            | Self::SupplierPaymentFailed { occurred_at, .. }
+            | Self::SupplierPaymentDisputed { occurred_at, .. }
+            | Self::SupplierPaymentSecurityAlert { occurred_at, .. } => *occurred_at,
         }
     }
 }

@@ -9,8 +9,8 @@ use sunustock_api::{
 };
 use sunustock_application::{
     AlertService, AnalyticsService, AuditService, AuthService, CatalogService, HealthService,
-    PurchasingService, ReportService, ReportServiceConfig, StockService, TokenService,
-    UnavailablePaymentStatusProvider,
+    PurchasingService, ReportService, ReportServiceConfig, StockService, SupplierPaymentService,
+    TokenService,
 };
 #[cfg(feature = "pq-experimental")]
 use sunustock_infrastructure::MlDsa65TokenService;
@@ -18,11 +18,13 @@ use sunustock_infrastructure::{
     AppConfig, Argon2PasswordHasher, CompositeReportRenderer, ImagePhotoProcessor, JwtTokenService,
     LocalDiskFileStorage, PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository,
     PgAuditLogRepository, PgCategoryRepository, PgInventoryRepository,
-    PgNotificationOutboxRepository, PgPool, PgProductRepository, PgPurchaseOrderRepository,
-    PgPurchasingUnitOfWork, PgRecipientResolver, PgRefreshTokenRepository, PgReportQueryRepository,
-    PgStockRepository, PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository,
-    PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe, SystemClock,
-    TokenSigningMode, build_pq_tls_server_config_from_files, create_pool_lazy, init_tracing,
+    PgNotificationOutboxRepository, PgPaymentStatusProvider, PgPool, PgProductRepository,
+    PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
+    PgRefreshTokenRepository, PgReportQueryRepository, PgStockRepository, PgStockUnitOfWork,
+    PgSupplierPaymentRepository, PgSupplierPaymentUnitOfWork, PgSupplierRepository,
+    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
+    SystemClock, TokenSigningMode, build_payment_gateway_from_config,
+    build_pq_tls_server_config_from_files, create_pool_lazy, init_tracing,
     install_pq_crypto_provider,
 };
 use tokio::net::TcpListener;
@@ -125,9 +127,23 @@ fn build_purchasing_service(pool: &PgPool) -> PurchasingService {
         Arc::new(PgSupplierRepository::new(pool.clone())),
         Arc::new(PgPurchaseOrderRepository::new(pool.clone())),
         Arc::new(PgPurchasingUnitOfWork::new(pool.clone())),
-        Arc::new(UnavailablePaymentStatusProvider),
+        Arc::new(PgPaymentStatusProvider::new(pool.clone())),
         Arc::new(SystemClock),
     )
+}
+
+fn build_payment_service(
+    pool: &PgPool,
+    config: &AppConfig,
+) -> Result<SupplierPaymentService, Box<dyn std::error::Error>> {
+    let gateway = build_payment_gateway_from_config(config)?;
+    Ok(SupplierPaymentService::new(
+        Arc::new(PgSupplierPaymentRepository::new(pool.clone())),
+        Arc::new(PgSupplierPaymentUnitOfWork::new(pool.clone())),
+        gateway,
+        Arc::new(PgWarehouseAccessRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+    ))
 }
 
 fn build_stock_service(pool: &PgPool) -> StockService {
@@ -232,6 +248,7 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let alert_service = build_alert_service(&pool);
     let analytics_service = build_analytics_service(&pool);
     let report_service = build_report_service(&pool, &config, &analytics_service);
+    let payment_service = build_payment_service(&pool, &config)?;
     let pg_probe = Arc::new(PostgresReadinessProbe::new(pool));
     let health_service = HealthService::new(SERVICE_NAME, SERVICE_VERSION, vec![pg_probe]);
     let security_cfg = SecurityHttpConfig::from_app_config(&config);
@@ -247,7 +264,12 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
         analytics_service,
         security_cfg,
     )
-    .with_reports(report_service);
+    .with_reports(report_service)
+    .with_payments(payment_service)
+    .with_webhook_rate_limit(
+        config.wave_webhook_rate_limit_per_second,
+        config.wave_webhook_rate_limit_burst,
+    );
 
     let router = build_router(state);
 

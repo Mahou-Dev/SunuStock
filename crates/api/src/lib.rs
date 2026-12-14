@@ -7,6 +7,7 @@ pub mod catalog_handlers;
 pub mod error;
 pub mod extractors;
 pub mod handlers;
+pub mod payment_handlers;
 pub mod purchasing_handlers;
 pub mod report_handlers;
 pub mod stock_handlers;
@@ -19,8 +20,8 @@ pub use extractors::{
     PermCatalogWrite, PermNotificationsManage, PermOwnSalesSummaryRead, PermPurchaseOrderRead,
     PermPurchaseOrderReceive, PermPurchaseOrderWrite, PermReportsExport, PermSaleCreate,
     PermStockLossAndAdjustment, PermStockMovementsRead, PermStockRead, PermStockTransfer,
-    PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite, PermUsersManage,
-    PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
+    PermSupplierPaymentManage, PermSupplierPaymentRead, PermSupplierRead, PermSupplierWrite,
+    PermUsersManage, PermissionRequirement, RequirePermission, RequireRole, RoleRequirement,
 };
 pub use tls_server::serve_tls;
 
@@ -35,7 +36,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use sunustock_application::{
     AlertService, AnalyticsService, AppError, AuditService, AuthService, CatalogService,
-    HealthService, PurchasingService, ReportService, StockService,
+    HealthService, PurchasingService, ReportService, StockService, SupplierPaymentService,
 };
 use sunustock_infrastructure::{AppConfig, AppEnv};
 use sunustock_shared::{
@@ -47,27 +48,29 @@ use sunustock_shared::{
     CategoryTreeResponse, ChangePasswordRequest, CreateAlertRuleRequest, CreateCategoryRequest,
     CreateInventorySessionRequest, CreateProductRequest, CreatePurchaseOrderRequest,
     CreateSaleRequest, CreateSupplierRequest, CreateTransferRequest, CreateUserRequest,
-    DependencyCheck, DormantProductItemDto, DormantProductsResponse, FieldValidationError,
-    GoodsReceiptDto, HealthResponse, InventoryCountLineDto, InventoryCountLineInput,
-    InventoryReportQueryDto, InventorySessionDto, LoginRequest, LogoutRequest,
-    MarginAnalyticsResponse, MarginSeriesPointDto, MeResponse, NotificationListResponse,
-    NotificationOutboxDto, ProblemDetails, ProductDto, ProductListResponse, ProductPhotoResponse,
-    ProductsReportQueryDto, PurchaseOrderDto, PurchaseOrderHistoryItemDto,
-    PurchaseOrderHistoryResponse, PurchaseOrderLineDto, PurchaseOrderLineInput,
-    PurchaseOrderListResponse, PurchaseOrderSummaryDto, PurchaseOrdersReportQueryDto,
-    ReadinessResponse, ReceiveLineInput, ReceivePurchaseOrderRequest, ReceiveTransferRequest,
-    RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest,
-    RefreshRequest, ReorderForecastItemDto, ReorderForecastResponse, ResetPasswordRequest, SaleDto,
-    SaleLineDto, SaleLineInput, SalesAnalyticsResponse, SalesSeriesPointDto, SalesTrendsResponse,
+    DependencyCheck, DisputePaymentRequest, DormantProductItemDto, DormantProductsResponse,
+    FieldValidationError, GoodsReceiptDto, HealthResponse, InitiatePaymentRequest,
+    InventoryCountLineDto, InventoryCountLineInput, InventoryReportQueryDto, InventorySessionDto,
+    LoginRequest, LogoutRequest, MarginAnalyticsResponse, MarginSeriesPointDto, MeResponse,
+    NotificationListResponse, NotificationOutboxDto, PaymentHistoryResponse,
+    PaymentReconcileResultDto, PaymentStatusHistoryEntryDto, ProblemDetails, ProductDto,
+    ProductListResponse, ProductPhotoResponse, ProductsReportQueryDto, PurchaseOrderDto,
+    PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse, PurchaseOrderLineDto,
+    PurchaseOrderLineInput, PurchaseOrderListResponse, PurchaseOrderPaymentsResponse,
+    PurchaseOrderSummaryDto, PurchaseOrdersReportQueryDto, ReadinessResponse, ReceiveLineInput,
+    ReceivePurchaseOrderRequest, ReceiveTransferRequest, RecordInventoryCountsRequest,
+    RecordStockAdjustmentRequest, RecordStockOutputRequest, RefreshRequest, ReorderForecastItemDto,
+    ReorderForecastResponse, ResetPasswordRequest, ResolveDisputeRequest, SaleDto, SaleLineDto,
+    SaleLineInput, SalesAnalyticsResponse, SalesSeriesPointDto, SalesTrendsResponse,
     SettlePurchaseOrderRequest, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
     StockMovementDto, StockMovementListResponse, StockMovementsReportQueryDto,
     StockMutationResponse, StockValueCategoryDto, StockValueResponse, StockValueWarehouseDto,
-    SupplierDeletionResponse, SupplierDto, SupplierListResponse, TopProductItemDto,
-    TopProductsResponse, TransferDto, TransferLineDto, TransferLineInput, TransferListResponse,
-    TrendPointDto, UpdateAlertRuleRequest, UpdateCategoryRequest, UpdateProductRequest,
-    UpdatePurchaseOrderRequest, UpdateSupplierRequest, UpdateUserRoleRequest,
+    SupplierDeletionResponse, SupplierDto, SupplierListResponse, SupplierPaymentDto,
+    TopProductItemDto, TopProductsResponse, TransferDto, TransferLineDto, TransferLineInput,
+    TransferListResponse, TrendPointDto, UpdateAlertRuleRequest, UpdateCategoryRequest,
+    UpdateProductRequest, UpdatePurchaseOrderRequest, UpdateSupplierRequest, UpdateUserRoleRequest,
     UpdateUserStatusRequest, UserDto, UserListResponse, ValidateInventoryRequest,
-    ValidatePurchaseOrderRequest,
+    ValidatePurchaseOrderRequest, WaveWebhookAckResponse,
 };
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
@@ -77,7 +80,7 @@ use tower_http::cors::CorsLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
-use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_swagger_ui::SwaggerUi;
 
@@ -102,6 +105,13 @@ impl Modify for SecurityAddon {
                         .description(Some("Jeton d'accès JWT obtenu via POST /api/v1/auth/login"))
                         .build(),
                 ),
+            );
+            components.add_security_scheme(
+                "wave_signature",
+                SecurityScheme::ApiKey(ApiKey::Header(ApiKeyValue::with_description(
+                    "Wave-Signature",
+                    "Signature HMAC-SHA256 Wave au format `t=<unix_ts>,v1=<hex_hmac>` calculée sur `timestamp_ascii || raw_body_bytes`",
+                ))),
             );
         }
     }
@@ -201,6 +211,14 @@ impl Modify for SecurityAddon {
         report_handlers::export_stock_movements_xlsx_handler,
         report_handlers::export_purchase_orders_xlsx_handler,
         report_handlers::export_analytics_xlsx_handler,
+        payment_handlers::initiate_payment_handler,
+        payment_handlers::list_purchase_order_payments_handler,
+        payment_handlers::get_payment_handler,
+        payment_handlers::get_payment_history_handler,
+        payment_handlers::open_dispute_handler,
+        payment_handlers::resolve_dispute_handler,
+        payment_handlers::reconcile_payment_handler,
+        payment_handlers::wave_webhook_handler,
     ),
     components(schemas(
         HealthResponse,
@@ -315,6 +333,15 @@ impl Modify for SecurityAddon {
         StockMovementsReportQueryDto,
         PurchaseOrdersReportQueryDto,
         AnalyticsReportQueryDto,
+        InitiatePaymentRequest,
+        DisputePaymentRequest,
+        ResolveDisputeRequest,
+        SupplierPaymentDto,
+        PurchaseOrderPaymentsResponse,
+        PaymentStatusHistoryEntryDto,
+        PaymentHistoryResponse,
+        PaymentReconcileResultDto,
+        WaveWebhookAckResponse,
     )),
     tags(
         (name = "health", description = "Sondes de vivacité et de disponibilité"),
@@ -332,7 +359,9 @@ impl Modify for SecurityAddon {
         (name = "alert-rules", description = "Règles de seuils et de péremption, canaux et destinataires validés"),
         (name = "notifications", description = "File persistée d'expédition Email/SMS, suivi des quotas journaliers et relance manuelle (Administrateur uniquement)"),
         (name = "analytics", description = "Indicateurs temps réel, valorisation CUMP, marge brute HT, tendances MA7/MA30, prévisions de réapprovisionnement et exports CSV"),
-        (name = "reports", description = "Exports comptables et documentaires PDF (printpdf + DroidSans) et Excel (.xlsx constant_memory)")
+        (name = "reports", description = "Exports comptables et documentaires PDF (printpdf + DroidSans) et Excel (.xlsx constant_memory)"),
+        (name = "payments", description = "Règlements fournisseurs Wave (simulation / sandbox), paiements partiels, litiges, arbitrages et réconciliation (EP-06)"),
+        (name = "webhooks", description = "Webhooks entrants signés HMAC-SHA256 (Wave-Signature, anti-rejeu temporel, plafond 64 Kio)")
     )
 )]
 pub struct ApiDoc;
@@ -390,6 +419,9 @@ pub struct AppState {
     alerts: AlertService,
     analytics: AnalyticsService,
     reports: Option<ReportService>,
+    payments: Option<SupplierPaymentService>,
+    webhook_rate_limit_per_second: u64,
+    webhook_rate_limit_burst: u32,
     security: SecurityHttpConfig,
 }
 
@@ -418,6 +450,9 @@ impl AppState {
             alerts,
             analytics,
             reports: None,
+            payments: None,
+            webhook_rate_limit_per_second: 10,
+            webhook_rate_limit_burst: 30,
             security,
         }
     }
@@ -426,6 +461,21 @@ impl AppState {
     #[must_use]
     pub fn with_reports(mut self, reports: ReportService) -> Self {
         self.reports = Some(reports);
+        self
+    }
+
+    /// Attache le service de règlements fournisseurs Wave (`EP-06`).
+    #[must_use]
+    pub fn with_payments(mut self, payments: SupplierPaymentService) -> Self {
+        self.payments = Some(payments);
+        self
+    }
+
+    /// Personnalise le rate-limiter dédié à `POST /api/v1/webhooks/wave`.
+    #[must_use]
+    pub const fn with_webhook_rate_limit(mut self, per_second: u64, burst: u32) -> Self {
+        self.webhook_rate_limit_per_second = if per_second == 0 { 1 } else { per_second };
+        self.webhook_rate_limit_burst = if burst == 0 { 1 } else { burst };
         self
     }
 
@@ -476,6 +526,15 @@ impl AppState {
         self.reports.as_ref().ok_or_else(|| {
             ApiError::from(AppError::Internal(
                 "service de génération de rapports non configuré".to_owned(),
+            ))
+        })
+    }
+
+    /// Accès au service de règlements fournisseurs Wave (`EP-06`).
+    pub fn payments(&self) -> Result<&SupplierPaymentService, ApiError> {
+        self.payments.as_ref().ok_or_else(|| {
+            ApiError::from(AppError::Internal(
+                "service de paiements fournisseurs non configuré".to_owned(),
             ))
         })
     }
@@ -655,9 +714,64 @@ fn build_purchasing_routes() -> (Router<AppState>, Router<AppState>) {
         .route(
             "/{id}/pdf",
             get(report_handlers::export_purchase_order_pdf_handler),
+        )
+        .route(
+            "/{id}/payments",
+            get(payment_handlers::list_purchase_order_payments_handler)
+                .post(payment_handlers::initiate_payment_handler),
         );
 
     (supplier_routes, purchase_order_routes)
+}
+
+fn build_payment_and_webhook_routes(
+    webhook_per_second: u64,
+    webhook_burst: u32,
+) -> (Router<AppState>, Router<AppState>) {
+    let payment_routes = Router::new()
+        .route("/{id}", get(payment_handlers::get_payment_handler))
+        .route(
+            "/{id}/history",
+            get(payment_handlers::get_payment_history_handler),
+        )
+        .route(
+            "/{id}/dispute",
+            post(payment_handlers::open_dispute_handler),
+        )
+        .route(
+            "/{id}/resolve-dispute",
+            post(payment_handlers::resolve_dispute_handler),
+        )
+        .route(
+            "/{id}/reconcile",
+            post(payment_handlers::reconcile_payment_handler),
+        );
+
+    let mut webhook_routes = Router::new()
+        .route("/wave", post(payment_handlers::wave_webhook_handler))
+        .layer(DefaultBodyLimit::max(
+            payment_handlers::MAX_WAVE_WEBHOOK_BODY_BYTES,
+        ));
+
+    if let Some(governor_conf) = GovernorConfigBuilder::default()
+        .key_extractor(ClientIpKeyExtractor)
+        .per_second(webhook_per_second.max(1))
+        .burst_size(webhook_burst.max(1))
+        .finish()
+    {
+        let governor_layer = GovernorLayer::new(Arc::new(governor_conf)).error_handler(|err| {
+            let mut resp = ApiError::too_many_requests().into_response();
+            if let GovernorError::TooManyRequests { wait_time, .. } = err
+                && let Ok(val) = HeaderValue::from_str(&wait_time.to_string())
+            {
+                resp.headers_mut().insert(header::RETRY_AFTER, val);
+            }
+            resp
+        });
+        webhook_routes = webhook_routes.layer(governor_layer);
+    }
+
+    (payment_routes, webhook_routes)
 }
 
 fn build_stock_routes() -> (Router<AppState>, Router<AppState>, Router<AppState>) {
@@ -852,6 +966,10 @@ pub fn build_router(state: AppState) -> Router {
     let (alert_routes, alert_rule_routes, notification_routes) = build_alert_routes();
     let analytics_routes = build_analytics_routes();
     let report_routes = build_report_routes();
+    let (payment_routes, webhook_routes) = build_payment_and_webhook_routes(
+        state.webhook_rate_limit_per_second,
+        state.webhook_rate_limit_burst,
+    );
 
     Router::new()
         .route("/health", get(health_handler))
@@ -862,6 +980,8 @@ pub fn build_router(state: AppState) -> Router {
         .nest("/api/v1/products", product_routes)
         .nest("/api/v1/suppliers", supplier_routes)
         .nest("/api/v1/purchase-orders", purchase_order_routes)
+        .nest("/api/v1/payments", payment_routes)
+        .nest("/api/v1/webhooks", webhook_routes)
         .nest("/api/v1/stock", stock_routes)
         .nest("/api/v1/transfers", transfer_routes)
         .nest("/api/v1/inventories", inventory_routes)

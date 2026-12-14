@@ -1,7 +1,7 @@
 # SunuStock — Matrice de Couverture d'Audit & Non-Répudiation (`RG-24`)
 
-> **Branches** : `feature/audit` (P9), `feature/alerts` (P10), `feature/reports` (P12) · **Migrations** : `20261207104500_audit_consolidation`, `20261207121005_alerts_consolidation`  
-> **Catalogue typé** : `AuditAction` (71 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
+> **Branches** : `feature/audit` (P9), `feature/alerts` (P10), `feature/reports` (P12), `feature/supplier-payments` (P13) · **Migrations** : `20261207104500_audit_consolidation`, `20261207121005_alerts_consolidation`, `20261208071000_supplier_payments_consolidation`  
+> **Catalogue typé** : `AuditAction` (79 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
 
 ---
 
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. Tableau exhaustif des actions auditées (71 actions × modules × tests)
+## 2. Tableau exhaustif des actions auditées (79 actions × modules × tests)
 
 | # | Action canonique (`AuditAction`) | Module | Ressource | Même TX (atomique) | `before_state` / `after_state` | Preuve / Test automatisé |
 | :---: | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -99,6 +99,14 @@
 | 69 | `report.stock_movements.export_xlsx` | Exports (P12) | `report` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append`) | `after`: `format: "xlsx"`, `from`, `to`, `warehouse_id`, `product_id`, `movement_type`, `row_count`, `bytes_len` | `reports::all_xlsx_exports_*` |
 | 70 | `report.purchase_orders.export_xlsx` | Exports (P12) | `report` | Non (lecture cliché `REPEATABLE READ READ ONLY` puis `audit_log.append`) | `after`: `format: "xlsx"`, `from`, `to`, `warehouse_id`, `supplier_id`, `status`, `row_count`, `bytes_len` | `reports::all_xlsx_exports_*` |
 | 71 | `report.analytics.export_xlsx` | Exports (P12) | `report` | Non (agrégation P11 `AnalyticsService` puis `audit_log.append`) | `after`: `format: "xlsx"`, `from`, `to`, `warehouse_id`, `dormant_days`, `forecast_window_days`, `row_count`, `bytes_len` | `reports::all_xlsx_exports_*` |
+| 72 | `payment.initiated` | Paiements Wave (P13) | `supplier_payment` | Non (`PgSupplierPaymentUnitOfWork::reserve_payment` sous verrous `ADR-0004`) | `after`: `purchase_order_id`, `supplier_id`, `amount_centimes`, `status`, `sub_status`, `recipient_phone`, `recent_phone_change_flagged`, `simulated` | `payments::full_mock_cycle_*` & `payments::wave_phone_change_within_24h_*` |
+| 73 | `payment.confirmed` | Paiements Wave (P13) | `supplier_payment` | Non (`PgSupplierPaymentUnitOfWork::{finalize_gateway_initiation,apply_wave_webhook,apply_reconciliation}`) | `after`: `status`, `sub_status`, `wave_reference`, `settled_at`, `source` | `payments::full_mock_cycle_*` |
+| 74 | `payment.failed` | Paiements Wave (P13) | `supplier_payment` | Non (`PgSupplierPaymentUnitOfWork::{fail_gateway_initiation,apply_wave_webhook}`, `outcome: failure`) | `after`: `status`, `sub_status`, `failure_reason` | `payments::wiremock_wave_sandbox_*` & `payments::missing_wave_phone_*` |
+| 75 | `payment.disputed` | Paiements Wave (P13) | `supplier_payment` | Non (`PgSupplierPaymentUnitOfWork::open_dispute`, bloqué si BC `settled`) | `after`: `status`, `sub_status`, `dispute_reason` | `payments::partial_payments_dispute_*` |
+| 76 | `payment.dispute_resolved` | Paiements Wave (P13) | `supplier_payment` | Non (`PgSupplierPaymentUnitOfWork::resolve_dispute`) | `after`: `outcome`, `status`, `sub_status`, `resolution_reason` | `payments::partial_payments_dispute_*` |
+| 77 | `payment.reconciled` | Paiements Wave (P13) | `supplier_payment` | Non (`PgSupplierPaymentUnitOfWork::apply_reconciliation`, acteur humain ou `NULL` worker) | `after`: `changed`, `gateway_status`, `sub_status`, `wave_reference` | `payments::worker_reconciles_orphan_*` |
+| 78 | `payment.webhook_received` | Paiements Wave (P13) | `webhook` | Non (`apply_wave_webhook` ou `record_standalone_audit`, acteur `NULL`, sans secret) | `after`: `event_id`, `event_type`, `outcome`, `payload_sha256` | `payments::webhook_security_hardening_*` |
+| 79 | `payment.security_anomaly` | Paiements Wave (P13) | `supplier_payment` | Non (`apply_wave_webhook` / `reserve_payment`, `outcome: failure`, alerte Admin sur discordance ou modification `wave_phone < 24 h`) | `after`: `reason`, `event_id` / `recent_phone_change_flagged` | `payments::webhook_security_hardening_*` & `payments::wave_phone_change_within_24h_*` |
 
 > **Note sur la traçabilité des exports PDF / XLSX (P12)** : chaque génération s'appuie sur un cliché PostgreSQL `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` (sans verrou d'écriture), suivi d'un enregistrement `audit_log` daté contenant les filtres appliqués, le nombre de lignes et la taille binaire produite (`outcome = 'success'`). Si le rendu binaire échoue après lecture du snapshot, l'échec est journalisé via `tracing::error!` ET persisté dans `audit_log` sous la même action avec `outcome = 'failure'` et le détail d'erreur expurgé.
 
@@ -108,4 +116,4 @@
 
 ## 3. Modules à venir (extensions prévues)
 
-Les futurs modules (Paiements fournisseurs Wave — P13, Synchronisation hors-ligne — P11) ajouteront leurs variantes dédiées directement dans `AuditAction` (ex. `payment.initiated`, `payment.webhook.verified`, `payment.completed`, `sync.conflict.resolved`) et utiliseront obligatoirement `AuditedTx` / `insert_audit_event_in_tx` dans la transaction métier correspondante.
+Les futurs modules (Synchronisation hors-ligne — P14+) ajouteront leurs variantes dédiées directement dans `AuditAction` (ex. `sync.conflict.resolved`) et utiliseront obligatoirement `AuditedTx` / `insert_audit_event_in_tx` dans la transaction métier correspondante. Le module Paiements fournisseurs Wave (`P13`) est désormais couvert par les actions `72` à `79` (`payment.*`) et l'audit des changements de `suppliers.wave_phone`.

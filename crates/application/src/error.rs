@@ -12,6 +12,12 @@ pub enum AppError {
     /// Jeton d'accès ou de rafraîchissement invalide, expiré ou révoqué (401).
     #[error("jeton invalide ou expiré")]
     InvalidToken,
+    /// Authentification refusée avec motif neutre (ex. signature webhook HMAC invalide — 401).
+    #[error("{0}")]
+    Unauthorized(String),
+    /// Requête mal formée (ex. JSON webhook invalide après signature valide — 400).
+    #[error("{0}")]
+    BadRequest(String),
     /// Compte verrouillé temporairement après trop d'échecs consécutifs (423).
     #[error("compte temporairement verrouillé jusqu'à {locked_until}")]
     AccountLocked {
@@ -52,6 +58,12 @@ pub enum AppError {
         /// Délai conseillé avant réessai (`Retry-After` en secondes).
         retry_after_seconds: u32,
     },
+    /// Passerelle externe indisponible ou réponse invalide (502).
+    #[error("passerelle externe indisponible: {0}")]
+    BadGateway(String),
+    /// Délai dépassé lors de l'appel à une passerelle externe (504).
+    #[error("délai dépassé auprès de la passerelle externe: {0}")]
+    GatewayTimeout(String),
     /// Erreur technique interne (500 — détail jamais exposé tel quel au client).
     #[error("erreur interne: {0}")]
     Internal(String),

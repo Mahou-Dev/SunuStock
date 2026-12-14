@@ -10,6 +10,8 @@ pub mod auth_service;
 pub mod catalog_ports;
 pub mod catalog_service;
 pub mod error;
+pub mod payment_ports;
+pub mod payment_service;
 pub mod ports;
 pub mod purchasing_ports;
 pub mod purchasing_service;
@@ -43,35 +45,47 @@ pub use catalog_service::{
     CatalogService, ListProductsParams, ProductPhotoDownload, to_category_dto, to_product_dto,
 };
 pub use error::AppError;
+pub use payment_service::{
+    InitiatePaymentResult, SupplierPaymentService, to_payment_dto, to_payment_history_entry_dto,
+};
 pub use ports::{
     AccessTokenClaims, AlertCursor, AlertEvaluationEngine, AlertListQuery, AlertPage,
-    AlertRepository, AlertRuleRepository, ArchivedFilter, AuditCursor, AuditExportFilter,
-    AuditListQuery, AuditLogRepository, AuditPage, AuditQueryRepository, AuditRecordView,
-    CSV_EXPORT_BATCH_SIZE, CancelInventoryCommand, CancelPurchaseOrderCommand,
+    AlertRepository, AlertRuleRepository, ApplyReconciliationCommand, ApplyReconciliationOutcome,
+    ApplyWaveWebhookCommand, ApplyWaveWebhookOutcome, ArchivedFilter, AuditCursor,
+    AuditExportFilter, AuditListQuery, AuditLogRepository, AuditPage, AuditQueryRepository,
+    AuditRecordView, CSV_EXPORT_BATCH_SIZE, CancelInventoryCommand, CancelPurchaseOrderCommand,
     CancelTransferCommand, CategoryRepository, ClaimedNotification, Clock,
     CreatePurchaseOrderCommand, CreateSaleCommand, CreateTransferCommand, DEFAULT_ALERTS_LIMIT,
-    DEFAULT_AUDIT_LIMIT, DEFAULT_PROCESSING_LEASE_SECS, DEFAULT_PRODUCTS_LIMIT,
-    DEFAULT_PURCHASING_LIMIT, DEFAULT_SMS_DAILY_LIMIT, DEFAULT_STOCK_MOVEMENTS_LIMIT,
+    DEFAULT_AUDIT_LIMIT, DEFAULT_GATEWAY_ATTEMPT_LEASE_SECS, DEFAULT_PROCESSING_LEASE_SECS,
+    DEFAULT_PRODUCTS_LIMIT, DEFAULT_PURCHASING_LIMIT, DEFAULT_RECONCILE_BATCH_SIZE,
+    DEFAULT_RECONCILE_MIN_AGE_SECS, DEFAULT_SMS_DAILY_LIMIT, DEFAULT_STOCK_MOVEMENTS_LIMIT,
     DEFAULT_VERIFY_BATCH_SIZE, DEFAULT_VERIFY_MAX_ROWS, DataCipher, DispatchSummary,
-    DomainEventOutboxConsumer, DomainEventPublisher, EmailMessage, EmailSender, FileStorage,
-    IDEMPOTENCY_TTL_HOURS, InventoryCountLineCommand, InventoryRepository, IssuedAccessToken,
-    IssuedRefreshToken, LoadedFile, MAX_ALERTS_LIMIT, MAX_AUDIT_LIMIT, MAX_PRODUCTS_LIMIT,
-    MAX_PURCHASING_LIMIT, MAX_STOCK_MOVEMENTS_LIMIT, MAX_VERIFY_BATCH_SIZE, MAX_VERIFY_ROWS,
-    MIN_VERIFY_BATCH_SIZE, NewOrderLineCommand, NewOutboxNotification, NewUserRecord,
-    NotificationListQuery, NotificationOutboxRepository, NotificationPage, OpenInventoryCommand,
-    OutboxEventRecord, OutboxProcessSummary, PasswordHasher, PaymentStatusProvider, PhotoProcessor,
-    ProcessedPhoto, ProductCursor, ProductListQuery, ProductPage, ProductRepository,
-    ProductSortField, ProductWithStock, PurchaseOrderCursor, PurchaseOrderListQuery,
-    PurchaseOrderPage, PurchaseOrderRepository, PurchasingUnitOfWork, ReceiveLineCommand,
-    ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecipientResolver,
+    DomainEventOutboxConsumer, DomainEventPublisher, EmailMessage, EmailSender,
+    FailGatewayInitiationCommand, FileStorage, FinalizeGatewayInitiationCommand,
+    GatewayInitiateRequest, GatewayInitiateResponse, GatewayPaymentStatus,
+    GatewayPaymentStatusReport, IDEMPOTENCY_TTL_HOURS, InventoryCountLineCommand,
+    InventoryRepository, IssuedAccessToken, IssuedRefreshToken, LoadedFile, MAX_ALERTS_LIMIT,
+    MAX_AUDIT_LIMIT, MAX_PRODUCTS_LIMIT, MAX_PURCHASING_LIMIT, MAX_STOCK_MOVEMENTS_LIMIT,
+    MAX_VERIFY_BATCH_SIZE, MAX_VERIFY_ROWS, MIN_VERIFY_BATCH_SIZE, NewOrderLineCommand,
+    NewOutboxNotification, NewUserRecord, NotificationListQuery, NotificationOutboxRepository,
+    NotificationPage, OpenInventoryCommand, OpenPaymentDisputeCommand, OutboxEventRecord,
+    OutboxProcessSummary, PasswordHasher, PaymentGateway, PaymentGatewayError,
+    PaymentReconcileSweepSummary, PaymentStatusProvider, PhotoProcessor, ProcessedPhoto,
+    ProductCursor, ProductListQuery, ProductPage, ProductRepository, ProductSortField,
+    ProductWithStock, PurchaseOrderCursor, PurchaseOrderListQuery, PurchaseOrderPage,
+    PurchaseOrderPaymentsSnapshot, PurchaseOrderRepository, PurchasingUnitOfWork,
+    ReceiveLineCommand, ReceivePurchaseOrderCommand, ReceiveTransferCommand, RecipientResolver,
     RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand,
-    RefreshTokenRepository, ResolvedRecipient, SaleLineCommand, SettlePurchaseOrderCommand,
+    RefreshTokenRepository, ReservePaymentCommand, ReservePaymentOutcome,
+    ResolvePaymentDisputeCommand, ResolvedRecipient, SaleLineCommand, SettlePurchaseOrderCommand,
     SmsMessage, SmsSender, SortOrder, StockLevelFilter, StockMovementCursor, StockMovementPage,
     StockMovementQuery, StockRepository, StockScope, StockUnitOfWork, SupplierCursor,
-    SupplierListQuery, SupplierPage, SupplierRepository, SweepSummary, TokenService,
-    TransferLineCommand, TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
+    SupplierListQuery, SupplierPage, SupplierPaymentRecord, SupplierPaymentRepository,
+    SupplierPaymentUnitOfWork, SupplierRepository, SweepSummary, TokenService, TransferLineCommand,
+    TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
     UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
-    ValidatePurchaseOrderCommand, VersionedCiphertext, WarehouseAccessRepository,
+    ValidatePurchaseOrderCommand, VerifiedWaveWebhookEvent, VersionedCiphertext,
+    WarehouseAccessRepository, WebhookVerificationError,
 };
 pub use purchasing_service::{
     ListPurchaseOrdersParams, ListSuppliersParams, PurchasingService, to_supplier_dto,

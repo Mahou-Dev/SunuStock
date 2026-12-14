@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT total_centimes FROM purchase_orders WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total_centimes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "purchase_orders",
+            "name": "total_centimes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9150a5c222f925e8469e4ff353f2581c5786150006ab1d395d377147fe3a9f4d"
+}

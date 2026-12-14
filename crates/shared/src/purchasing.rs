@@ -47,6 +47,9 @@ pub struct SupplierDto {
     /// Numéro Wave dédié aux règlements fournisseurs (optionnel).
     #[cfg_attr(feature = "openapi", schema(example = "+221771234567"))]
     pub wave_phone: Option<String>,
+    /// Date UTC de la dernière modification du numéro Wave (détection anti-fraude < 24 h).
+    #[serde(default)]
+    pub wave_phone_changed_at: Option<DateTime<Utc>>,
     /// Délai de paiement contractuel en jours (`>= 0`).
     #[cfg_attr(feature = "openapi", schema(example = 30))]
     pub payment_terms_days: i16,

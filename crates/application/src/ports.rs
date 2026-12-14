@@ -36,6 +36,17 @@ pub use crate::catalog_ports::{
     ProductPage, ProductRepository, ProductSortField, ProductWithStock, SortOrder, StockScope,
     WarehouseAccessRepository,
 };
+pub use crate::payment_ports::{
+    ApplyReconciliationCommand, ApplyReconciliationOutcome, ApplyWaveWebhookCommand,
+    ApplyWaveWebhookOutcome, DEFAULT_GATEWAY_ATTEMPT_LEASE_SECS, DEFAULT_RECONCILE_BATCH_SIZE,
+    DEFAULT_RECONCILE_MIN_AGE_SECS, FailGatewayInitiationCommand, FinalizeGatewayInitiationCommand,
+    GatewayInitiateRequest, GatewayInitiateResponse, GatewayPaymentStatus,
+    GatewayPaymentStatusReport, OpenPaymentDisputeCommand, PaymentGateway, PaymentGatewayError,
+    PaymentReconcileSweepSummary, PurchaseOrderPaymentsSnapshot, ReservePaymentCommand,
+    ReservePaymentOutcome, ResolvePaymentDisputeCommand, SupplierPaymentRecord,
+    SupplierPaymentRepository, SupplierPaymentUnitOfWork, VerifiedWaveWebhookEvent,
+    WebhookVerificationError,
+};
 pub use crate::purchasing_ports::{
     CancelPurchaseOrderCommand, CreatePurchaseOrderCommand, DEFAULT_PURCHASING_LIMIT,
     MAX_PURCHASING_LIMIT, NewOrderLineCommand, PaymentStatusProvider, PurchaseOrderCursor,

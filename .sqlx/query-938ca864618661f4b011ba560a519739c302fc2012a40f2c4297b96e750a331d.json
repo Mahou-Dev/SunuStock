@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                UPDATE suppliers\n                SET code = $2,\n                    name = $3,\n                    contact_name = $4,\n                    phone = $5,\n                    email = $6::TEXT::CITEXT,\n                    address = $7,\n                    wave_phone = $8,\n                    payment_terms_days = $9,\n                    lead_time_days = $10,\n                    is_active = $11,\n                    deleted_at = $12\n                WHERE id = $1\n                RETURNING\n                    id, code, name, contact_name, phone, email::TEXT AS email,\n                    address, wave_phone, payment_terms_days, lead_time_days, is_active,\n                    created_at, updated_at, deleted_at\n                ",
+  "query": "\n                UPDATE suppliers\n                SET code = $2,\n                    name = $3,\n                    contact_name = $4,\n                    phone = $5,\n                    email = $6::TEXT::CITEXT,\n                    address = $7,\n                    wave_phone = $8,\n                    wave_phone_changed_at = $9,\n                    payment_terms_days = $10,\n                    lead_time_days = $11,\n                    is_active = $12,\n                    deleted_at = $13\n                WHERE id = $1\n                RETURNING\n                    id, code, name, contact_name, phone, email::TEXT AS email,\n                    address, wave_phone, wave_phone_changed_at, payment_terms_days, lead_time_days, is_active,\n                    created_at, updated_at, deleted_at\n                ",
   "describe": {
     "columns": [
       {
@@ -88,6 +88,17 @@
       },
       {
         "ordinal": 8,
+        "name": "wave_phone_changed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "suppliers",
+            "name": "wave_phone_changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "payment_terms_days",
         "type_info": "Int2",
         "origin": {
@@ -98,7 +109,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "lead_time_days",
         "type_info": "Int2",
         "origin": {
@@ -109,7 +120,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "is_active",
         "type_info": "Bool",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -142,7 +153,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "deleted_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -163,6 +174,7 @@
         "Text",
         "Text",
         "Varchar",
+        "Timestamptz",
         "Int2",
         "Int2",
         "Bool",
@@ -178,6 +190,7 @@
       null,
       true,
       true,
+      true,
       false,
       false,
       false,
@@ -186,5 +199,5 @@
       true
     ]
   },
-  "hash": "d6370f88b66f99cb9c111bd851ad8ee18c30a75778e6f7ae8fb17c2fe81ec89f"
+  "hash": "938ca864618661f4b011ba560a519739c302fc2012a40f2c4297b96e750a331d"
 }

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE supplier_payments\n        SET status = $2::TEXT::payment_status,\n            sub_status = $3::TEXT::payment_sub_status,\n            wave_reference = COALESCE(wave_reference, $4),\n            failure_reason = $5,\n            gateway_attempt_locked_until = NULL,\n            version = version + 1\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddb43d962bab1cd6522a6991b80729237e8f0c2c20c12423e048a51f05422c2d"
+}

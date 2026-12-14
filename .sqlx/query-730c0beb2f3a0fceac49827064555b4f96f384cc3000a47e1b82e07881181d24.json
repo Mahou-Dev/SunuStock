@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT email::TEXT AS \"email!\"\n        FROM users\n        WHERE role = 'admin'::user_role\n          AND is_active = TRUE\n        ORDER BY id ASC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "730c0beb2f3a0fceac49827064555b4f96f384cc3000a47e1b82e07881181d24"
+}

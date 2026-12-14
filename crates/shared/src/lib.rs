@@ -5,6 +5,7 @@ pub mod analytics;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
+pub mod payments;
 pub mod problem;
 pub mod purchasing;
 pub mod reports;
@@ -35,6 +36,11 @@ pub use catalog::{
     CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto, CategoryTreeResponse,
     CreateCategoryRequest, CreateProductRequest, ProductDto, ProductListResponse,
     ProductPhotoResponse, UpdateCategoryRequest, UpdateProductRequest,
+};
+pub use payments::{
+    DisputePaymentRequest, InitiatePaymentRequest, PaymentHistoryResponse,
+    PaymentReconcileResultDto, PaymentStatusHistoryEntryDto, PurchaseOrderPaymentsResponse,
+    ResolveDisputeRequest, SupplierPaymentDto, WaveWebhookAckResponse,
 };
 pub use problem::{FieldValidationError, ProblemDetails};
 pub use purchasing::{
