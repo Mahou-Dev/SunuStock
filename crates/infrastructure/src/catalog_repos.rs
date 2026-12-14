@@ -15,7 +15,7 @@ use std::str::FromStr;
 use sunustock_application::{
     AppError, ArchivedFilter, CategoryRepository, ProductCursor, ProductListQuery, ProductPage,
     ProductRepository, ProductSortField, ProductWithStock, SortOrder, StockScope,
-    WarehouseAccessRepository,
+    WarehouseAccessRepository, WarehouseSummary,
 };
 use sunustock_domain::{
     AuditEvent, Barcode, BoxFuture, Category, CategoryCode, CategoryId, CategoryName,
@@ -469,6 +469,70 @@ impl WarehouseAccessRepository for PgWarehouseAccessRepository {
             .map_err(|err| map_catalog_sqlx_error(&err))?;
 
             Ok(ids.into_iter().map(WarehouseId::from_uuid).collect())
+        })
+    }
+
+    fn list_active_warehouses(&self) -> BoxFuture<'_, Result<Vec<WarehouseSummary>, AppError>> {
+        Box::pin(async move {
+            let rows = sqlx::query!(
+                r#"
+                SELECT id, code, name, warehouse_type::TEXT AS "warehouse_type!", address, is_active
+                FROM warehouses
+                WHERE is_active = TRUE
+                  AND deleted_at IS NULL
+                ORDER BY code ASC
+                "#
+            )
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|err| map_catalog_sqlx_error(&err))?;
+
+            Ok(rows
+                .into_iter()
+                .map(|r| WarehouseSummary {
+                    id: WarehouseId::from_uuid(r.id),
+                    code: r.code,
+                    name: r.name,
+                    warehouse_type: r.warehouse_type,
+                    address: r.address,
+                    is_active: r.is_active,
+                })
+                .collect())
+        })
+    }
+
+    fn list_assigned_warehouse_summaries(
+        &self,
+        user_id: UserId,
+    ) -> BoxFuture<'_, Result<Vec<WarehouseSummary>, AppError>> {
+        Box::pin(async move {
+            let rows = sqlx::query!(
+                r#"
+                SELECT w.id, w.code, w.name, w.warehouse_type::TEXT AS "warehouse_type!", w.address, w.is_active
+                FROM user_warehouses uw
+                INNER JOIN warehouses w ON w.id = uw.warehouse_id
+                WHERE uw.user_id = $1
+                  AND w.is_active = TRUE
+                  AND w.deleted_at IS NULL
+                ORDER BY w.code ASC
+                "#,
+                user_id.as_uuid()
+            )
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|err| map_catalog_sqlx_error(&err))?;
+
+            Ok(rows
+                .into_iter()
+                .map(|r| WarehouseSummary {
+                    id: WarehouseId::from_uuid(r.id),
+                    code: r.code,
+                    name: r.name,
+                    warehouse_type: r.warehouse_type,
+                    address: r.address,
+                    is_active: r.is_active,
+                })
+                .collect())
         })
     }
 }

@@ -3,8 +3,8 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    ApiJson, ApiMultipart, ApiPath, ApiQuery, ClientContext, PermCatalogArchive, PermCatalogRead,
-    PermCatalogWrite, RequirePermission,
+    ApiJson, ApiMultipart, ApiPath, ApiQuery, AuthUser, ClientContext, PermCatalogArchive,
+    PermCatalogRead, PermCatalogWrite, RequirePermission,
 };
 use axum::Json;
 use axum::extract::State;
@@ -17,7 +17,7 @@ use sunustock_shared::{
     CategoryDeletionResponse, CategoryDto, CategoryTreeResponse, CreateCategoryRequest,
     CreateProductRequest, PhotoUploadForm, ProblemDetails, ProductDto, ProductListResponse,
     ProductPhotoResponse, ProductsQueryParams, UpdateCategoryRequest, UpdateProductRequest,
-    WarehouseFilterQuery,
+    WarehouseFilterQuery, WarehouseListResponse,
 };
 use uuid::Uuid;
 
@@ -572,4 +572,29 @@ pub async fn delete_product_photo_handler(
         .delete_product_photo(&actor, ProductId::from_uuid(id), &ctx)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// =============================================================================
+// Dépôts accessibles (`/api/v1/warehouses`)
+// =============================================================================
+
+/// Liste les dépôts actifs accessibles selon le rôle et `user_warehouses` (`GET /api/v1/warehouses`).
+#[utoipa::path(
+    get,
+    path = "/api/v1/warehouses",
+    tag = "Administration",
+    summary = "Liste des dépôts accessibles",
+    description = "Retourne les dépôts actifs accessibles à l'utilisateur : tous les dépôts actifs pour un Administrateur, ou uniquement les dépôts explicitement affectés dans `user_warehouses` (*fail-closed*, `RG-23`) pour un Gestionnaire de stock ou un Vendeur.",
+    security(("bearer_auth" = [])),
+    responses(
+        (status = 200, description = "Dépôts actifs accessibles à l'utilisateur connecté", body = WarehouseListResponse),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json")
+    )
+)]
+pub async fn list_warehouses_handler(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+) -> Result<Json<WarehouseListResponse>, ApiError> {
+    let list = state.catalog().list_accessible_warehouses(&actor).await?;
+    Ok(Json(list))
 }

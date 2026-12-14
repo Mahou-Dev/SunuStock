@@ -1,7 +1,7 @@
 //! Tests d'intégration CI de couverture et fidélité **`OpenAPI` 3.1** (`SunuStock` — P14).
 //!
 //! Vérifie :
-//! 1. Couverture 100 % bidirectionnelle des 92 routes entre `routes::registered_routes()`,
+//! 1. Couverture 100 % bidirectionnelle des 93 routes entre `routes::registered_routes()`,
 //!    `/api-docs/openapi.json` et le routeur `Axum` réel ;
 //! 2. Validation **JSON Schema Draft 2020-12** (`jsonschema`) de tous les exemples et réponses ;
 //! 3. Cohérence `x-required-permission` / `x-allowed-roles` avec `docs/permissions-matrix.md` ;
@@ -335,7 +335,7 @@ fn openapi_covers_100_percent_of_registered_routes_tags_security_and_examples()
     assert_eq!(spec.get("openapi").and_then(Value::as_str), Some("3.1.0"));
 
     let routes = registered_routes();
-    assert_eq!(routes.len(), 92, "nombre exact de routes attendues");
+    assert_eq!(routes.len(), 93, "nombre exact de routes attendues");
 
     let route_pairs: BTreeSet<(String, String)> = routes
         .iter()
@@ -522,8 +522,8 @@ fn shared_is_single_source_of_truth_and_artifacts_are_in_sync()
         .filter_map(|f| f.get("item").and_then(Value::as_array).map(Vec::len))
         .sum();
     assert_eq!(
-        total_reqs, 92,
-        "la collection Postman doit contenir les 92 routes"
+        total_reqs, 93,
+        "la collection Postman doit contenir les 93 routes"
     );
 
     let env_str =
@@ -604,7 +604,7 @@ fn probe_path(desc: &RouteDescriptor, dummy_uuid: Uuid) -> String {
         .replace("{code}", "4006381333931")
 }
 
-async fn verify_all_92_routes_routable(
+async fn verify_all_93_routes_routable(
     router: &Router,
     admin_token: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -970,7 +970,7 @@ async fn verify_cors_headers(router: &Router) -> Result<(), Box<dyn std::error::
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn http_fidelity_all_92_routes_errors_retry_after_cors_and_toggle(
+async fn http_fidelity_all_93_routes_errors_retry_after_cors_and_toggle(
     pool: PgPool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let demo_url = "https://demo-api.exemple.sn".to_owned();
@@ -1017,7 +1017,7 @@ async fn http_fidelity_all_92_routes_errors_retry_after_cors_and_toggle(
             .contains("swagger")
     );
 
-    verify_all_92_routes_routable(&router, &admin_token).await?;
+    verify_all_93_routes_routable(&router, &admin_token).await?;
     verify_http_extractor_and_auth_errors(&router, &live_spec, &admin_token, &seller_token).await?;
     verify_http_limits_and_cors(&router, &live_spec, &admin_token).await?;
 

@@ -364,6 +364,17 @@ pub trait ProductRepository: Send + Sync {
     ) -> BoxFuture<'_, Result<ProductWithStock, AppError>>;
 }
 
+/// Résumé applicatif d'un dépôt actif accessible à l'utilisateur.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WarehouseSummary {
+    pub id: WarehouseId,
+    pub code: String,
+    pub name: String,
+    pub warehouse_type: String,
+    pub address: Option<String>,
+    pub is_active: bool,
+}
+
 /// Port d'interrogation des affectations dépôts par utilisateur (`user_warehouses`, `RG-23`).
 pub trait WarehouseAccessRepository: Send + Sync {
     /// Retourne la liste des dépôts actifs affectés à l'utilisateur.
@@ -371,6 +382,19 @@ pub trait WarehouseAccessRepository: Send + Sync {
         &self,
         user_id: UserId,
     ) -> BoxFuture<'_, Result<Vec<WarehouseId>, AppError>>;
+
+    /// Retourne tous les dépôts actifs non archivés triés par code.
+    fn list_active_warehouses(&self) -> BoxFuture<'_, Result<Vec<WarehouseSummary>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// Retourne les fiches des dépôts actifs affectés à l'utilisateur (`user_warehouses`).
+    fn list_assigned_warehouse_summaries(
+        &self,
+        _user_id: UserId,
+    ) -> BoxFuture<'_, Result<Vec<WarehouseSummary>, AppError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// Port de stockage objet / fichiers médias (disque local en dev, S3-compatible plus tard).

@@ -23,7 +23,7 @@ Les bibliothèques verrouillées dans `Cargo.lock` pour la génération et la va
 
 ## 2. Architecture du routeur unique (`RouteRegistry`) & choix face à `utoipa-axum`
 
-L'API compte **92 opérations HTTP** réparties en **10 tags métier canoniques** (`Auth`, `Catalogue`, `Approvisionnement`, `Stock`, `Alertes`, `Paiements`, `Analytique`, `Exports`, `Audit`, `Administration`).
+L'API compte **93 opérations HTTP** réparties en **10 tags métier canoniques** (`Auth`, `Catalogue`, `Approvisionnement`, `Stock`, `Alertes`, `Paiements`, `Analytique`, `Exports`, `Audit`, `Administration`).
 
 ### Justification du choix `ScopedRouter` (`RouteRegistry`) vs `utoipa-axum`
 - **`utoipa-axum` (`OpenApiRouter`)** n'a pas été retenu pour la refonte globale car plusieurs sous-routeurs emploient des couches Tower spécifiques (`GovernorLayer` par IP sur `/api/v1/auth/*` et `/api/v1/webhooks/wave`, `DefaultBodyLimit` distincts de `8 Mio` sur l'upload photo et `64 Kio` sur le webhook Wave, et `.fallback`/`.method_not_allowed_fallback` par préfixe). Enchaîner `OpenApiRouter::nest` et des couches par sous-arbre aurait nécessité de dupliquer les préfixes ou d'aplatir ces couches.

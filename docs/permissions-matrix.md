@@ -95,6 +95,7 @@
 | Créer / modifier / désactiver un utilisateur & changer son rôle | ✅ | ❌ | ❌ | Interdiction de désactiver le dernier Administrateur actif |
 | Affecter un utilisateur à un ou plusieurs dépôts | ✅ | ❌ | ❌ | Détermine le périmètre `RG-23` |
 | Créer / modifier / archiver un dépôt | ✅ | ❌ | ❌ | Archivage bloqué si stock dépôt > 0 (`RG-25`) |
+| Lister les dépôts actifs accessibles (`GET /api/v1/warehouses`) | ✅ | ⚠️ | ⚠️ | Authentifié tout rôle : Admin = tous les dépôts actifs ; Gestionnaire et Vendeur = dépôts affectés `user_warehouses` uniquement (*fail-closed* `RG-23`, liste vide si aucune affectation) |
 | Consulter la piste d'audit complète (`audit_logs`) | ✅ | ❌ | ❌ | Lecture seule (table immuable `RG-24`) |
 | Accéder à `/health`, `/ready` et `/api-docs/openapi.json` | ✅ | ✅ | ✅ | Probes publiques techniques ; Swagger désactivable en prod |
 
