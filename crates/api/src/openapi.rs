@@ -302,7 +302,7 @@ fn populate_missing_media_examples(
 }
 
 fn synthesize_example(schema: &Value, schemas: &Map<String, Value>, depth: u8) -> Option<Value> {
-    if depth > 6 {
+    if depth > 12 {
         return None;
     }
     if let Some(example) = schema.get("example") {
@@ -381,15 +381,16 @@ fn synthesize_primitive_or_compound(
     match primary_schema_type(schema) {
         Some("object") => Some(synthesize_object(schema, schemas, depth)),
         Some("array") => {
-            let item_schema = schema.get("items")?;
-            let min_items = schema
-                .get("minItems")
-                .and_then(Value::as_u64)
-                .unwrap_or(1)
-                .clamp(1, 2);
-            let item = synthesize_example(item_schema, schemas, depth + 1)?;
-            let mut arr = Vec::with_capacity(usize::try_from(min_items).unwrap_or(1));
-            for _ in 0..min_items {
+            let Some(item_schema) = schema.get("items") else {
+                return Some(Value::Array(Vec::new()));
+            };
+            let min_items_raw = schema.get("minItems").and_then(Value::as_u64).unwrap_or(0);
+            let Some(item) = synthesize_example(item_schema, schemas, depth + 1) else {
+                return (min_items_raw == 0).then(|| Value::Array(Vec::new()));
+            };
+            let count = min_items_raw.clamp(1, 2);
+            let mut arr = Vec::with_capacity(usize::try_from(count).unwrap_or(1));
+            for _ in 0..count {
                 arr.push(item.clone());
             }
             Some(Value::Array(arr))
@@ -418,6 +419,16 @@ fn synthesize_primitive_or_compound(
         _ => {
             if schema.get("properties").is_some() {
                 Some(synthesize_object(schema, schemas, depth))
+            } else if schema.as_bool() == Some(true)
+                || (schema.is_object()
+                    && schema.get("type").is_none()
+                    && schema.get("$ref").is_none()
+                    && schema.get("enum").is_none()
+                    && schema.get("allOf").is_none()
+                    && schema.get("oneOf").is_none()
+                    && schema.get("anyOf").is_none())
+            {
+                Some(json!({}))
             } else {
                 None
             }

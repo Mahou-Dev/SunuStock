@@ -7744,8 +7744,12 @@ paths:
                 actor_full_name: Mamadou Diatta
                 actor_id: 01930000-0000-7000-8000-000000000001
                 actor_ip: 127.0.0.1
+                after_state: {}
+                before_state: {}
                 changes:
-                - kind: changed
+                - after: {}
+                  before: {}
+                  kind: changed
                   path: role
                 correlation_id: 7a1d32a1-2e4b-4a3c-9c9a-111111111111
                 current_hash: 3d8e2c7f19f1c9a0d5c8b4e2a1f09876543210fedcba9876543210fedcba9876
@@ -8413,7 +8417,14 @@ paths:
             application/json:
               example:
                 items:
-                - code: FAM-GROS
+                - children:
+                  - code: CAT-CIM
+                    created_at: 2026-09-01T08:00:00Z
+                    id: 01930000-0000-7000-8200-000000000001
+                    name: Ciments & Mortiers
+                    parent_id: 01930000-0000-7000-8200-000000000010
+                    updated_at: 2026-12-01T09:15:00Z
+                  code: FAM-GROS
                   created_at: 2026-09-01T08:00:00Z
                   id: 01930000-0000-7000-8200-000000000010
                   name: Gros Œuvre & Maçonnerie
@@ -9715,6 +9726,7 @@ paths:
                   last_error: null
                   max_attempts: 5
                   next_retry_at: 2026-12-14T08:16:00Z
+                  payload: {}
                   quota_exceeded: false
                   recipient: gestionnaire@exemple.sn
                   sent_at: 2026-12-14T08:15:05Z
@@ -9812,6 +9824,7 @@ paths:
                 last_error: null
                 max_attempts: 5
                 next_retry_at: 2026-12-14T08:16:00Z
+                payload: {}
                 quota_exceeded: false
                 recipient: gestionnaire@exemple.sn
                 sent_at: 2026-12-14T08:15:05Z
@@ -10173,6 +10186,7 @@ paths:
                   from_status: pending
                   from_sub_status: initiated
                   id: 01930000-0000-7000-8830-000000000001
+                  metadata: {}
                   payment_id: 01930000-0000-7000-8810-000000000001
                   reason: Confirmation webhook Wave (payout.succeeded)
                   to_status: paid
@@ -12585,6 +12599,7 @@ paths:
                   changed_by_name: Mamadou Diatta
                   from_status: draft
                   id: 01930000-0000-7000-8870-000000000001
+                  metadata: {}
                   purchase_order_id: 01930000-0000-7000-8800-000000000001
                   reason: Validation bon de commande
                   to_status: validated
@@ -14732,6 +14747,12 @@ paths:
                 items:
                 - available_valid_quantity_millis: 45000
                   avg_purchase_price_centimes: 410000
+                  batches:
+                  - batch_id: 01930000-0000-7000-8600-000000000001
+                    batch_number: LOT-2026-PEINT01
+                    expiry_date: 2027-06-30
+                    is_expired: false
+                    quantity_millis: 15000
                   category_id: 01930000-0000-7000-8200-000000000001
                   expired_quantity_millis: 0
                   is_perishable: false
@@ -15174,7 +15195,13 @@ paths:
                 discount_centimes: 46500
                 id: 01930000-0000-7000-8700-000000000001
                 lines:
-                - below_cump_warning: false
+                - allocations:
+                  - batch_id: 01930000-0000-7000-8600-000000000001
+                    batch_number: LOT-2026-CIM01
+                    expiry_date: 2027-06-30
+                    movement_id: 01930000-0000-7000-8750-000000000001
+                    quantity_millis: 2000
+                  below_cump_warning: false
                   discount_bps: 500
                   id: 01930000-0000-7000-8710-000000000001
                   line_total_centimes: 883500
@@ -15931,6 +15958,15 @@ paths:
                   destination_warehouse_code: MAG-BOUCOTTE
                   destination_warehouse_id: 01930000-0000-7000-8100-000000000001
                   id: 01930000-0000-7000-8900-000000000002
+                  lines:
+                  - batch_id: null
+                    batch_number: null
+                    expiry_date: null
+                    id: 01930000-0000-7000-8910-000000000001
+                    product_id: 01930000-0000-7000-8400-000000000001
+                    product_name: Ciment Portland CEM II 32.5R 50kg
+                    product_sku: SUNU-01-001
+                    quantity_millis: 5000
                   notes: Réapprovisionnement Boucotte
                   received_at: null
                   received_by: null

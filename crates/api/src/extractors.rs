@@ -516,6 +516,18 @@ where
     type Rejection = ApiError;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let is_multipart = req
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|raw| raw.split(';').next())
+            .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("multipart/form-data"));
+        if !is_multipart {
+            return Err(ApiError::unsupported_media_type(
+                "L'en-tête Content-Type: multipart/form-data est requis.",
+            ));
+        }
+
         match Multipart::from_request(req, state).await {
             Ok(multipart) => Ok(Self(multipart)),
             Err(err) => match err.status() {
