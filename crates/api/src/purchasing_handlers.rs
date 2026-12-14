@@ -9,56 +9,16 @@ use crate::extractors::{
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
 use sunustock_application::{ListPurchaseOrdersParams, ListSuppliersParams};
 use sunustock_domain::{PurchaseOrderId, SupplierId};
 use sunustock_shared::{
     CancelPurchaseOrderRequest, CreatePurchaseOrderRequest, CreateSupplierRequest, ProblemDetails,
     PurchaseOrderDto, PurchaseOrderHistoryResponse, PurchaseOrderListResponse,
-    ReceivePurchaseOrderRequest, SettlePurchaseOrderRequest, SupplierDeletionResponse, SupplierDto,
-    SupplierListResponse, UpdatePurchaseOrderRequest, UpdateSupplierRequest,
-    ValidatePurchaseOrderRequest,
+    PurchaseOrdersQueryParams, ReceivePurchaseOrderRequest, SettlePurchaseOrderRequest,
+    SupplierDeletionResponse, SupplierDto, SupplierListResponse, SuppliersQueryParams,
+    UpdatePurchaseOrderRequest, UpdateSupplierRequest, ValidatePurchaseOrderRequest,
 };
-use utoipa::IntoParams;
 use uuid::Uuid;
-
-/// Paramètres de requête de `GET /api/v1/suppliers`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct SuppliersQueryParams {
-    /// Recherche tolérante aux fautes sur la raison sociale (`pg_trgm`) ou le code fournisseur.
-    #[param(example = "sococim")]
-    pub q: Option<String>,
-    /// Inclure les fournisseurs archivés / désactivés (défaut `false`).
-    #[serde(default)]
-    pub include_inactive: bool,
-    /// Taille de page (`1..=100`, défaut `20`).
-    #[param(example = 20)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor`.
-    pub cursor: Option<String>,
-}
-
-/// Paramètres de requête de `GET /api/v1/purchase-orders`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct PurchaseOrdersQueryParams {
-    /// Filtre par statut (`draft`, `validated`, `partially_received`, `received`, `settled`, `cancelled`).
-    #[param(example = "validated")]
-    pub status: Option<String>,
-    /// Filtre par fournisseur.
-    pub supplier_id: Option<Uuid>,
-    /// Borne inférieure UTC sur `created_at` (ISO 8601).
-    pub from: Option<DateTime<Utc>>,
-    /// Borne supérieure UTC sur `created_at` (ISO 8601).
-    pub to: Option<DateTime<Utc>>,
-    /// Taille de page (`1..=100`, défaut `20`).
-    #[param(example = 20)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor`.
-    pub cursor: Option<String>,
-}
 
 // =============================================================================
 // Fournisseurs (`/api/v1/suppliers`)

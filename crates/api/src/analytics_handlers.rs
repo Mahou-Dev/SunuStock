@@ -16,22 +16,22 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
-use chrono::{NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use chrono::Utc;
+use serde::Serialize;
 use sunustock_application::{
     AppError, DormantProductsParams, MarginAnalyticsParams, ReorderForecastParams,
     SalesAnalyticsParams, StockValueParams, SummaryAnalyticsParams, TopProductsParams,
     TrendsAnalyticsParams,
 };
 use sunustock_shared::{
-    AnalyticsSummaryResponse, DormantProductsResponse, MarginAnalyticsResponse, ProblemDetails,
-    ReorderForecastResponse, SalesAnalyticsResponse, SalesTrendsResponse, StockValueResponse,
-    TopProductsResponse,
+    AnalyticsSummaryResponse, DormantProductsResponse, DormantQueryParams, MarginAnalyticsResponse,
+    MarginQueryParams, ProblemDetails, ReorderForecastQueryParams, ReorderForecastResponse,
+    SalesAnalyticsResponse, SalesQueryParams, SalesTrendsResponse, StockValueQueryParams,
+    StockValueResponse, SummaryQueryParams, TopProductsQueryParams, TopProductsResponse,
+    TrendsQueryParams,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use utoipa::IntoParams;
-use uuid::Uuid;
 
 // =============================================================================
 // Paramètres Query & Formatage Réponses (JSON / CSV streaming)
@@ -97,117 +97,6 @@ fn stream_csv_response(prefix: &str, rows: Vec<String>) -> Response {
         headers.insert(header::CONTENT_DISPOSITION, val);
     }
     resp
-}
-
-/// Paramètres de `GET /api/v1/analytics/stock-value`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct StockValueQueryParams {
-    /// Filtre optionnel sur un dépôt unique (UUID).
-    pub warehouse_id: Option<Uuid>,
-    /// Format de réponse (`json` par défaut, ou `csv` streaming).
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/top-products`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct TopProductsQueryParams {
-    /// Date de début incluse (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Défaut : `to - 29 jours`.
-    pub from: Option<NaiveDate>,
-    /// Date de fin incluse (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Défaut : aujourd'hui.
-    pub to: Option<NaiveDate>,
-    /// Filtre optionnel par dépôt (UUID).
-    pub warehouse_id: Option<Uuid>,
-    /// Critère de classement (`revenue` par défaut, ou `quantity`).
-    #[param(example = "revenue")]
-    pub sort_by: Option<String>,
-    /// Nombre d'éléments (`1..=50`, défaut `10`).
-    #[param(example = 10)]
-    pub limit: Option<usize>,
-    /// Format de réponse (`json` ou `csv`).
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/sales`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct SalesQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    /// Granularité temporelle (`daily` par défaut, ou `monthly`).
-    #[param(example = "daily")]
-    pub granularity: Option<String>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/margin`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct MarginQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    /// Granularité temporelle (`daily` par défaut, ou `monthly`).
-    #[param(example = "daily")]
-    pub granularity: Option<String>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/trends`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct TrendsQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/dormant-products`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct DormantQueryParams {
-    /// Nombre de jours sans vente (`1..=365`, défaut `30`).
-    #[param(example = 30)]
-    pub days: Option<i64>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/reorder-forecast`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct ReorderForecastQueryParams {
-    /// Fenêtre de calcul `CMD` en jours (`1..=180`, défaut `30`).
-    #[param(example = 30)]
-    pub window_days: Option<i64>,
-    /// Stock de sécurité en jours (`0..=90`, défaut `7`).
-    #[param(example = 7)]
-    pub safety_days: Option<u16>,
-    pub warehouse_id: Option<Uuid>,
-    /// Ne retourner que les produits avec quantité suggérée > 0 (défaut `true`).
-    pub only_needed: Option<bool>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/summary`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct SummaryQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    pub warehouse_id: Option<Uuid>,
-    /// Seuil d'inactivité (en jours) pour le compteur de produits dormants (défaut `30`).
-    pub dormant_days: Option<i64>,
 }
 
 // =============================================================================

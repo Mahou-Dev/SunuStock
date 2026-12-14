@@ -9,55 +9,14 @@ use crate::extractors::{
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use serde::Deserialize;
 use sunustock_application::{ListAlertsParams, ListNotificationsParams};
 use sunustock_domain::{AlertId, AlertRuleId, NotificationId};
 use sunustock_shared::{
-    AlertDto, AlertListResponse, AlertRuleDto, AlertRuleListResponse, CreateAlertRuleRequest,
-    NotificationListResponse, NotificationOutboxDto, ProblemDetails, UpdateAlertRuleRequest,
+    AlertDto, AlertListQueryParams, AlertListResponse, AlertRuleDto, AlertRuleListResponse,
+    CreateAlertRuleRequest, NotificationListQueryParams, NotificationListResponse,
+    NotificationOutboxDto, ProblemDetails, UpdateAlertRuleRequest,
 };
-use utoipa::IntoParams;
 use uuid::Uuid;
-
-/// Paramètres de requête de `GET /api/v1/alerts`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct AlertListQueryParams {
-    /// Filtre par statut (`open`, `acknowledged`, `resolved`).
-    #[param(example = "open")]
-    pub status: Option<String>,
-    /// Filtre par type (`low_stock`, `out_of_stock`, `expiry_j30`, `expiry_j7`, `expired`).
-    #[param(example = "low_stock")]
-    pub alert_type: Option<String>,
-    /// Filtre par identifiant UUID de produit.
-    pub product_id: Option<Uuid>,
-    /// Filtre par identifiant UUID de dépôt (cloisonné aux dépôts affectés pour un Vendeur).
-    pub warehouse_id: Option<Uuid>,
-    /// Taille de page (`1..=100`, défaut `25`).
-    #[param(example = 25)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor`.
-    pub cursor: Option<String>,
-}
-
-/// Paramètres de requête de `GET /api/v1/notifications`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct NotificationListQueryParams {
-    /// Filtre par statut (`pending`, `processing`, `sent`, `failed`).
-    #[param(example = "failed")]
-    pub status: Option<String>,
-    /// Filtre par canal (`email`, `sms`, `in_app`).
-    #[param(example = "sms")]
-    pub channel: Option<String>,
-    /// Filtre par identifiant UUID d'alerte source.
-    pub alert_id: Option<Uuid>,
-    /// Taille de page (`1..=100`, défaut `25`).
-    #[param(example = 25)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor`.
-    pub cursor: Option<String>,
-}
 
 /// Liste filtrée et paginée des alertes (`GET /api/v1/alerts`).
 ///

@@ -10,69 +10,17 @@ use crate::extractors::{
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
 use sunustock_application::{ListStockLevelsParams, ListStockMovementsParams, ListTransfersParams};
 use sunustock_domain::{InventorySessionId, TransferId};
 use sunustock_shared::{
     CancelInventoryRequest, CancelTransferRequest, CreateInventorySessionRequest,
     CreateSaleRequest, CreateTransferRequest, InventorySessionDto, ProblemDetails,
     ReceiveTransferRequest, RecordInventoryCountsRequest, RecordStockAdjustmentRequest,
-    RecordStockOutputRequest, SaleDto, StockLevelListResponse, StockMovementListResponse,
-    StockMutationResponse, TransferDto, TransferListResponse, ValidateInventoryRequest,
+    RecordStockOutputRequest, SaleDto, StockLevelListResponse, StockLevelsQueryParams,
+    StockMovementListResponse, StockMovementsQueryParams, StockMutationResponse, TransferDto,
+    TransferListResponse, TransfersQueryParams, ValidateInventoryRequest,
 };
-use utoipa::IntoParams;
 use uuid::Uuid;
-
-/// Paramètres de requête de `GET /api/v1/stock/levels`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct StockLevelsQueryParams {
-    /// Filtre par produit spécifique.
-    pub product_id: Option<Uuid>,
-    /// Filtre par dépôt (pour un Vendeur, doit appartenir à ses dépôts affectés sous peine de `403`).
-    pub warehouse_id: Option<Uuid>,
-    /// Filtre par famille ou sous-famille (inclut automatiquement les sous-catégories).
-    pub category_id: Option<Uuid>,
-    /// Filtre par statut canonique de stock (`ok`, `low`, `out_of_stock`).
-    #[param(example = "low")]
-    pub status: Option<String>,
-}
-
-/// Paramètres de requête de `GET /api/v1/stock/movements`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct StockMovementsQueryParams {
-    /// Filtre par type de mouvement (`reception`, `sale`, `breakage`, `theft`, `adjustment`, `transfer_in`, `transfer_out`, `customer_return`).
-    #[param(example = "sale")]
-    pub movement_type: Option<String>,
-    /// Filtre par produit.
-    pub product_id: Option<Uuid>,
-    /// Filtre par dépôt.
-    pub warehouse_id: Option<Uuid>,
-    /// Filtre par utilisateur acteur.
-    pub user_id: Option<Uuid>,
-    /// Borne inférieure UTC sur `occurred_at` (ISO 8601).
-    pub from: Option<DateTime<Utc>>,
-    /// Borne supérieure UTC sur `occurred_at` (ISO 8601).
-    pub to: Option<DateTime<Utc>>,
-    /// Taille de page (`1..=100`, défaut `25`).
-    #[param(example = 25)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor`.
-    pub cursor: Option<String>,
-}
-
-/// Paramètres de requête de `GET /api/v1/transfers`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct TransfersQueryParams {
-    /// Filtre par statut (`in_transit`, `received`, `cancelled`).
-    #[param(example = "in_transit")]
-    pub status: Option<String>,
-    /// Filtre par dépôt (source ou destination).
-    pub warehouse_id: Option<Uuid>,
-}
 
 // =============================================================================
 // 1. Ventes comptoir, Casse/Vol, Ajustements & Consultation Stock (`/api/v1/stock`)

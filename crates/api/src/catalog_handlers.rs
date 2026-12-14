@@ -10,65 +10,16 @@ use axum::extract::multipart::Multipart;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
 use sunustock_application::{AppError, ListProductsParams};
 use sunustock_domain::{CategoryId, ProductId};
 use sunustock_infrastructure::MAX_PHOTO_UPLOAD_BYTES;
 use sunustock_shared::{
     CategoryDeletionResponse, CategoryDto, CategoryTreeResponse, CreateCategoryRequest,
-    CreateProductRequest, ProblemDetails, ProductDto, ProductListResponse, ProductPhotoResponse,
-    UpdateCategoryRequest, UpdateProductRequest,
+    CreateProductRequest, PhotoUploadForm, ProblemDetails, ProductDto, ProductListResponse,
+    ProductPhotoResponse, ProductsQueryParams, UpdateCategoryRequest, UpdateProductRequest,
+    WarehouseFilterQuery,
 };
-use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-
-/// Paramètres de requête de `GET /api/v1/products`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct ProductsQueryParams {
-    /// Recherche plein texte tolérante aux fautes/accents (nom, SKU ou code-barres EAN-13 exact).
-    #[param(example = "cimant")]
-    pub q: Option<String>,
-    /// Filtrer par catégorie (inclut automatiquement ses sous-catégories si c'est une Famille).
-    pub category_id: Option<Uuid>,
-    /// Filtrer et agréger le stock sur un dépôt donné (`403` si hors dépôts affectés pour un Vendeur).
-    pub warehouse_id: Option<Uuid>,
-    /// Filtrer par statut de stock (`ok`, `low`, `out_of_stock`).
-    #[param(example = "low")]
-    pub stock_status: Option<String>,
-    /// Filtrer les produits périssables (`true` ou `false`).
-    pub is_perishable: Option<bool>,
-    /// Filtre d'archivage : `false` (actifs uniquement, défaut), `true` (archivés) ou `all`.
-    #[param(example = "false")]
-    pub archived: Option<String>,
-    /// Champ de tri : `name` (défaut), `price` ou `created_at`.
-    #[param(example = "name")]
-    pub sort: Option<String>,
-    /// Direction de tri : `asc` (défaut) ou `desc`.
-    #[param(example = "asc")]
-    pub order: Option<String>,
-    /// Taille de page (`1..=100`, défaut `20`).
-    #[param(example = 20)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor` de la page précédente.
-    pub cursor: Option<String>,
-}
-
-/// Paramètre de requête optionnel `warehouse_id` pour le détail / scan EAN-13.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct WarehouseFilterQuery {
-    /// Dépôt ciblé pour le calcul du stock disponible (`403` si hors dépôts affectés pour un Vendeur).
-    pub warehouse_id: Option<Uuid>,
-}
-
-/// Formulaire multipart documenté dans `OpenAPI` pour `PUT /api/v1/products/{id}/photo`.
-#[derive(Debug, ToSchema)]
-pub struct PhotoUploadForm {
-    /// Image produit (`JPEG`, `PNG` ou `WebP`, taille max `2 Mo`, dimensions max `4096×4096`).
-    #[schema(value_type = String, format = Binary)]
-    pub file: Vec<u8>,
-}
 
 // =============================================================================
 // Catégories (`/api/v1/categories`)

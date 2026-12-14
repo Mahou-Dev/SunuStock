@@ -12,20 +12,24 @@ pub mod reports;
 pub mod stock;
 
 pub use alerts::{
-    AlertDto, AlertListResponse, AlertRuleDto, AlertRuleListResponse, CreateAlertRuleRequest,
-    NotificationListResponse, NotificationOutboxDto, UpdateAlertRuleRequest,
+    AlertDto, AlertListQueryParams, AlertListResponse, AlertRuleDto, AlertRuleListResponse,
+    CreateAlertRuleRequest, NotificationListQueryParams, NotificationListResponse,
+    NotificationOutboxDto, UpdateAlertRuleRequest,
 };
 pub use analytics::{
     AnalyticsSummaryResponse, CategoryMarginDto, DormantProductItemDto, DormantProductsResponse,
-    MarginAnalyticsResponse, MarginSeriesPointDto, ReorderForecastItemDto, ReorderForecastResponse,
-    SalesAnalyticsResponse, SalesSeriesPointDto, SalesTrendsResponse, StockValueCategoryDto,
-    StockValueResponse, StockValueWarehouseDto, TopProductItemDto, TopProductsResponse,
-    TrendPointDto,
+    DormantQueryParams, MarginAnalyticsResponse, MarginQueryParams, MarginSeriesPointDto,
+    ReorderForecastItemDto, ReorderForecastQueryParams, ReorderForecastResponse,
+    SalesAnalyticsResponse, SalesQueryParams, SalesSeriesPointDto, SalesTrendsResponse,
+    StockValueCategoryDto, StockValueQueryParams, StockValueResponse, StockValueWarehouseDto,
+    SummaryQueryParams, TopProductItemDto, TopProductsQueryParams, TopProductsResponse,
+    TrendPointDto, TrendsQueryParams,
 };
 
 pub use audit::{
-    AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto, AuditFieldDiffDto,
-    AuditListResponse, AuditVerifyResponse,
+    AuditAnomalyDto, AuditEntryDetailDto, AuditEntrySummaryDto, AuditExportQueryParams,
+    AuditFieldDiffDto, AuditListQueryParams, AuditListResponse, AuditVerifyQueryParams,
+    AuditVerifyResponse,
 };
 pub use auth::{
     AuthTokensResponse, ChangePasswordRequest, CreateUserRequest, LoginRequest, LogoutRequest,
@@ -34,22 +38,25 @@ pub use auth::{
 };
 pub use catalog::{
     CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto, CategoryTreeResponse,
-    CreateCategoryRequest, CreateProductRequest, ProductDto, ProductListResponse,
-    ProductPhotoResponse, UpdateCategoryRequest, UpdateProductRequest,
+    CreateCategoryRequest, CreateProductRequest, PhotoUploadForm, ProductDto, ProductListResponse,
+    ProductPhotoResponse, ProductsQueryParams, UpdateCategoryRequest, UpdateProductRequest,
+    WarehouseFilterQuery,
 };
 pub use payments::{
     DisputePaymentRequest, InitiatePaymentRequest, PaymentHistoryResponse,
     PaymentReconcileResultDto, PaymentStatusHistoryEntryDto, PurchaseOrderPaymentsResponse,
-    ResolveDisputeRequest, SupplierPaymentDto, WaveWebhookAckResponse,
+    ResolveDisputeRequest, SupplierPaymentDto, WaveWebhookAckResponse, WaveWebhookPayloadDataDto,
+    WaveWebhookPayloadDto,
 };
 pub use problem::{FieldValidationError, ProblemDetails};
 pub use purchasing::{
     CancelPurchaseOrderRequest, CreatePurchaseOrderRequest, CreateSupplierRequest, GoodsReceiptDto,
     PurchaseOrderDto, PurchaseOrderHistoryItemDto, PurchaseOrderHistoryResponse,
     PurchaseOrderLineDto, PurchaseOrderLineInput, PurchaseOrderListResponse,
-    PurchaseOrderSummaryDto, ReceiveLineInput, ReceivePurchaseOrderRequest,
-    SettlePurchaseOrderRequest, SupplierDeletionResponse, SupplierDto, SupplierListResponse,
-    UpdatePurchaseOrderRequest, UpdateSupplierRequest, ValidatePurchaseOrderRequest,
+    PurchaseOrderSummaryDto, PurchaseOrdersQueryParams, ReceiveLineInput,
+    ReceivePurchaseOrderRequest, SettlePurchaseOrderRequest, SupplierDeletionResponse, SupplierDto,
+    SupplierListResponse, SuppliersQueryParams, UpdatePurchaseOrderRequest, UpdateSupplierRequest,
+    ValidatePurchaseOrderRequest,
 };
 pub use reports::{
     AnalyticsReportQueryDto, InventoryReportQueryDto, ProductsReportQueryDto,
@@ -61,8 +68,9 @@ pub use stock::{
     InventoryCountLineInput, InventorySessionDto, ReceiveTransferRequest,
     RecordInventoryCountsRequest, RecordStockAdjustmentRequest, RecordStockOutputRequest, SaleDto,
     SaleLineDto, SaleLineInput, StockBatchLevelDto, StockLevelDto, StockLevelListResponse,
-    StockMovementDto, StockMovementListResponse, StockMutationResponse, TransferDto,
-    TransferLineDto, TransferLineInput, TransferListResponse, ValidateInventoryRequest,
+    StockLevelsQueryParams, StockMovementDto, StockMovementListResponse, StockMovementsQueryParams,
+    StockMutationResponse, TransferDto, TransferLineDto, TransferLineInput, TransferListResponse,
+    TransfersQueryParams, ValidateInventoryRequest,
 };
 
 use serde::{Deserialize, Serialize};
@@ -72,10 +80,13 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct HealthResponse {
     /// État global (`ok`).
+    #[cfg_attr(feature = "openapi", schema(example = "ok"))]
     pub status: String,
     /// Nom du service (`sunustock-api`).
+    #[cfg_attr(feature = "openapi", schema(example = "sunustock-api"))]
     pub service: String,
     /// Version applicative issue du workspace Cargo.
+    #[cfg_attr(feature = "openapi", schema(example = "0.1.0"))]
     pub version: String,
 }
 
@@ -84,11 +95,14 @@ pub struct HealthResponse {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DependencyCheck {
     /// Nom de la dépendance (ex. `postgres`).
+    #[cfg_attr(feature = "openapi", schema(example = "postgres"))]
     pub name: String,
     /// État de la vérification (`up` ou `down`).
+    #[cfg_attr(feature = "openapi", schema(example = "up"))]
     pub status: String,
     /// Détail optionnel en cas d'indisponibilité.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = json!(null)))]
     pub detail: Option<String>,
 }
 
@@ -97,10 +111,13 @@ pub struct DependencyCheck {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ReadinessResponse {
     /// État global (`ready` ou `degraded`).
+    #[cfg_attr(feature = "openapi", schema(example = "ready"))]
     pub status: String,
     /// Nom du service.
+    #[cfg_attr(feature = "openapi", schema(example = "sunustock-api"))]
     pub service: String,
     /// Version applicative.
+    #[cfg_attr(feature = "openapi", schema(example = "0.1.0"))]
     pub version: String,
     /// Liste des vérifications exécutées.
     pub checks: Vec<DependencyCheck>,

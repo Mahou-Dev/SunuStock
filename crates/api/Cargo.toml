@@ -38,7 +38,7 @@ tower_governor.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 utoipa-swagger-ui.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v7", "v4"] }
 
 [dev-dependencies]
 base64.workspace = true

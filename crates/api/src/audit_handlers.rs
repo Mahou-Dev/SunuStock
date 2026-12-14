@@ -12,87 +12,19 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use chrono::Utc;
 use sunustock_application::{
     AuditCursor, CSV_EXPORT_BATCH_SIZE, ExportAuditParams, ListAuditParams, VerifyAuditParams,
     format_audit_csv_header, format_audit_csv_record,
 };
 use sunustock_domain::AuditEventId;
 use sunustock_shared::{
-    AuditEntryDetailDto, AuditListResponse, AuditVerifyResponse, ProblemDetails,
+    AuditEntryDetailDto, AuditExportQueryParams, AuditListQueryParams, AuditListResponse,
+    AuditVerifyQueryParams, AuditVerifyResponse, ProblemDetails,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use utoipa::IntoParams;
 use uuid::Uuid;
-
-/// Paramètres de requête de `GET /api/v1/audit`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct AuditListQueryParams {
-    /// Filtre par identifiant UUID de l'acteur.
-    pub actor_id: Option<Uuid>,
-    /// Filtre par action du catalogue typé (ex. `sale.created`, `user.role.changed`).
-    #[param(example = "sale.created")]
-    pub action: Option<String>,
-    /// Filtre par type de ressource (ex. `user`, `product`, `purchase_order`, `sale`, `audit_log`).
-    #[param(example = "sale")]
-    pub resource_type: Option<String>,
-    /// Filtre par identifiant UUID de la ressource ciblée.
-    pub resource_id: Option<Uuid>,
-    /// Borne inférieure UTC sur `occurred_at` (ISO 8601).
-    pub from: Option<DateTime<Utc>>,
-    /// Borne supérieure UTC sur `occurred_at` (ISO 8601).
-    pub to: Option<DateTime<Utc>>,
-    /// Filtre par résultat (`success` ou `failure`).
-    #[param(example = "success")]
-    pub outcome: Option<String>,
-    /// Ordre chronologique (`desc` par défaut, ou `asc`).
-    #[param(example = "desc")]
-    pub order: Option<String>,
-    /// Taille de page (`1..=100`, défaut `25`).
-    #[param(example = 25)]
-    pub limit: Option<u32>,
-    /// Curseur keyset opaque issu de `next_cursor`.
-    pub cursor: Option<String>,
-}
-
-/// Paramètres de requête de `GET /api/v1/audit/verify`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct AuditVerifyQueryParams {
-    /// Séquence de départ (défaut `1` ; permet la reprise sur plage).
-    #[param(example = 1)]
-    pub from_seq: Option<i64>,
-    /// Séquence de fin inclusive (optionnelle).
-    pub to_seq: Option<i64>,
-    /// Nombre maximal d'entrées vérifiées sur cet appel (`1..=50000`, défaut `10000`).
-    #[param(example = 10000)]
-    pub max_rows: Option<u32>,
-    /// Taille de lot interne (`50..=5000`, défaut `500`).
-    #[param(example = 500)]
-    pub batch_size: Option<u32>,
-}
-
-/// Paramètres de requête de `GET /api/v1/audit/export.csv`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct AuditExportQueryParams {
-    pub actor_id: Option<Uuid>,
-    #[param(example = "sale.created")]
-    pub action: Option<String>,
-    #[param(example = "sale")]
-    pub resource_type: Option<String>,
-    pub resource_id: Option<Uuid>,
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
-    #[param(example = "success")]
-    pub outcome: Option<String>,
-    /// Ordre chronologique (`asc` par défaut pour les exports comptables, ou `desc`).
-    #[param(example = "asc")]
-    pub order: Option<String>,
-}
 
 /// Liste filtrée et paginée par curseur keyset de la piste d'audit (`GET /api/v1/audit`).
 #[utoipa::path(
