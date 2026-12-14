@@ -3,11 +3,12 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    AdminOnly, AuthUser, ClientContext, PermUsersManage, REFRESH_COOKIE_NAME, RequirePermission,
-    RequireRole, extract_bearer_token, extract_refresh_cookie,
+    AdminOnly, ApiJson, ApiPath, AuthUser, ClientContext, OptionalApiJson, PermUsersManage,
+    REFRESH_COOKIE_NAME, RequirePermission, RequireRole, extract_bearer_token,
+    extract_refresh_cookie,
 };
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -60,7 +61,7 @@ fn attach_auth_headers(mut response: Response, refresh_cookie: Option<HeaderValu
 pub async fn login_handler(
     State(state): State<AppState>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<LoginRequest>,
+    ApiJson(payload): ApiJson<LoginRequest>,
 ) -> Result<Response, ApiError> {
     let tokens = state
         .auth()
@@ -96,10 +97,10 @@ pub async fn refresh_handler(
     State(state): State<AppState>,
     ClientContext(ctx): ClientContext,
     headers: HeaderMap,
-    payload: Option<Json<RefreshRequest>>,
+    OptionalApiJson(payload): OptionalApiJson<RefreshRequest>,
 ) -> Result<Response, ApiError> {
     let cookie_token = extract_refresh_cookie_from_headers(&headers);
-    let body_token = payload.and_then(|Json(req)| req.refresh_token);
+    let body_token = payload.and_then(|req| req.refresh_token);
     let raw_token = cookie_token
         .or(body_token)
         .ok_or_else(|| ApiError::unauthorized("Refresh token manquant."))?;
@@ -133,10 +134,10 @@ pub async fn logout_handler(
     State(state): State<AppState>,
     ClientContext(ctx): ClientContext,
     parts: Parts,
-    payload: Option<Json<LogoutRequest>>,
+    OptionalApiJson(payload): OptionalApiJson<LogoutRequest>,
 ) -> Result<Response, ApiError> {
     let cookie_token = extract_refresh_cookie(&parts);
-    let body_token = payload.and_then(|Json(req)| req.refresh_token);
+    let body_token = payload.and_then(|req| req.refresh_token);
     let raw_refresh = cookie_token.or(body_token);
 
     let actor_id = if let Some(bearer) = extract_bearer_token(&parts) {
@@ -198,7 +199,7 @@ pub async fn change_password_handler(
     State(state): State<AppState>,
     AuthUser(principal): AuthUser,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<ChangePasswordRequest>,
+    ApiJson(payload): ApiJson<ChangePasswordRequest>,
 ) -> Result<Response, ApiError> {
     state
         .auth()
@@ -259,7 +260,7 @@ pub async fn create_user_handler(
     State(state): State<AppState>,
     RequireRole(actor, _): RequireRole<AdminOnly>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreateUserRequest>,
+    ApiJson(payload): ApiJson<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<UserDto>), ApiError> {
     let user = state.auth().create_user(&actor, &payload, &ctx).await?;
     Ok((StatusCode::CREATED, Json(user)))
@@ -282,7 +283,7 @@ pub async fn create_user_handler(
 pub async fn get_user_handler(
     State(state): State<AppState>,
     RequireRole(actor, _): RequireRole<AdminOnly>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<UserDto>, ApiError> {
     let user = state.auth().get_user(&actor, UserId::from_uuid(id)).await?;
     Ok(Json(user))
@@ -309,8 +310,8 @@ pub async fn update_user_role_handler(
     State(state): State<AppState>,
     RequireRole(actor, _): RequireRole<AdminOnly>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateUserRoleRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdateUserRoleRequest>,
 ) -> Result<Json<UserDto>, ApiError> {
     let user = state
         .auth()
@@ -339,8 +340,8 @@ pub async fn update_user_status_handler(
     State(state): State<AppState>,
     RequireRole(actor, _): RequireRole<AdminOnly>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateUserStatusRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdateUserStatusRequest>,
 ) -> Result<Json<UserDto>, ApiError> {
     let user = state
         .auth()
@@ -369,8 +370,8 @@ pub async fn reset_user_password_handler(
     State(state): State<AppState>,
     RequireRole(actor, _): RequireRole<AdminOnly>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<ResetPasswordRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<ResetPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     state
         .auth()

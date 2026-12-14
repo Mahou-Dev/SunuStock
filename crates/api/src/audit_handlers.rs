@@ -5,10 +5,10 @@
 
 use crate::AppState;
 use crate::error::ApiError;
-use crate::extractors::{ClientContext, PermAuditLogRead, RequirePermission};
+use crate::extractors::{ApiPath, ApiQuery, ClientContext, PermAuditLogRead, RequirePermission};
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
@@ -44,7 +44,7 @@ pub async fn list_audit_events_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<AuditListQueryParams>,
+    ApiQuery(query): ApiQuery<AuditListQueryParams>,
 ) -> Result<Json<AuditListResponse>, ApiError> {
     let params = ListAuditParams {
         actor_id: query.actor_id,
@@ -80,7 +80,7 @@ pub async fn get_audit_event_detail_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<AuditEntryDetailDto>, ApiError> {
     let dto = state
         .audit()
@@ -107,7 +107,7 @@ pub async fn verify_audit_chain_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<AuditVerifyQueryParams>,
+    ApiQuery(query): ApiQuery<AuditVerifyQueryParams>,
 ) -> Result<Json<AuditVerifyResponse>, ApiError> {
     let params = VerifyAuditParams {
         from_seq: query.from_seq,
@@ -140,7 +140,7 @@ pub async fn export_audit_csv_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAuditLogRead>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<AuditExportQueryParams>,
+    ApiQuery(query): ApiQuery<AuditExportQueryParams>,
 ) -> Result<Response, ApiError> {
     let params = ExportAuditParams {
         actor_id: query.actor_id,

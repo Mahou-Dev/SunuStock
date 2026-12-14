@@ -9,9 +9,9 @@
 
 use crate::AppState;
 use crate::error::ApiError;
-use crate::extractors::{ClientContext, PermReportsExport, RequirePermission};
+use crate::extractors::{ApiPath, ApiQuery, ClientContext, PermReportsExport, RequirePermission};
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
@@ -86,7 +86,7 @@ pub async fn export_inventory_pdf_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermReportsExport>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<InventoryReportQueryDto>,
+    ApiQuery(query): ApiQuery<InventoryReportQueryDto>,
 ) -> Result<Response, ApiError> {
     let rendered = state
         .reports()?
@@ -114,7 +114,7 @@ pub async fn export_inventory_xlsx_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermReportsExport>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<InventoryReportQueryDto>,
+    ApiQuery(query): ApiQuery<InventoryReportQueryDto>,
 ) -> Result<Response, ApiError> {
     let rendered = state
         .reports()?
@@ -143,7 +143,7 @@ pub async fn export_purchase_order_pdf_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermReportsExport>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Response, ApiError> {
     let rendered = state
         .reports()?
@@ -171,7 +171,7 @@ pub async fn export_products_xlsx_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermReportsExport>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<ProductsReportQueryDto>,
+    ApiQuery(query): ApiQuery<ProductsReportQueryDto>,
 ) -> Result<Response, ApiError> {
     let rendered = state
         .reports()?
@@ -199,7 +199,7 @@ pub async fn export_stock_movements_xlsx_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermReportsExport>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<StockMovementsReportQueryDto>,
+    ApiQuery(query): ApiQuery<StockMovementsReportQueryDto>,
 ) -> Result<Response, ApiError> {
     let rendered = state
         .reports()?
@@ -227,7 +227,7 @@ pub async fn export_purchase_orders_xlsx_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermReportsExport>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<PurchaseOrdersReportQueryDto>,
+    ApiQuery(query): ApiQuery<PurchaseOrdersReportQueryDto>,
 ) -> Result<Response, ApiError> {
     let rendered = state
         .reports()?
@@ -255,7 +255,7 @@ pub async fn export_analytics_xlsx_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermReportsExport>,
     ClientContext(ctx): ClientContext,
-    Query(query): Query<AnalyticsReportQueryDto>,
+    ApiQuery(query): ApiQuery<AnalyticsReportQueryDto>,
 ) -> Result<Response, ApiError> {
     let rendered = state
         .reports()?

@@ -4,10 +4,11 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    ClientContext, PermAlertBannerRead, PermAlertManage, PermNotificationsManage, RequirePermission,
+    ApiJson, ApiPath, ApiQuery, ClientContext, PermAlertBannerRead, PermAlertManage,
+    PermNotificationsManage, RequirePermission,
 };
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use sunustock_application::{ListAlertsParams, ListNotificationsParams};
 use sunustock_domain::{AlertId, AlertRuleId, NotificationId};
@@ -39,7 +40,7 @@ use uuid::Uuid;
 pub async fn list_alerts_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAlertBannerRead>,
-    Query(query): Query<AlertListQueryParams>,
+    ApiQuery(query): ApiQuery<AlertListQueryParams>,
 ) -> Result<Json<AlertListResponse>, ApiError> {
     let params = ListAlertsParams {
         status: query.status,
@@ -70,7 +71,7 @@ pub async fn list_alerts_handler(
 pub async fn get_alert_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAlertBannerRead>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<AlertDto>, ApiError> {
     let alert = state
         .alerts()
@@ -98,7 +99,7 @@ pub async fn acknowledge_alert_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAlertManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<AlertDto>, ApiError> {
     let alert = state
         .alerts()
@@ -146,7 +147,7 @@ pub async fn create_alert_rule_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAlertManage>,
     ClientContext(ctx): ClientContext,
-    Json(req): Json<CreateAlertRuleRequest>,
+    ApiJson(req): ApiJson<CreateAlertRuleRequest>,
 ) -> Result<(StatusCode, Json<AlertRuleDto>), ApiError> {
     let created = state.alerts().create_alert_rule(&actor, &req, &ctx).await?;
     Ok((StatusCode::CREATED, Json(created)))
@@ -172,8 +173,8 @@ pub async fn update_alert_rule_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAlertManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(req): Json<UpdateAlertRuleRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<UpdateAlertRuleRequest>,
 ) -> Result<Json<AlertRuleDto>, ApiError> {
     let updated = state
         .alerts()
@@ -200,7 +201,7 @@ pub async fn delete_alert_rule_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAlertManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     state
         .alerts()
@@ -226,7 +227,7 @@ pub async fn delete_alert_rule_handler(
 pub async fn list_notifications_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermNotificationsManage>,
-    Query(query): Query<NotificationListQueryParams>,
+    ApiQuery(query): ApiQuery<NotificationListQueryParams>,
 ) -> Result<Json<NotificationListResponse>, ApiError> {
     let params = ListNotificationsParams {
         status: query.status,
@@ -258,7 +259,7 @@ pub async fn retry_notification_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermNotificationsManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<NotificationOutboxDto>, ApiError> {
     let retried = state
         .alerts()

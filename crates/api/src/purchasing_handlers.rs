@@ -3,11 +3,12 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    ClientContext, PermPurchaseOrderRead, PermPurchaseOrderReceive, PermPurchaseOrderWrite,
-    PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite, RequirePermission,
+    ApiJson, ApiPath, ApiQuery, ClientContext, PermPurchaseOrderRead, PermPurchaseOrderReceive,
+    PermPurchaseOrderWrite, PermSupplierPaymentManage, PermSupplierRead, PermSupplierWrite,
+    RequirePermission,
 };
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use sunustock_application::{ListPurchaseOrdersParams, ListSuppliersParams};
 use sunustock_domain::{PurchaseOrderId, SupplierId};
@@ -41,7 +42,7 @@ use uuid::Uuid;
 pub async fn list_suppliers_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierRead>,
-    Query(query): Query<SuppliersQueryParams>,
+    ApiQuery(query): ApiQuery<SuppliersQueryParams>,
 ) -> Result<Json<SupplierListResponse>, ApiError> {
     let params = ListSuppliersParams {
         query: query.q,
@@ -72,7 +73,7 @@ pub async fn create_supplier_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierWrite>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreateSupplierRequest>,
+    ApiJson(payload): ApiJson<CreateSupplierRequest>,
 ) -> Result<(StatusCode, Json<SupplierDto>), ApiError> {
     let created = state
         .purchasing()
@@ -98,7 +99,7 @@ pub async fn create_supplier_handler(
 pub async fn get_supplier_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierRead>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<SupplierDto>, ApiError> {
     let supplier = state
         .purchasing()
@@ -128,8 +129,8 @@ pub async fn update_supplier_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateSupplierRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdateSupplierRequest>,
 ) -> Result<Json<SupplierDto>, ApiError> {
     let updated = state
         .purchasing()
@@ -156,7 +157,7 @@ pub async fn delete_supplier_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<SupplierDeletionResponse>, ApiError> {
     let result = state
         .purchasing()
@@ -186,7 +187,7 @@ pub async fn delete_supplier_handler(
 pub async fn list_purchase_orders_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderRead>,
-    Query(query): Query<PurchaseOrdersQueryParams>,
+    ApiQuery(query): ApiQuery<PurchaseOrdersQueryParams>,
 ) -> Result<Json<PurchaseOrderListResponse>, ApiError> {
     let params = ListPurchaseOrdersParams {
         status: query.status,
@@ -222,7 +223,7 @@ pub async fn create_purchase_order_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderWrite>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreatePurchaseOrderRequest>,
+    ApiJson(payload): ApiJson<CreatePurchaseOrderRequest>,
 ) -> Result<(StatusCode, Json<PurchaseOrderDto>), ApiError> {
     let created = state
         .purchasing()
@@ -248,7 +249,7 @@ pub async fn create_purchase_order_handler(
 pub async fn get_purchase_order_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderRead>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<PurchaseOrderDto>, ApiError> {
     let detail = state
         .purchasing()
@@ -278,8 +279,8 @@ pub async fn update_purchase_order_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdatePurchaseOrderRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdatePurchaseOrderRequest>,
 ) -> Result<Json<PurchaseOrderDto>, ApiError> {
     let updated = state
         .purchasing()
@@ -309,8 +310,8 @@ pub async fn validate_purchase_order_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<ValidatePurchaseOrderRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<ValidatePurchaseOrderRequest>,
 ) -> Result<Json<PurchaseOrderDto>, ApiError> {
     let validated = state
         .purchasing()
@@ -340,8 +341,8 @@ pub async fn cancel_purchase_order_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<CancelPurchaseOrderRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<CancelPurchaseOrderRequest>,
 ) -> Result<Json<PurchaseOrderDto>, ApiError> {
     let cancelled = state
         .purchasing()
@@ -374,8 +375,8 @@ pub async fn receive_purchase_order_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderReceive>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<ReceivePurchaseOrderRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<ReceivePurchaseOrderRequest>,
 ) -> Result<Json<PurchaseOrderDto>, ApiError> {
     let received = state
         .purchasing()
@@ -406,8 +407,8 @@ pub async fn settle_purchase_order_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<SettlePurchaseOrderRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<SettlePurchaseOrderRequest>,
 ) -> Result<Json<PurchaseOrderDto>, ApiError> {
     let settled = state
         .purchasing()
@@ -433,7 +434,7 @@ pub async fn settle_purchase_order_handler(
 pub async fn get_purchase_order_history_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermPurchaseOrderRead>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<PurchaseOrderHistoryResponse>, ApiError> {
     let history = state
         .purchasing()

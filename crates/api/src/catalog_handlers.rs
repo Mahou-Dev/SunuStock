@@ -3,11 +3,11 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    ClientContext, PermCatalogArchive, PermCatalogRead, PermCatalogWrite, RequirePermission,
+    ApiJson, ApiMultipart, ApiPath, ApiQuery, ClientContext, PermCatalogArchive, PermCatalogRead,
+    PermCatalogWrite, RequirePermission,
 };
 use axum::Json;
-use axum::extract::multipart::Multipart;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sunustock_application::{AppError, ListProductsParams};
@@ -63,7 +63,7 @@ pub async fn create_category_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogWrite>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreateCategoryRequest>,
+    ApiJson(payload): ApiJson<CreateCategoryRequest>,
 ) -> Result<(StatusCode, Json<CategoryDto>), ApiError> {
     let created = state
         .catalog()
@@ -88,7 +88,7 @@ pub async fn create_category_handler(
 pub async fn get_category_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogRead>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<CategoryDto>, ApiError> {
     let cat = state
         .catalog()
@@ -118,8 +118,8 @@ pub async fn update_category_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateCategoryRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdateCategoryRequest>,
 ) -> Result<Json<CategoryDto>, ApiError> {
     let updated = state
         .catalog()
@@ -152,7 +152,7 @@ pub async fn delete_category_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogArchive>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<CategoryDeletionResponse>, ApiError> {
     let outcome = state
         .catalog()
@@ -182,7 +182,7 @@ pub async fn delete_category_handler(
 pub async fn list_products_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogRead>,
-    Query(query): Query<ProductsQueryParams>,
+    ApiQuery(query): ApiQuery<ProductsQueryParams>,
 ) -> Result<Json<ProductListResponse>, ApiError> {
     let params = ListProductsParams {
         query: query.q,
@@ -219,7 +219,7 @@ pub async fn create_product_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogWrite>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreateProductRequest>,
+    ApiJson(payload): ApiJson<CreateProductRequest>,
 ) -> Result<(StatusCode, Json<ProductDto>), ApiError> {
     let created = state
         .catalog()
@@ -248,8 +248,8 @@ pub async fn create_product_handler(
 pub async fn get_product_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogRead>,
-    Path(id): Path<Uuid>,
-    Query(filter): Query<WarehouseFilterQuery>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(filter): ApiQuery<WarehouseFilterQuery>,
 ) -> Result<Json<ProductDto>, ApiError> {
     let prod = state
         .catalog()
@@ -279,8 +279,8 @@ pub async fn get_product_handler(
 pub async fn get_product_by_barcode_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogRead>,
-    Path(code): Path<String>,
-    Query(filter): Query<WarehouseFilterQuery>,
+    ApiPath(code): ApiPath<String>,
+    ApiQuery(filter): ApiQuery<WarehouseFilterQuery>,
 ) -> Result<Json<ProductDto>, ApiError> {
     let prod = state
         .catalog()
@@ -310,8 +310,8 @@ pub async fn update_product_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<UpdateProductRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<UpdateProductRequest>,
 ) -> Result<Json<ProductDto>, ApiError> {
     let updated = state
         .catalog()
@@ -338,7 +338,7 @@ pub async fn archive_product_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogArchive>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<ProductDto>, ApiError> {
     let archived = state
         .catalog()
@@ -366,7 +366,7 @@ pub async fn restore_product_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogArchive>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<ProductDto>, ApiError> {
     let restored = state
         .catalog()
@@ -404,8 +404,8 @@ pub async fn upload_product_photo_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    mut multipart: Multipart,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiMultipart(mut multipart): ApiMultipart,
 ) -> Result<Json<ProductPhotoResponse>, ApiError> {
     let mut raw_bytes: Option<Vec<u8>> = None;
 
@@ -466,7 +466,7 @@ pub async fn upload_product_photo_handler(
 pub async fn get_product_photo_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogRead>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Response, ApiError> {
     let downloaded = state
         .catalog()
@@ -505,7 +505,7 @@ pub async fn delete_product_photo_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermCatalogWrite>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     state
         .catalog()

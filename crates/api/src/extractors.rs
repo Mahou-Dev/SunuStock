@@ -2,9 +2,14 @@
 
 use crate::AppState;
 use crate::error::ApiError;
-use axum::extract::{ConnectInfo, FromRequestParts};
-use axum::http::header;
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::multipart::{Multipart, MultipartRejection};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{ConnectInfo, FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::request::Parts;
+use axum::http::{StatusCode, header};
+use serde::de::DeserializeOwned;
 use std::marker::PhantomData;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use sunustock_application::{AuthenticatedPrincipal, RequestContext};
@@ -342,5 +347,188 @@ impl<P: PermissionRequirement> FromRequestParts<AppState> for RequirePermission<
             return Err(ApiError::forbidden());
         }
         Ok(Self(principal, PhantomData))
+    }
+}
+
+// =============================================================================
+// Extracteurs HTTP convertissant tout rejet Axum en RFC 7807 (application/problem+json)
+// =============================================================================
+
+/// Extracteur `Json<T>` convertissant toute `JsonRejection` en [`ApiError`] (`application/problem+json`).
+pub struct ApiJson<T>(pub T);
+
+impl<S, T> FromRequest<S> for ApiJson<T>
+where
+    Json<T>: FromRequest<S, Rejection = JsonRejection>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(value)) => Ok(Self(value)),
+            Err(JsonRejection::JsonDataError(err)) => Err(ApiError::validation(
+                "body",
+                format!("Données JSON invalides : {err}"),
+            )),
+            Err(JsonRejection::JsonSyntaxError(err)) => Err(ApiError::bad_request(format!(
+                "Corps JSON mal formé : {err}"
+            ))),
+            Err(JsonRejection::MissingJsonContentType(_)) => Err(ApiError::unsupported_media_type(
+                "L'en-tête Content-Type: application/json est requis.",
+            )),
+            Err(JsonRejection::BytesRejection(err)) => {
+                if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                    Err(ApiError::payload_too_large(
+                        "La charge utile dépasse la limite autorisée.",
+                    ))
+                } else {
+                    Err(ApiError::bad_request(format!(
+                        "Lecture du corps HTTP impossible : {err}"
+                    )))
+                }
+            }
+            Err(other) => Err(ApiError::bad_request(format!(
+                "Corps JSON invalide : {other}"
+            ))),
+        }
+    }
+}
+
+fn is_json_content_type(content_type: Option<&str>) -> bool {
+    let Some(raw) = content_type else {
+        return false;
+    };
+    let essence = raw
+        .split(';')
+        .next()
+        .map_or_default(str::trim)
+        .to_ascii_lowercase();
+    essence == "application/json"
+        || (essence.starts_with("application/") && essence.ends_with("+json"))
+}
+
+/// Extracteur `Option<Json<T>>` convertissant tout rejet en [`ApiError`] RFC 7807.
+///
+/// Un corps vide retourne `Ok(OptionalApiJson(None))` sans exiger `Content-Type` ; un corps
+/// non vide exige `application/json` (`415`) puis valide syntaxe (`400`) et données (`422`).
+pub struct OptionalApiJson<T>(pub Option<T>);
+
+impl<S, T> FromRequest<S> for OptionalApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let content_type = req
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(ToOwned::to_owned);
+
+        let bytes = match Bytes::from_request(req, state).await {
+            Ok(b) => b,
+            Err(err) => {
+                if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                    return Err(ApiError::payload_too_large(
+                        "La charge utile dépasse la limite autorisée.",
+                    ));
+                }
+                return Err(ApiError::bad_request(format!(
+                    "Lecture du corps HTTP impossible : {err}"
+                )));
+            }
+        };
+
+        if bytes.is_empty() {
+            return Ok(Self(None));
+        }
+
+        if !is_json_content_type(content_type.as_deref()) {
+            return Err(ApiError::unsupported_media_type(
+                "L'en-tête Content-Type: application/json est requis.",
+            ));
+        }
+
+        match serde_json::from_slice::<T>(&bytes) {
+            Ok(value) => Ok(Self(Some(value))),
+            Err(err) if err.is_data() => Err(ApiError::validation(
+                "body",
+                format!("Données JSON invalides : {err}"),
+            )),
+            Err(err) => Err(ApiError::bad_request(format!(
+                "Corps JSON mal formé : {err}"
+            ))),
+        }
+    }
+}
+
+/// Extracteur `Path<T>` convertissant toute `PathRejection` en `400 Bad Request` RFC 7807.
+pub struct ApiPath<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ApiPath<T>
+where
+    Path<T>: FromRequestParts<S, Rejection = PathRejection>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        match Path::<T>::from_request_parts(parts, state).await {
+            Ok(Path(value)) => Ok(Self(value)),
+            Err(err) => Err(ApiError::bad_request(format!(
+                "Paramètre de chemin invalide : {err}"
+            ))),
+        }
+    }
+}
+
+/// Extracteur `Query<T>` convertissant toute `QueryRejection` en `400 Bad Request` RFC 7807.
+pub struct ApiQuery<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ApiQuery<T>
+where
+    Query<T>: FromRequestParts<S, Rejection = QueryRejection>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        match Query::<T>::from_request_parts(parts, state).await {
+            Ok(Query(value)) => Ok(Self(value)),
+            Err(err) => Err(ApiError::bad_request(format!(
+                "Paramètres de requête invalides : {err}"
+            ))),
+        }
+    }
+}
+
+/// Extracteur `Multipart` convertissant toute `MultipartRejection` en RFC 7807 (`415` / `400`).
+pub struct ApiMultipart(pub Multipart);
+
+impl<S> FromRequest<S> for ApiMultipart
+where
+    Multipart: FromRequest<S, Rejection = MultipartRejection>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Multipart::from_request(req, state).await {
+            Ok(multipart) => Ok(Self(multipart)),
+            Err(err) => match err.status() {
+                StatusCode::UNSUPPORTED_MEDIA_TYPE => Err(ApiError::unsupported_media_type(
+                    "L'en-tête Content-Type: multipart/form-data est requis.",
+                )),
+                StatusCode::PAYLOAD_TOO_LARGE => Err(ApiError::payload_too_large(
+                    "Le flux multipart dépasse la limite autorisée.",
+                )),
+                _ => Err(ApiError::bad_request(format!(
+                    "Formulaire multipart invalide : {err}"
+                ))),
+            },
+        }
     }
 }

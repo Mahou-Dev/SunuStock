@@ -9,10 +9,12 @@
 
 use crate::AppState;
 use crate::error::ApiError;
-use crate::extractors::{PermAnalyticsDashboardRead, PermOwnSalesSummaryRead, RequirePermission};
+use crate::extractors::{
+    ApiQuery, PermAnalyticsDashboardRead, PermOwnSalesSummaryRead, RequirePermission,
+};
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
@@ -120,7 +122,7 @@ fn stream_csv_response(prefix: &str, rows: Vec<String>) -> Response {
 pub async fn stock_value_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<StockValueQueryParams>,
+    ApiQuery(query): ApiQuery<StockValueQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = StockValueParams {
@@ -158,7 +160,7 @@ pub async fn stock_value_handler(
 pub async fn top_products_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<TopProductsQueryParams>,
+    ApiQuery(query): ApiQuery<TopProductsQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = TopProductsParams {
@@ -200,7 +202,7 @@ pub async fn top_products_handler(
 pub async fn sales_analytics_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermOwnSalesSummaryRead>,
-    Query(query): Query<SalesQueryParams>,
+    ApiQuery(query): ApiQuery<SalesQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = SalesAnalyticsParams {
@@ -238,7 +240,7 @@ pub async fn sales_analytics_handler(
 pub async fn margin_analytics_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<MarginQueryParams>,
+    ApiQuery(query): ApiQuery<MarginQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = MarginAnalyticsParams {
@@ -276,7 +278,7 @@ pub async fn margin_analytics_handler(
 pub async fn trends_analytics_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<TrendsQueryParams>,
+    ApiQuery(query): ApiQuery<TrendsQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = TrendsAnalyticsParams {
@@ -313,7 +315,7 @@ pub async fn trends_analytics_handler(
 pub async fn dormant_products_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<DormantQueryParams>,
+    ApiQuery(query): ApiQuery<DormantQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = DormantProductsParams {
@@ -355,7 +357,7 @@ pub async fn dormant_products_handler(
 pub async fn reorder_forecast_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<ReorderForecastQueryParams>,
+    ApiQuery(query): ApiQuery<ReorderForecastQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = ReorderForecastParams {
@@ -399,7 +401,7 @@ pub async fn reorder_forecast_handler(
 pub async fn analytics_summary_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermOwnSalesSummaryRead>,
-    Query(query): Query<SummaryQueryParams>,
+    ApiQuery(query): ApiQuery<SummaryQueryParams>,
 ) -> Result<Response, ApiError> {
     let params = SummaryAnalyticsParams {
         from: query.from,

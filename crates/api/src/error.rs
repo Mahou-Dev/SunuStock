@@ -37,6 +37,56 @@ impl ApiError {
         )
     }
 
+    /// Crée une erreur `400 Bad Request`.
+    #[must_use]
+    pub fn bad_request(detail: impl Into<String>) -> Self {
+        Self::simple(
+            StatusCode::BAD_REQUEST,
+            "bad-request",
+            "Bad Request",
+            detail,
+        )
+    }
+
+    /// Crée une erreur `404 Not Found`.
+    #[must_use]
+    pub fn not_found(detail: impl Into<String>) -> Self {
+        Self::simple(StatusCode::NOT_FOUND, "not-found", "Not Found", detail)
+    }
+
+    /// Crée une erreur `405 Method Not Allowed`.
+    #[must_use]
+    pub fn method_not_allowed() -> Self {
+        Self::simple(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method-not-allowed",
+            "Method Not Allowed",
+            "Méthode HTTP non autorisée pour cette ressource.",
+        )
+    }
+
+    /// Crée une erreur `413 Payload Too Large`.
+    #[must_use]
+    pub fn payload_too_large(detail: impl Into<String>) -> Self {
+        Self::simple(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload-too-large",
+            "Payload Too Large",
+            detail,
+        )
+    }
+
+    /// Crée une erreur `415 Unsupported Media Type`.
+    #[must_use]
+    pub fn unsupported_media_type(detail: impl Into<String>) -> Self {
+        Self::simple(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported-media-type",
+            "Unsupported Media Type",
+            detail,
+        )
+    }
+
     /// Crée une erreur `503 Service Unavailable` avec en-tête `Retry-After`.
     #[must_use]
     pub fn service_overloaded(retry_after_seconds: u32) -> Self {
@@ -100,18 +150,26 @@ impl ApiError {
         )
     }
 
-    /// Crée une erreur `429 Too Many Requests`.
+    /// Crée une erreur `429 Too Many Requests` avec en-tête `Retry-After` garanti (`>= 1`).
     #[must_use]
     pub fn too_many_requests() -> Self {
-        Self::boxed(
-            StatusCode::TOO_MANY_REQUESTS,
-            ProblemDetails::new(
+        Self::too_many_requests_with_retry_after(1)
+    }
+
+    /// Crée une erreur `429 Too Many Requests` avec un délai explicite `Retry-After`.
+    #[must_use]
+    pub fn too_many_requests_with_retry_after(retry_after_seconds: u32) -> Self {
+        let retry = retry_after_seconds.max(1);
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            problem: Box::new(ProblemDetails::new(
                 "https://sunustock.sn/problems/rate-limit-exceeded",
                 "Too Many Requests",
                 StatusCode::TOO_MANY_REQUESTS.as_u16(),
                 "Trop de tentatives depuis cette adresse IP. Veuillez réessayer ultérieurement.",
-            ),
-        )
+            )),
+            retry_after_seconds: Some(retry),
+        }
     }
 }
 

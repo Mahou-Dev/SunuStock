@@ -13,15 +13,14 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    ClientContext, PermSupplierPaymentManage, PermSupplierPaymentRead, RequirePermission,
-    extract_idempotency_key,
+    ApiJson, ApiPath, ClientContext, PermSupplierPaymentManage, PermSupplierPaymentRead,
+    RequirePermission, extract_idempotency_key,
 };
 use axum::Json;
 use axum::body::Bytes;
+use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use sunustock_application::AppError;
 use sunustock_domain::{PaymentId, PurchaseOrderId};
 use sunustock_shared::{
     DisputePaymentRequest, InitiatePaymentRequest, PaymentHistoryResponse,
@@ -60,9 +59,9 @@ pub async fn initiate_payment_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
     ClientContext(ctx): ClientContext,
-    Path(po_id): Path<Uuid>,
+    ApiPath(po_id): ApiPath<Uuid>,
     headers: HeaderMap,
-    Json(payload): Json<InitiatePaymentRequest>,
+    ApiJson(payload): ApiJson<InitiatePaymentRequest>,
 ) -> Result<(StatusCode, Json<SupplierPaymentDto>), ApiError> {
     let idem_key = extract_idempotency_key(&headers);
     let result = state
@@ -102,7 +101,7 @@ pub async fn initiate_payment_handler(
 pub async fn list_purchase_order_payments_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentRead>,
-    Path(po_id): Path<Uuid>,
+    ApiPath(po_id): ApiPath<Uuid>,
 ) -> Result<Json<PurchaseOrderPaymentsResponse>, ApiError> {
     let response = state
         .payments()?
@@ -130,7 +129,7 @@ pub async fn list_purchase_order_payments_handler(
 pub async fn get_payment_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentRead>,
-    Path(payment_id): Path<Uuid>,
+    ApiPath(payment_id): ApiPath<Uuid>,
 ) -> Result<Json<SupplierPaymentDto>, ApiError> {
     let dto = state
         .payments()?
@@ -158,7 +157,7 @@ pub async fn get_payment_handler(
 pub async fn get_payment_history_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentRead>,
-    Path(payment_id): Path<Uuid>,
+    ApiPath(payment_id): ApiPath<Uuid>,
 ) -> Result<Json<PaymentHistoryResponse>, ApiError> {
     let history = state
         .payments()?
@@ -190,8 +189,8 @@ pub async fn open_dispute_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
     ClientContext(ctx): ClientContext,
-    Path(payment_id): Path<Uuid>,
-    Json(payload): Json<DisputePaymentRequest>,
+    ApiPath(payment_id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<DisputePaymentRequest>,
 ) -> Result<Json<SupplierPaymentDto>, ApiError> {
     let dto = state
         .payments()?
@@ -223,8 +222,8 @@ pub async fn resolve_dispute_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
     ClientContext(ctx): ClientContext,
-    Path(payment_id): Path<Uuid>,
-    Json(payload): Json<ResolveDisputeRequest>,
+    ApiPath(payment_id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<ResolveDisputeRequest>,
 ) -> Result<Json<SupplierPaymentDto>, ApiError> {
     let dto = state
         .payments()?
@@ -255,7 +254,7 @@ pub async fn reconcile_payment_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermSupplierPaymentManage>,
     ClientContext(ctx): ClientContext,
-    Path(payment_id): Path<Uuid>,
+    ApiPath(payment_id): ApiPath<Uuid>,
 ) -> Result<Json<PaymentReconcileResultDto>, ApiError> {
     let result = state
         .payments()?
@@ -297,16 +296,20 @@ pub async fn wave_webhook_handler(
     headers: HeaderMap,
     raw_body_res: Result<Bytes, BytesRejection>,
 ) -> Result<Json<WaveWebhookAckResponse>, ApiError> {
-    let raw_body = raw_body_res.map_err(|_| {
-        ApiError::from(AppError::PayloadTooLarge(format!(
-            "La charge utile du webhook dépasse la limite autorisée ({MAX_WAVE_WEBHOOK_BODY_BYTES} octets)."
-        )))
+    let raw_body = raw_body_res.map_err(|err| {
+        if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            ApiError::payload_too_large(format!(
+                "La charge utile du webhook dépasse la limite autorisée ({MAX_WAVE_WEBHOOK_BODY_BYTES} octets)."
+            ))
+        } else {
+            ApiError::bad_request(format!("Lecture du corps HTTP impossible : {err}"))
+        }
     })?;
 
     if raw_body.len() > MAX_WAVE_WEBHOOK_BODY_BYTES {
-        return Err(ApiError::from(AppError::PayloadTooLarge(format!(
+        return Err(ApiError::payload_too_large(format!(
             "La charge utile du webhook dépasse la limite autorisée ({MAX_WAVE_WEBHOOK_BODY_BYTES} octets)."
-        ))));
+        )));
     }
 
     let sig_header = headers.get("wave-signature").and_then(|v| v.to_str().ok());

@@ -15,9 +15,10 @@ pub mod tls_server;
 
 pub use error::ApiError;
 pub use extractors::{
-    AdminOnly, AuthUser, ClientContext, ManagerOrAdmin, PermAlertBannerRead, PermAlertManage,
-    PermAnalyticsDashboardRead, PermAuditLogRead, PermCatalogArchive, PermCatalogRead,
-    PermCatalogWrite, PermNotificationsManage, PermOwnSalesSummaryRead, PermPurchaseOrderRead,
+    AdminOnly, ApiJson, ApiMultipart, ApiPath, ApiQuery, AuthUser, ClientContext, ManagerOrAdmin,
+    OptionalApiJson, PermAlertBannerRead, PermAlertManage, PermAnalyticsDashboardRead,
+    PermAuditLogRead, PermCatalogArchive, PermCatalogRead, PermCatalogWrite,
+    PermNotificationsManage, PermOwnSalesSummaryRead, PermPurchaseOrderRead,
     PermPurchaseOrderReceive, PermPurchaseOrderWrite, PermReportsExport, PermSaleCreate,
     PermStockLossAndAdjustment, PermStockMovementsRead, PermStockRead, PermStockTransfer,
     PermSupplierPaymentManage, PermSupplierPaymentRead, PermSupplierRead, PermSupplierWrite,
@@ -613,7 +614,39 @@ fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
             header::ACCEPT,
             HeaderName::from_static("idempotency-key"),
         ])
+        .expose_headers([
+            header::RETRY_AFTER,
+            header::ETAG,
+            header::CONTENT_DISPOSITION,
+            HeaderName::from_static("x-request-id"),
+        ])
         .allow_credentials(true)
+}
+
+#[allow(clippy::unused_async)]
+async fn not_found_fallback() -> ApiError {
+    ApiError::not_found("Route introuvable.")
+}
+
+#[allow(clippy::unused_async)]
+async fn method_not_allowed_fallback() -> ApiError {
+    ApiError::method_not_allowed()
+}
+
+fn with_problem_fallbacks(router: Router<AppState>) -> Router<AppState> {
+    router
+        .fallback(not_found_fallback)
+        .method_not_allowed_fallback(method_not_allowed_fallback)
+}
+
+fn rate_limit_error_response(err: &GovernorError) -> axum::response::Response {
+    let wait = match err {
+        GovernorError::TooManyRequests { wait_time, .. } => {
+            u32::try_from((*wait_time).max(1)).unwrap_or(60)
+        }
+        GovernorError::UnableToExtractKey | GovernorError::Other { .. } => 1,
+    };
+    ApiError::too_many_requests_with_retry_after(wait).into_response()
 }
 
 fn build_catalog_routes() -> (Router<AppState>, Router<AppState>) {
@@ -762,19 +795,15 @@ fn build_payment_and_webhook_routes(
         .burst_size(webhook_burst.max(1))
         .finish()
     {
-        let governor_layer = GovernorLayer::new(Arc::new(governor_conf)).error_handler(|err| {
-            let mut resp = ApiError::too_many_requests().into_response();
-            if let GovernorError::TooManyRequests { wait_time, .. } = err
-                && let Ok(val) = HeaderValue::from_str(&wait_time.to_string())
-            {
-                resp.headers_mut().insert(header::RETRY_AFTER, val);
-            }
-            resp
-        });
+        let governor_layer = GovernorLayer::new(Arc::new(governor_conf))
+            .error_handler(|err| rate_limit_error_response(&err));
         webhook_routes = webhook_routes.layer(governor_layer);
     }
 
-    (payment_routes, webhook_routes)
+    (
+        with_problem_fallbacks(payment_routes),
+        with_problem_fallbacks(webhook_routes),
+    )
 }
 
 fn build_stock_routes() -> (Router<AppState>, Router<AppState>, Router<AppState>) {
@@ -911,15 +940,12 @@ fn build_report_routes() -> Router<AppState> {
         )
 }
 
-/// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
-/// en-têtes de sécurité et `/swagger-ui`.
-pub fn build_router(state: AppState) -> Router {
-    let request_id_header = HeaderName::from_static("x-request-id");
-    let cors_layer = build_cors_layer(&state.security.cors_allowed_origins);
-
-    // Rate limiting par IP appliqué spécifiquement sur `/api/v1/auth/*`
-    let per_second = state.security.auth_rate_limit_per_second.max(1);
-    let burst_size = state.security.auth_rate_limit_burst.max(1);
+fn build_auth_and_user_routes(
+    auth_rate_limit_per_second: u64,
+    auth_rate_limit_burst: u32,
+) -> (Router<AppState>, Router<AppState>) {
+    let per_second = auth_rate_limit_per_second.max(1);
+    let burst_size = auth_rate_limit_burst.max(1);
     let mut auth_routes = Router::new()
         .route("/login", post(handlers::login_handler))
         .route("/refresh", post(handlers::refresh_handler))
@@ -933,89 +959,118 @@ pub fn build_router(state: AppState) -> Router {
         .burst_size(burst_size)
         .finish()
     {
-        let governor_layer = GovernorLayer::new(Arc::new(governor_conf)).error_handler(|err| {
-            let mut resp = ApiError::too_many_requests().into_response();
-            if let GovernorError::TooManyRequests { wait_time, .. } = err
-                && let Ok(val) = HeaderValue::from_str(&wait_time.to_string())
-            {
-                resp.headers_mut().insert(header::RETRY_AFTER, val);
-            }
-            resp
-        });
+        let governor_layer = GovernorLayer::new(Arc::new(governor_conf))
+            .error_handler(|err| rate_limit_error_response(&err));
         auth_routes = auth_routes.layer(governor_layer);
     }
 
-    let user_routes = Router::new()
-        .route(
-            "/",
-            get(handlers::list_users_handler).post(handlers::create_user_handler),
-        )
-        .route("/{id}", get(handlers::get_user_handler))
-        .route("/{id}/role", patch(handlers::update_user_role_handler))
-        .route("/{id}/status", patch(handlers::update_user_status_handler))
-        .route(
-            "/{id}/reset-password",
-            post(handlers::reset_user_password_handler),
-        );
+    let user_routes = with_problem_fallbacks(
+        Router::new()
+            .route(
+                "/",
+                get(handlers::list_users_handler).post(handlers::create_user_handler),
+            )
+            .route("/{id}", get(handlers::get_user_handler))
+            .route("/{id}/role", patch(handlers::update_user_role_handler))
+            .route("/{id}/status", patch(handlers::update_user_status_handler))
+            .route(
+                "/{id}/reset-password",
+                post(handlers::reset_user_password_handler),
+            ),
+    );
+
+    (with_problem_fallbacks(auth_routes), user_routes)
+}
+
+/// Construit le routeur Axum complet avec auth/RBAC, rate-limiting `/auth/*`, CORS strict,
+/// en-têtes de sécurité et `/swagger-ui`.
+pub fn build_router(state: AppState) -> Router {
+    let request_id_header = HeaderName::from_static("x-request-id");
+    let cors_layer = build_cors_layer(&state.security.cors_allowed_origins);
+
+    // Rate limiting par IP appliqué spécifiquement sur `/api/v1/auth/*`
+    let (auth_routes, user_routes) = build_auth_and_user_routes(
+        state.security.auth_rate_limit_per_second,
+        state.security.auth_rate_limit_burst,
+    );
 
     let (category_routes, product_routes) = build_catalog_routes();
     let (supplier_routes, purchase_order_routes) = build_purchasing_routes();
     let (stock_routes, transfer_routes, inventory_routes) = build_stock_routes();
-    let audit_routes = Router::new()
-        .route("/", get(audit_handlers::list_audit_events_handler))
-        .route("/verify", get(audit_handlers::verify_audit_chain_handler))
-        .route("/export.csv", get(audit_handlers::export_audit_csv_handler))
-        .route("/{id}", get(audit_handlers::get_audit_event_detail_handler));
+    let audit_routes = with_problem_fallbacks(
+        Router::new()
+            .route("/", get(audit_handlers::list_audit_events_handler))
+            .route("/verify", get(audit_handlers::verify_audit_chain_handler))
+            .route("/export.csv", get(audit_handlers::export_audit_csv_handler))
+            .route("/{id}", get(audit_handlers::get_audit_event_detail_handler)),
+    );
     let (alert_routes, alert_rule_routes, notification_routes) = build_alert_routes();
-    let analytics_routes = build_analytics_routes();
-    let report_routes = build_report_routes();
+    let analytics_routes = with_problem_fallbacks(build_analytics_routes());
+    let report_routes = with_problem_fallbacks(build_report_routes());
     let (payment_routes, webhook_routes) = build_payment_and_webhook_routes(
         state.webhook_rate_limit_per_second,
         state.webhook_rate_limit_burst,
     );
 
-    Router::new()
-        .route("/health", get(health_handler))
-        .route("/ready", get(ready_handler))
-        .nest("/api/v1/auth", auth_routes)
-        .nest("/api/v1/users", user_routes)
-        .nest("/api/v1/categories", category_routes)
-        .nest("/api/v1/products", product_routes)
-        .nest("/api/v1/suppliers", supplier_routes)
-        .nest("/api/v1/purchase-orders", purchase_order_routes)
-        .nest("/api/v1/payments", payment_routes)
-        .nest("/api/v1/webhooks", webhook_routes)
-        .nest("/api/v1/stock", stock_routes)
-        .nest("/api/v1/transfers", transfer_routes)
-        .nest("/api/v1/inventories", inventory_routes)
-        .nest("/api/v1/audit", audit_routes)
-        .nest("/api/v1/alerts", alert_routes)
-        .nest("/api/v1/alert-rules", alert_rule_routes)
-        .nest("/api/v1/notifications", notification_routes)
-        .nest("/api/v1/analytics", analytics_routes)
-        .nest("/api/v1/reports", report_routes)
-        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
-        .with_state(state)
-        .layer(SetResponseHeaderLayer::overriding(
-            header::X_CONTENT_TYPE_OPTIONS,
-            HeaderValue::from_static("nosniff"),
-        ))
-        .layer(SetResponseHeaderLayer::overriding(
-            header::X_FRAME_OPTIONS,
-            HeaderValue::from_static("DENY"),
-        ))
-        .layer(SetResponseHeaderLayer::overriding(
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("no-referrer"),
-        ))
-        .layer(SetResponseHeaderLayer::overriding(
-            HeaderName::from_static("permissions-policy"),
-            HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
-        ))
-        .layer(PropagateRequestIdLayer::new(request_id_header.clone()))
-        .layer(SetRequestIdLayer::new(request_id_header, MakeRequestUuid))
-        .layer(TraceLayer::new_for_http())
-        .layer(cors_layer)
+    with_problem_fallbacks(
+        Router::new()
+            .route("/health", get(health_handler))
+            .route("/ready", get(ready_handler))
+            .nest("/api/v1/auth", with_problem_fallbacks(auth_routes))
+            .nest("/api/v1/users", user_routes)
+            .nest(
+                "/api/v1/categories",
+                with_problem_fallbacks(category_routes),
+            )
+            .nest("/api/v1/products", with_problem_fallbacks(product_routes))
+            .nest("/api/v1/suppliers", with_problem_fallbacks(supplier_routes))
+            .nest(
+                "/api/v1/purchase-orders",
+                with_problem_fallbacks(purchase_order_routes),
+            )
+            .nest("/api/v1/payments", payment_routes)
+            .nest("/api/v1/webhooks", webhook_routes)
+            .nest("/api/v1/stock", with_problem_fallbacks(stock_routes))
+            .nest("/api/v1/transfers", with_problem_fallbacks(transfer_routes))
+            .nest(
+                "/api/v1/inventories",
+                with_problem_fallbacks(inventory_routes),
+            )
+            .nest("/api/v1/audit", audit_routes)
+            .nest("/api/v1/alerts", with_problem_fallbacks(alert_routes))
+            .nest(
+                "/api/v1/alert-rules",
+                with_problem_fallbacks(alert_rule_routes),
+            )
+            .nest(
+                "/api/v1/notifications",
+                with_problem_fallbacks(notification_routes),
+            )
+            .nest("/api/v1/analytics", analytics_routes)
+            .nest("/api/v1/reports", report_routes)
+            .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi())),
+    )
+    .with_state(state)
+    .layer(SetResponseHeaderLayer::overriding(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    ))
+    .layer(SetResponseHeaderLayer::overriding(
+        header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("DENY"),
+    ))
+    .layer(SetResponseHeaderLayer::overriding(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    ))
+    .layer(SetResponseHeaderLayer::overriding(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    ))
+    .layer(PropagateRequestIdLayer::new(request_id_header.clone()))
+    .layer(SetRequestIdLayer::new(request_id_header, MakeRequestUuid))
+    .layer(TraceLayer::new_for_http())
+    .layer(cors_layer)
 }
 
 /// Sonde de vivacité (`GET /health`).

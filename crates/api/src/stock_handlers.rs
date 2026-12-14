@@ -4,11 +4,12 @@
 use crate::AppState;
 use crate::error::ApiError;
 use crate::extractors::{
-    ClientContext, PermSaleCreate, PermStockLossAndAdjustment, PermStockMovementsRead,
-    PermStockRead, PermStockTransfer, RequirePermission, extract_idempotency_key,
+    ApiJson, ApiPath, ApiQuery, ClientContext, OptionalApiJson, PermSaleCreate,
+    PermStockLossAndAdjustment, PermStockMovementsRead, PermStockRead, PermStockTransfer,
+    RequirePermission, extract_idempotency_key,
 };
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use sunustock_application::{ListStockLevelsParams, ListStockMovementsParams, ListTransfersParams};
 use sunustock_domain::{InventorySessionId, TransferId};
@@ -50,7 +51,7 @@ pub async fn create_sale_handler(
     RequirePermission(actor, _): RequirePermission<PermSaleCreate>,
     ClientContext(ctx): ClientContext,
     headers: HeaderMap,
-    Json(payload): Json<CreateSaleRequest>,
+    ApiJson(payload): ApiJson<CreateSaleRequest>,
 ) -> Result<(StatusCode, Json<SaleDto>), ApiError> {
     let idem_key = extract_idempotency_key(&headers);
     let sale = state
@@ -84,7 +85,7 @@ pub async fn record_stock_output_handler(
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
     ClientContext(ctx): ClientContext,
     headers: HeaderMap,
-    Json(payload): Json<RecordStockOutputRequest>,
+    ApiJson(payload): ApiJson<RecordStockOutputRequest>,
 ) -> Result<(StatusCode, Json<StockMutationResponse>), ApiError> {
     let idem_key = extract_idempotency_key(&headers);
     let res = state
@@ -114,7 +115,7 @@ pub async fn record_stock_adjustment_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<RecordStockAdjustmentRequest>,
+    ApiJson(payload): ApiJson<RecordStockAdjustmentRequest>,
 ) -> Result<(StatusCode, Json<StockMutationResponse>), ApiError> {
     let res = state
         .stock()
@@ -140,7 +141,7 @@ pub async fn record_stock_adjustment_handler(
 pub async fn list_stock_levels_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockRead>,
-    Query(query): Query<StockLevelsQueryParams>,
+    ApiQuery(query): ApiQuery<StockLevelsQueryParams>,
 ) -> Result<Json<StockLevelListResponse>, ApiError> {
     let res = state
         .stock()
@@ -174,7 +175,7 @@ pub async fn list_stock_levels_handler(
 pub async fn list_stock_movements_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockMovementsRead>,
-    Query(query): Query<StockMovementsQueryParams>,
+    ApiQuery(query): ApiQuery<StockMovementsQueryParams>,
 ) -> Result<Json<StockMovementListResponse>, ApiError> {
     let res = state
         .stock()
@@ -216,7 +217,7 @@ pub async fn list_stock_movements_handler(
 pub async fn list_transfers_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockTransfer>,
-    Query(query): Query<TransfersQueryParams>,
+    ApiQuery(query): ApiQuery<TransfersQueryParams>,
 ) -> Result<Json<TransferListResponse>, ApiError> {
     let res = state
         .stock()
@@ -251,7 +252,7 @@ pub async fn create_transfer_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockTransfer>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreateTransferRequest>,
+    ApiJson(payload): ApiJson<CreateTransferRequest>,
 ) -> Result<(StatusCode, Json<TransferDto>), ApiError> {
     let dto = state
         .stock()
@@ -280,10 +281,10 @@ pub async fn receive_transfer_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockTransfer>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    payload: Option<Json<ReceiveTransferRequest>>,
+    ApiPath(id): ApiPath<Uuid>,
+    OptionalApiJson(payload): OptionalApiJson<ReceiveTransferRequest>,
 ) -> Result<Json<TransferDto>, ApiError> {
-    let body = payload.map_or_default(|Json(v)| v);
+    let body = payload.unwrap_or_default();
     let dto = state
         .stock()
         .receive_transfer(&actor, TransferId::from_uuid(id), &body, &ctx)
@@ -312,8 +313,8 @@ pub async fn cancel_transfer_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockTransfer>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<CancelTransferRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<CancelTransferRequest>,
 ) -> Result<Json<TransferDto>, ApiError> {
     let dto = state
         .stock()
@@ -345,7 +346,7 @@ pub async fn create_inventory_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
     ClientContext(ctx): ClientContext,
-    Json(payload): Json<CreateInventorySessionRequest>,
+    ApiJson(payload): ApiJson<CreateInventorySessionRequest>,
 ) -> Result<(StatusCode, Json<InventorySessionDto>), ApiError> {
     let dto = state.stock().open_inventory(&actor, &payload, &ctx).await?;
     Ok((StatusCode::CREATED, Json(dto)))
@@ -372,8 +373,8 @@ pub async fn record_inventory_counts_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<RecordInventoryCountsRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<RecordInventoryCountsRequest>,
 ) -> Result<Json<InventorySessionDto>, ApiError> {
     let dto = state
         .stock()
@@ -402,10 +403,10 @@ pub async fn validate_inventory_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    payload: Option<Json<ValidateInventoryRequest>>,
+    ApiPath(id): ApiPath<Uuid>,
+    OptionalApiJson(payload): OptionalApiJson<ValidateInventoryRequest>,
 ) -> Result<Json<InventorySessionDto>, ApiError> {
-    let body = payload.map_or_default(|Json(v)| v);
+    let body = payload.unwrap_or_default();
     let dto = state
         .stock()
         .validate_inventory(&actor, InventorySessionId::from_uuid(id), &body, &ctx)
@@ -434,8 +435,8 @@ pub async fn cancel_inventory_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
     ClientContext(ctx): ClientContext,
-    Path(id): Path<Uuid>,
-    Json(payload): Json<CancelInventoryRequest>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(payload): ApiJson<CancelInventoryRequest>,
 ) -> Result<Json<InventorySessionDto>, ApiError> {
     let dto = state
         .stock()
@@ -461,7 +462,7 @@ pub async fn cancel_inventory_handler(
 pub async fn get_inventory_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermStockLossAndAdjustment>,
-    Path(id): Path<Uuid>,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<InventorySessionDto>, ApiError> {
     let dto = state
         .stock()
