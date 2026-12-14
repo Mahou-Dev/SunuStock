@@ -2,7 +2,8 @@
 
 use crate::error::AppError;
 use crate::ports::{
-    AuditLogRepository, Clock, NewUserRecord, PasswordHasher, RefreshTokenRepository, TokenService,
+    AuditLogRepository, Clock, DEFAULT_REFRESH_GRACE_SECONDS, NewUserRecord, PasswordHasher,
+    RefreshRotationOutcome, RefreshTokenRepository, RotateOrGraceCommand, TokenService,
     UserRepository,
 };
 use chrono::{DateTime, Utc};
@@ -96,6 +97,7 @@ pub struct AuthService {
     hasher: Arc<dyn PasswordHasher>,
     tokens: Arc<dyn TokenService>,
     clock: Arc<dyn Clock>,
+    refresh_grace_seconds: u64,
 }
 
 impl AuthService {
@@ -116,7 +118,15 @@ impl AuthService {
             hasher,
             tokens,
             clock,
+            refresh_grace_seconds: DEFAULT_REFRESH_GRACE_SECONDS,
         }
+    }
+
+    /// Configure la durée de la fenêtre de grâce concurrente lors de la rotation du refresh token.
+    #[must_use]
+    pub const fn with_refresh_grace_seconds(mut self, seconds: u64) -> Self {
+        self.refresh_grace_seconds = seconds;
+        self
     }
 
     /// Authentifie un utilisateur (`POST /api/v1/auth/login`).
@@ -316,12 +326,14 @@ impl AuthService {
         })
     }
 
-    /// Effectue une rotation stricte du refresh token (`POST /api/v1/auth/refresh`).
+    /// Effectue une rotation stricte du refresh token (`POST /api/v1/auth/refresh`)
+    /// avec fenêtre de grâce concurrente configurable (`AUTH_REFRESH_GRACE_SECONDS`).
     ///
-    /// Si un refresh token déjà révoqué ou déjà remplacé est représenté, toute la famille
-    /// (et tous les jetons actifs de l'utilisateur) sont immédiatement révoqués atomiquement
-    /// avec la ligne d'audit `auth.refresh.reuse_detected`.
-    #[allow(clippy::too_many_lines)]
+    /// Si un refresh token déjà remplacé est représenté dans la fenêtre de grâce alors que la
+    /// famille est toujours active, une rotation parallèle est tolérée et journalisée sous
+    /// `auth.refresh.grace_accepted` sans révoquer la session. Passée cette fenêtre (ou après
+    /// révocation explicite), toute réutilisation déclenche la révocation globale et l'audit
+    /// `auth.refresh.reuse_detected`.
     pub async fn refresh(
         &self,
         raw_refresh_token: &str,
@@ -348,28 +360,6 @@ impl AuthService {
             .await?;
             return Err(AppError::InvalidToken);
         };
-
-        if existing.is_revoked() || existing.replaced_by_token_id.is_some() {
-            self.handle_refresh_reuse(&existing, now, ctx).await?;
-            return Err(AppError::InvalidToken);
-        }
-
-        if existing.is_expired(now) {
-            let audit = ctx.build_audit_event(
-                Some(existing.user_id),
-                AuditAction::AuthRefreshExpired,
-                AuditResourceType::RefreshToken,
-                Some(existing.id),
-                None,
-                Some(json!({ "family_id": existing.family_id })),
-                now,
-            );
-            let _ = self
-                .refresh_tokens
-                .revoke_family(existing.family_id, now, &audit)
-                .await?;
-            return Err(AppError::InvalidToken);
-        }
 
         let Some(user) = self.users.find_by_id(existing.user_id).await? else {
             let audit = ctx.build_audit_event(
@@ -412,60 +402,107 @@ impl AuthService {
         }
 
         let new_refresh = self.tokens.generate_refresh_token(now);
+        let access = self.tokens.issue_access_token(user.id, user.role, now)?;
+        let cmd = self.build_refresh_rotation_command(
+            &existing,
+            &user,
+            &new_refresh.token_hash,
+            new_refresh.expires_at,
+            access.jti,
+            now,
+            ctx,
+        );
+
+        match self.refresh_tokens.rotate_with_grace(cmd).await? {
+            RefreshRotationOutcome::Rotated | RefreshRotationOutcome::GraceAccepted { .. } => {
+                Ok(AuthTokensResponse {
+                    access_token: access.token,
+                    token_type: "Bearer".to_owned(),
+                    expires_in: access.expires_in_seconds,
+                    refresh_token: new_refresh.raw_token,
+                    user: to_user_dto(&user),
+                })
+            }
+            RefreshRotationOutcome::Expired | RefreshRotationOutcome::ReuseDetected => {
+                Err(AppError::InvalidToken)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_refresh_rotation_command(
+        &self,
+        existing: &RefreshTokenRecord,
+        user: &UserAccount,
+        new_token_hash: &str,
+        new_expires_at: DateTime<Utc>,
+        access_jti: Uuid,
+        now: DateTime<Utc>,
+        ctx: &RequestContext,
+    ) -> RotateOrGraceCommand {
         let new_record = RefreshTokenRecord {
             id: Uuid::now_v7(),
             user_id: user.id,
-            token_hash: new_refresh.token_hash,
+            token_hash: new_token_hash.to_owned(),
             family_id: existing.family_id,
             replaced_by_token_id: None,
-            expires_at: new_refresh.expires_at,
+            expires_at: new_expires_at,
             revoked_at: None,
             created_at: now,
         };
-        let new_token_id = new_record.id;
-        let access = self.tokens.issue_access_token(user.id, user.role, now)?;
-        let rotate_audit = ctx.build_audit_event(
-            Some(user.id),
-            AuditAction::AuthRefreshRotated,
-            AuditResourceType::RefreshToken,
-            Some(new_token_id),
-            None,
-            Some(json!({ "family_id": existing.family_id, "jti": access.jti })),
-            now,
-        );
-        self.refresh_tokens
-            .rotate(existing.id, new_record, now, &rotate_audit)
-            .await?;
+        let new_id = new_record.id;
+        let grace_seconds = i64::try_from(self.refresh_grace_seconds).unwrap_or(i64::MAX);
 
-        Ok(AuthTokensResponse {
-            access_token: access.token,
-            token_type: "Bearer".to_owned(),
-            expires_in: access.expires_in_seconds,
-            refresh_token: new_refresh.raw_token,
-            user: to_user_dto(&user),
-        })
-    }
-
-    async fn handle_refresh_reuse(
-        &self,
-        existing: &RefreshTokenRecord,
-        now: DateTime<Utc>,
-        ctx: &RequestContext,
-    ) -> Result<(), AppError> {
-        let audit = ctx.build_audit_event(
-            Some(existing.user_id),
-            AuditAction::AuthRefreshReuseDetected,
-            AuditResourceType::RefreshToken,
-            Some(existing.id),
-            None,
-            Some(json!({ "family_id": existing.family_id })),
+        RotateOrGraceCommand {
+            token_id: existing.id,
+            family_id: existing.family_id,
+            user_id: existing.user_id,
+            new_record,
             now,
-        );
-        let _ = self
-            .refresh_tokens
-            .revoke_reuse_incident(existing.family_id, existing.user_id, now, &audit)
-            .await?;
-        Ok(())
+            grace_seconds,
+            rotate_audit: ctx.build_audit_event(
+                Some(user.id),
+                AuditAction::AuthRefreshRotated,
+                AuditResourceType::RefreshToken,
+                Some(new_id),
+                None,
+                Some(json!({ "family_id": existing.family_id, "jti": access_jti })),
+                now,
+            ),
+            grace_audit: ctx.build_audit_event(
+                Some(user.id),
+                AuditAction::AuthRefreshGraceAccepted,
+                AuditResourceType::RefreshToken,
+                Some(new_id),
+                None,
+                Some(json!({
+                    "family_id": existing.family_id,
+                    "original_session_id": existing.id,
+                    "replacement_session_id": new_id,
+                    "grace_seconds": self.refresh_grace_seconds,
+                    "jti": access_jti,
+                })),
+                now,
+            ),
+            expired_audit: ctx.build_audit_event(
+                Some(existing.user_id),
+                AuditAction::AuthRefreshExpired,
+                AuditResourceType::RefreshToken,
+                Some(existing.id),
+                None,
+                Some(json!({ "family_id": existing.family_id })),
+                now,
+            ),
+            reuse_audit: ctx.build_audit_event(
+                Some(existing.user_id),
+                AuditAction::AuthRefreshReuseDetected,
+                AuditResourceType::RefreshToken,
+                Some(existing.id),
+                None,
+                Some(json!({ "family_id": existing.family_id })),
+                now,
+            ),
+        }
     }
 
     /// Révoque la session courante (`POST /api/v1/auth/logout`).
@@ -1147,6 +1184,71 @@ mod tests {
                 self.audit.push_all(&[audit])
             })
         }
+        fn rotate_with_grace(
+            &self,
+            cmd: RotateOrGraceCommand,
+        ) -> BoxFuture<'_, Result<RefreshRotationOutcome, AppError>> {
+            Box::pin(async move {
+                let mut guard = self
+                    .tokens
+                    .lock()
+                    .map_err(|e| AppError::Internal(e.to_string()))?;
+                let Some(idx) = guard.iter().position(|r| r.id == cmd.token_id) else {
+                    return Err(AppError::InvalidToken);
+                };
+                let existing = guard[idx].clone();
+
+                if existing.revoked_at.is_none() && existing.replaced_by_token_id.is_none() {
+                    if existing.expires_at <= cmd.now {
+                        for rec in guard.iter_mut() {
+                            if rec.family_id == cmd.family_id && rec.revoked_at.is_none() {
+                                rec.revoked_at = Some(cmd.now);
+                            }
+                        }
+                        self.audit.push_all(&[cmd.expired_audit])?;
+                        return Ok(RefreshRotationOutcome::Expired);
+                    }
+                    let new_id = cmd.new_record.id;
+                    guard[idx].revoked_at = Some(cmd.now);
+                    guard[idx].replaced_by_token_id = Some(new_id);
+                    guard.push(cmd.new_record);
+                    self.audit.push_all(&[cmd.rotate_audit])?;
+                    return Ok(RefreshRotationOutcome::Rotated);
+                }
+
+                if let (Some(revoked_at), Some(_)) =
+                    (existing.revoked_at, existing.replaced_by_token_id)
+                {
+                    let elapsed = cmd.now.signed_duration_since(revoked_at);
+                    let within_grace = cmd.grace_seconds > 0
+                        && existing.expires_at > cmd.now
+                        && elapsed >= Duration::zero()
+                        && elapsed <= Duration::seconds(cmd.grace_seconds);
+                    let family_has_active = guard.iter().any(|r| {
+                        r.family_id == cmd.family_id
+                            && r.revoked_at.is_none()
+                            && r.expires_at > cmd.now
+                    });
+                    if within_grace && family_has_active {
+                        guard.push(cmd.new_record);
+                        self.audit.push_all(&[cmd.grace_audit])?;
+                        return Ok(RefreshRotationOutcome::GraceAccepted {
+                            elapsed_seconds: elapsed.num_seconds(),
+                        });
+                    }
+                }
+
+                for rec in guard.iter_mut() {
+                    if (rec.family_id == cmd.family_id || rec.user_id == cmd.user_id)
+                        && rec.revoked_at.is_none()
+                    {
+                        rec.revoked_at = Some(cmd.now);
+                    }
+                }
+                self.audit.push_all(&[cmd.reuse_audit])?;
+                Ok(RefreshRotationOutcome::ReuseDetected)
+            })
+        }
         fn revoke_family(
             &self,
             family_id: Uuid,
@@ -1489,7 +1591,7 @@ mod tests {
 
     #[tokio::test]
     async fn refresh_rotation_reuse_revokes_entire_family() -> Result<(), AppError> {
-        let (svc, _clock, audit) = setup();
+        let (svc, clock, audit) = setup();
         let ctx = RequestContext::default();
         svc.create_initial_admin("Admin Zig", "admin@sunustock.sn", "StrongPass#2026")
             .await?;
@@ -1500,6 +1602,7 @@ mod tests {
         let second = svc.refresh(&first.refresh_token, &ctx).await?;
         assert_ne!(first.refresh_token, second.refresh_token);
 
+        clock.advance(Duration::seconds(16));
         assert_eq!(
             svc.refresh(&first.refresh_token, &ctx).await,
             Err(AppError::InvalidToken)
@@ -1514,6 +1617,76 @@ mod tests {
             .lock()
             .map_or_else(|_| vec![], |g| g.iter().map(AuditEvent::action).collect());
         assert!(actions.contains(&AuditAction::AuthRefreshReuseDetected));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn refresh_grace_window_accepts_concurrent_retry_without_revoking_family_and_denies_after_logout()
+    -> Result<(), AppError> {
+        let (svc, clock, audit) = setup();
+        let svc = svc.with_refresh_grace_seconds(15);
+        let ctx = RequestContext::default();
+        svc.create_initial_admin("Admin Zig", "admin@sunustock.sn", "StrongPass#2026")
+            .await?;
+
+        // 1. Rotation R1 -> R2 à t0
+        let first = svc
+            .login("admin@sunustock.sn", "StrongPass#2026", &ctx)
+            .await?;
+        let r2_a = svc.refresh(&first.refresh_token, &ctx).await?;
+
+        // 2. Rejeu concurrent de R1 à t0 + 10 s (dans la fenêtre de 15 s) -> toléré sans révocation
+        clock.advance(Duration::seconds(10));
+        let r2_b = svc.refresh(&first.refresh_token, &ctx).await?;
+        assert_ne!(r2_b.refresh_token, r2_a.refresh_token);
+
+        // 3. Rejeu de R1 exactement à la borne +15 s -> toléré
+        clock.advance(Duration::seconds(5));
+        let r2_c = svc.refresh(&first.refresh_token, &ctx).await?;
+        assert_ne!(r2_c.refresh_token, r2_b.refresh_token);
+
+        // 4. La famille est toujours valide : R2_a continue à tourner proprement
+        let r3 = svc.refresh(&r2_a.refresh_token, &ctx).await?;
+        assert_ne!(r3.refresh_token, r2_a.refresh_token);
+
+        let actions: Vec<AuditAction> = audit
+            .0
+            .lock()
+            .map_or_else(|_| vec![], |g| g.iter().map(AuditEvent::action).collect());
+        assert_eq!(
+            actions
+                .iter()
+                .filter(|a| **a == AuditAction::AuthRefreshGraceAccepted)
+                .count(),
+            2
+        );
+        assert!(
+            !actions.contains(&AuditAction::AuthRefreshReuseDetected),
+            "Aucune réutilisation suspecte ne doit être déclarée dans la fenêtre de grâce"
+        );
+
+        // 5. Réutilisation tardive à t0 + 16 s depuis la rotation initiale -> révocation globale
+        clock.advance(Duration::seconds(1));
+        assert_eq!(
+            svc.refresh(&first.refresh_token, &ctx).await,
+            Err(AppError::InvalidToken)
+        );
+        assert_eq!(
+            svc.refresh(&r3.refresh_token, &ctx).await,
+            Err(AppError::InvalidToken)
+        );
+
+        // 6. Logout révoque immédiatement la famille, même dans la fenêtre de grâce
+        let s1 = svc
+            .login("admin@sunustock.sn", "StrongPass#2026", &ctx)
+            .await?;
+        let s2 = svc.refresh(&s1.refresh_token, &ctx).await?;
+        svc.logout(None, Some(&s2.refresh_token), &ctx).await?;
+        clock.advance(Duration::seconds(2));
+        assert_eq!(
+            svc.refresh(&s1.refresh_token, &ctx).await,
+            Err(AppError::InvalidToken)
+        );
         Ok(())
     }
 

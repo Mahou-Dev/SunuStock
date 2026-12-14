@@ -19,6 +19,92 @@ use sunustock_shared::{
 };
 use uuid::Uuid;
 
+/// En-tête HTTP anti-CSRF exigé sur `/api/v1/auth/refresh` et `/api/v1/auth/logout`.
+pub const CSRF_HEADER_NAME: &str = "x-requested-with";
+
+/// Valide la protection anti-CSRF sur les opérations basées sur le cookie `HttpOnly`
+/// (`POST /api/v1/auth/refresh` et `POST /api/v1/auth/logout`).
+///
+/// 1. Exige un en-tête personnalisé `X-Requested-With` non vide (ASCII imprimable, `<= 64` car.).
+/// 2. Si l'en-tête `Origin` est présent (tout appel navigateur cross- ou same-origin), vérifie
+///    qu'il correspond à une origine configurée (`CORS_ALLOWED_ORIGINS`) ou à la même origine
+///    que l'en-tête `Host` (en `https` obligatoire lorsque `secure_cookies == true`).
+fn validate_auth_csrf(
+    headers: &HeaderMap,
+    allowed_origins: &[String],
+    secure_cookies: bool,
+) -> Result<(), ApiError> {
+    let custom_header = headers
+        .get(CSRF_HEADER_NAME)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_graphic()));
+
+    if custom_header.is_none() {
+        return Err(ApiError::forbidden_with_detail(
+            "Protection anti-CSRF : en-tête X-Requested-With requis.",
+        ));
+    }
+
+    let Some(origin_header) = headers.get(header::ORIGIN) else {
+        return Ok(());
+    };
+
+    let Ok(origin_raw) = origin_header.to_str() else {
+        return Err(ApiError::forbidden_with_detail(
+            "Protection anti-CSRF : en-tête Origin invalide.",
+        ));
+    };
+
+    let origin = origin_raw.trim().trim_end_matches('/');
+    if origin.is_empty() || origin.eq_ignore_ascii_case("null") {
+        return Err(ApiError::forbidden_with_detail(
+            "Protection anti-CSRF : origine nulle ou vide refusée.",
+        ));
+    }
+
+    let in_allowlist = allowed_origins
+        .iter()
+        .map(|entry| entry.trim().trim_end_matches('/'))
+        .any(|allowed| !allowed.is_empty() && allowed.eq_ignore_ascii_case(origin));
+    if in_allowlist {
+        return Ok(());
+    }
+
+    if is_same_origin_host(origin, headers, secure_cookies) {
+        return Ok(());
+    }
+
+    Err(ApiError::forbidden_with_detail(
+        "Protection anti-CSRF : origine non autorisée.",
+    ))
+}
+
+fn is_same_origin_host(origin: &str, headers: &HeaderMap, secure_cookies: bool) -> bool {
+    let Some((scheme, authority)) = origin.split_once("://") else {
+        return false;
+    };
+    let scheme_ok = if secure_cookies {
+        scheme.eq_ignore_ascii_case("https")
+    } else {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    };
+    if !scheme_ok
+        || authority.is_empty()
+        || authority.contains(['/', '?', '#'])
+        || authority.chars().any(char::is_whitespace)
+    {
+        return false;
+    }
+
+    headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|host| !host.is_empty())
+        .is_some_and(|host| authority.eq_ignore_ascii_case(host))
+}
+
 fn build_refresh_cookie(token: &str, max_age_seconds: u64, secure: bool) -> Option<HeaderValue> {
     let secure_attr = if secure { "; Secure" } else { "" };
     let value = format!(
@@ -105,7 +191,7 @@ pub async fn login_handler(
     ))
 }
 
-/// Rotation stricte du refresh token (`POST /api/v1/auth/refresh`).
+/// Rotation du refresh token avec fenêtre de grâce concurrente (`POST /api/v1/auth/refresh`).
 ///
 /// Lit le refresh token depuis le cookie `HttpOnly` `sunustock_refresh_token` ou le corps JSON.
 #[utoipa::path(
@@ -113,9 +199,14 @@ pub async fn login_handler(
     path = "/api/v1/auth/refresh",
     tag = "Auth",
     summary = "Renouvellement des jetons JWT",
-    description = "Effectue une rotation stricte du refresh token (cookie `HttpOnly` ou corps JSON). \
-                   Route publique avec détection de réutilisation révoquant toute la famille.",
+    description = "Effectue une rotation du refresh token (cookie `HttpOnly` ou corps JSON) avec \
+                   protection anti-CSRF (`X-Requested-With` obligatoire et contrôle `Origin`) et \
+                   fenêtre de grâce concurrente configurable (`AUTH_REFRESH_GRACE_SECONDS`, 10 à 30 s). \
+                   Route publique avec détection de réutilisation tardive révoquant toute la famille.",
     security(()),
+    params(
+        ("X-Requested-With" = String, Header, description = "En-tête anti-CSRF obligatoire (ex. `SunuStock`). Requis pour protéger les opérations basées sur le cookie `HttpOnly`.", example = "SunuStock")
+    ),
     request_body(
         content = RefreshRequest,
         description = "Optionnel si le cookie HttpOnly `sunustock_refresh_token` est envoyé",
@@ -134,7 +225,8 @@ pub async fn login_handler(
             )
         ),
         (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 401, description = "Refresh token invalide, expiré ou réutilisé (famille révoquée)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Refresh token invalide, expiré ou réutilisé hors fenêtre de grâce (famille révoquée)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Protection anti-CSRF : en-tête X-Requested-With manquant ou Origin non autorisé", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 415, description = "Content-Type application/json requis si corps non vide", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json"),
@@ -154,6 +246,11 @@ pub async fn refresh_handler(
     headers: HeaderMap,
     OptionalApiJson(payload): OptionalApiJson<RefreshRequest>,
 ) -> Result<Response, ApiError> {
+    validate_auth_csrf(
+        &headers,
+        state.cors_allowed_origins(),
+        state.secure_cookies(),
+    )?;
     let cookie_token = extract_refresh_cookie_from_headers(&headers);
     let body_token = payload.and_then(|req| req.refresh_token);
     let raw_token = cookie_token
@@ -178,9 +275,13 @@ pub async fn refresh_handler(
     path = "/api/v1/auth/logout",
     tag = "Auth",
     summary = "Déconnexion et révocation de session",
-    description = "Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON, \
+    description = "Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON \
+                   avec protection anti-CSRF (`X-Requested-With` obligatoire et contrôle `Origin`), \
                    et supprime le cookie client.",
     security((), ("bearer_auth" = [])),
+    params(
+        ("X-Requested-With" = String, Header, description = "En-tête anti-CSRF obligatoire (ex. `SunuStock`). Requis pour protéger les opérations basées sur le cookie `HttpOnly`.", example = "SunuStock")
+    ),
     request_body(
         content = LogoutRequest,
         description = "Refresh token à révoquer (optionnel si cookie ou Bearer)",
@@ -199,6 +300,7 @@ pub async fn refresh_handler(
         ),
         (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 401, description = "Aucun jeton valide fourni", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Protection anti-CSRF : en-tête X-Requested-With manquant ou Origin non autorisé", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 415, description = "Content-Type application/json requis si corps non vide", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json"),
@@ -217,6 +319,11 @@ pub async fn logout_handler(
     parts: Parts,
     OptionalApiJson(payload): OptionalApiJson<LogoutRequest>,
 ) -> Result<Response, ApiError> {
+    validate_auth_csrf(
+        &parts.headers,
+        state.cors_allowed_origins(),
+        state.secure_cookies(),
+    )?;
     let cookie_token = extract_refresh_cookie(&parts);
     let body_token = payload.and_then(|req| req.refresh_token);
     let raw_refresh = cookie_token.or(body_token);
@@ -526,4 +633,85 @@ fn extract_refresh_cookie_from_headers(headers: &HeaderMap) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refresh_cookie_attributes_respect_secure_flag() {
+        let dev = build_refresh_cookie("tok_123", 604_800, false);
+        let dev_str = dev.as_ref().and_then(|v| v.to_str().ok()).unwrap_or("");
+        assert_eq!(
+            dev_str,
+            "sunustock_refresh_token=tok_123; HttpOnly; SameSite=Strict; Path=/api/v1/auth; Max-Age=604800"
+        );
+
+        let prod = build_refresh_cookie("tok_123", 604_800, true);
+        let prod_str = prod.as_ref().and_then(|v| v.to_str().ok()).unwrap_or("");
+        assert_eq!(
+            prod_str,
+            "sunustock_refresh_token=tok_123; HttpOnly; SameSite=Strict; Path=/api/v1/auth; Max-Age=604800; Secure"
+        );
+    }
+
+    #[test]
+    fn csrf_guard_requires_custom_header_and_validates_origin() {
+        let allowed = vec!["http://localhost:8081".to_owned()];
+
+        // 1. En-tête manquant ou blanc -> 403
+        let empty = HeaderMap::new();
+        assert!(validate_auth_csrf(&empty, &allowed, false).is_err());
+
+        let mut blank_hdr = HeaderMap::new();
+        if let Ok(v) = HeaderValue::from_str("   ") {
+            blank_hdr.insert(CSRF_HEADER_NAME, v);
+        }
+        assert!(validate_auth_csrf(&blank_hdr, &allowed, false).is_err());
+
+        // 2. En-tête valide sans Origin (client API / CLI) -> OK
+        let mut cli = HeaderMap::new();
+        cli.insert(CSRF_HEADER_NAME, HeaderValue::from_static("SunuStock"));
+        assert!(validate_auth_csrf(&cli, &allowed, false).is_ok());
+
+        // 3. Origine autorisée -> OK
+        let mut allowed_orig = cli.clone();
+        allowed_orig.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://localhost:8081/"),
+        );
+        assert!(validate_auth_csrf(&allowed_orig, &allowed, false).is_ok());
+
+        // 4. Même origine que Host (dev http et prod https) -> OK ; prod http refusé
+        let mut same_http = cli.clone();
+        same_http.insert(header::HOST, HeaderValue::from_static("localhost:3000"));
+        same_http.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://localhost:3000"),
+        );
+        assert!(validate_auth_csrf(&same_http, &allowed, false).is_ok());
+        assert!(validate_auth_csrf(&same_http, &allowed, true).is_err());
+
+        let mut same_https = cli.clone();
+        same_https.insert(header::HOST, HeaderValue::from_static("app.exemple.sn"));
+        same_https.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://app.exemple.sn"),
+        );
+        assert!(validate_auth_csrf(&same_https, &allowed, true).is_ok());
+
+        // 5. Origine malveillante ou nulle -> 403
+        let mut evil = cli.clone();
+        evil.insert(header::HOST, HeaderValue::from_static("app.exemple.sn"));
+        evil.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://evil.example"),
+        );
+        assert!(validate_auth_csrf(&evil, &allowed, false).is_err());
+
+        let mut null_orig = cli;
+        null_orig.insert(header::ORIGIN, HeaderValue::from_static("null"));
+        assert!(validate_auth_csrf(&null_orig, &allowed, false).is_err());
+    }
 }

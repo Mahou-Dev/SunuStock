@@ -23,13 +23,13 @@ use sunustock_application::{
     RawMarginProjection, RawReorderDataset, RawSalesBucketRow, RawStockValueProjection,
     RawSummaryMetrics, RawTopProductRow, ReceivePurchaseOrderCommand, ReceiveTransferCommand,
     RecipientResolver, RecordAdjustmentCommand, RecordInventoryCountsCommand, RecordOutputCommand,
-    RefreshTokenRepository, ReorderForecastQuery, ResolvedRecipient, SalesSeriesQuery,
-    SettlePurchaseOrderCommand, StockLevelFilter, StockMovementPage, StockMovementQuery,
-    StockRepository, StockScope, StockService, StockUnitOfWork, StockValueQuery,
-    SummaryMetricsQuery, SupplierListQuery, SupplierPage, SupplierRepository, TopProductsQuery,
-    TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
-    UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
-    ValidatePurchaseOrderCommand, WarehouseAccessRepository,
+    RefreshRotationOutcome, RefreshTokenRepository, ReorderForecastQuery, ResolvedRecipient,
+    RotateOrGraceCommand, SalesSeriesQuery, SettlePurchaseOrderCommand, StockLevelFilter,
+    StockMovementPage, StockMovementQuery, StockRepository, StockScope, StockService,
+    StockUnitOfWork, StockValueQuery, SummaryMetricsQuery, SupplierListQuery, SupplierPage,
+    SupplierRepository, TopProductsQuery, TransferListFilter, TransferRepository,
+    UnavailablePaymentStatusProvider, UpdatePurchaseOrderCommand, UserRepository,
+    ValidateInventoryCommand, ValidatePurchaseOrderCommand, WarehouseAccessRepository,
 };
 use sunustock_domain::{
     AlertChannel, AlertId, AlertRule, AlertRuleId, AuditChainRow, AuditEvent, AuditEventId,
@@ -153,6 +153,12 @@ impl RefreshTokenRepository for NoopTokens {
         _: &AuditEvent,
     ) -> BoxFuture<'_, Result<(), AppError>> {
         Box::pin(async { Ok(()) })
+    }
+    fn rotate_with_grace(
+        &self,
+        _: RotateOrGraceCommand,
+    ) -> BoxFuture<'_, Result<RefreshRotationOutcome, AppError>> {
+        Box::pin(async { Ok(RefreshRotationOutcome::Rotated) })
     }
     fn revoke_family(
         &self,

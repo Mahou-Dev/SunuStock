@@ -787,6 +787,19 @@ async fn verify_http_auth_and_routing_errors(
     .await?;
     assert_problem_json(spec, s, &h, &b, StatusCode::FORBIDDEN, "403 seller users")?;
 
+    for auth_csrf_path in ["/api/v1/auth/refresh", "/api/v1/auth/logout"] {
+        let (s, h, b) =
+            send_probe(router, Method::POST, auth_csrf_path, None, None, Vec::new()).await?;
+        assert_problem_json(
+            spec,
+            s,
+            &h,
+            &b,
+            StatusCode::FORBIDDEN,
+            &format!("403 missing CSRF header {auth_csrf_path}"),
+        )?;
+    }
+
     let (s, h, b) = send_probe(
         router,
         Method::GET,
@@ -930,7 +943,7 @@ async fn verify_cors_headers(router: &Router) -> Result<(), Box<dyn std::error::
             .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
             .header(
                 header::ACCESS_CONTROL_REQUEST_HEADERS,
-                "authorization, content-type, idempotency-key",
+                "authorization, content-type, idempotency-key, x-requested-with",
             )
             .body(Body::empty())?,
     )
@@ -942,6 +955,7 @@ async fn verify_cors_headers(router: &Router) -> Result<(), Box<dyn std::error::
         .unwrap_or_default()
         .to_ascii_lowercase();
     assert!(allow_headers.contains("idempotency-key"));
+    assert!(allow_headers.contains("x-requested-with"));
     assert!(!allow_headers.contains("wave-signature"));
 
     let (s, h, _) = send_req(

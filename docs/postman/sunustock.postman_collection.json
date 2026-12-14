@@ -113,8 +113,15 @@
               },
               "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
             },
-            "description": "Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON, et supprime le cookie client.",
-            "header": [],
+            "description": "Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON avec protection anti-CSRF (`X-Requested-With` obligatoire et contrôle `Origin`), et supprime le cookie client.",
+            "header": [
+              {
+                "description": "En-tête anti-CSRF obligatoire (ex. `SunuStock`). Requis pour protéger les opérations basées sur le cookie `HttpOnly`.",
+                "disabled": false,
+                "key": "X-Requested-With",
+                "value": "SunuStock"
+              }
+            ],
             "method": "POST",
             "url": {
               "host": [
@@ -186,8 +193,15 @@
               },
               "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
             },
-            "description": "Effectue une rotation stricte du refresh token (cookie `HttpOnly` ou corps JSON). Route publique avec détection de réutilisation révoquant toute la famille.",
-            "header": [],
+            "description": "Effectue une rotation du refresh token (cookie `HttpOnly` ou corps JSON) avec protection anti-CSRF (`X-Requested-With` obligatoire et contrôle `Origin`) et fenêtre de grâce concurrente configurable (`AUTH_REFRESH_GRACE_SECONDS`, 10 à 30 s). Route publique avec détection de réutilisation tardive révoquant toute la famille.",
+            "header": [
+              {
+                "description": "En-tête anti-CSRF obligatoire (ex. `SunuStock`). Requis pour protéger les opérations basées sur le cookie `HttpOnly`.",
+                "disabled": false,
+                "key": "X-Requested-With",
+                "value": "SunuStock"
+              }
+            ],
             "method": "POST",
             "url": {
               "host": [

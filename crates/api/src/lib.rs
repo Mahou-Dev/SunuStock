@@ -41,7 +41,7 @@ use sunustock_application::{
     AlertService, AnalyticsService, AppError, AuditService, AuthService, CatalogService,
     HealthService, PurchasingService, ReportService, StockService, SupplierPaymentService,
 };
-use sunustock_infrastructure::{AppConfig, AppEnv};
+use sunustock_infrastructure::AppConfig;
 use sunustock_shared::{HealthResponse, ReadinessResponse};
 use tower_governor::errors::GovernorError;
 use tower_governor::key_extractor::KeyExtractor;
@@ -85,7 +85,7 @@ impl SecurityHttpConfig {
             auth_rate_limit_per_second: config.auth_rate_limit_per_second,
             auth_rate_limit_burst: config.auth_rate_limit_burst,
             refresh_ttl_seconds: config.jwt_refresh_ttl_seconds,
-            secure_cookies: config.app_env == AppEnv::Production || config.tls_cert_path.is_some(),
+            secure_cookies: config.cookie_secure,
             openapi_enabled: config.openapi_enabled,
             openapi_server_url: config.openapi_server_url.clone(),
         }
@@ -249,6 +249,12 @@ impl AppState {
     pub const fn secure_cookies(&self) -> bool {
         self.security.secure_cookies
     }
+
+    /// Origines CORS explicitement autorisées par la configuration HTTP.
+    #[must_use]
+    pub fn cors_allowed_origins(&self) -> &[String] {
+        &self.security.cors_allowed_origins
+    }
 }
 
 /// Extracteur d'IP client pour `tower_governor` (compatible TCP réel, reverse-proxy et `oneshot`).
@@ -308,6 +314,7 @@ fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
             header::CONTENT_TYPE,
             header::ACCEPT,
             HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static("x-requested-with"),
         ])
         .expose_headers([
             header::RETRY_AFTER,

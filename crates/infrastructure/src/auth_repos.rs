@@ -5,7 +5,10 @@ use crate::audit_repos::{AuditWriteFaultHook, AuditedTx};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use std::str::FromStr;
-use sunustock_application::{AppError, NewUserRecord, RefreshTokenRepository, UserRepository};
+use sunustock_application::{
+    AppError, NewUserRecord, RefreshRotationOutcome, RefreshTokenRepository, RotateOrGraceCommand,
+    UserRepository,
+};
 use sunustock_domain::{
     AuditEvent, BoxFuture, Email, RefreshTokenRecord, Role, UserAccount, UserId,
 };
@@ -517,6 +520,82 @@ impl PgRefreshTokenRepository {
     }
 }
 
+async fn lock_refresh_family(
+    conn: &mut sqlx::PgConnection,
+    family_id: Uuid,
+) -> Result<(), AppError> {
+    let lock_key = format!("sunustock.refresh_family.{family_id}");
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        lock_key
+    )
+    .execute(conn)
+    .await
+    .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(())
+}
+
+async fn insert_refresh_token_tx(
+    conn: &mut sqlx::PgConnection,
+    record: &RefreshTokenRecord,
+) -> Result<(), AppError> {
+    sqlx::query!(
+        r#"
+        INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        "#,
+        record.id,
+        record.user_id.as_uuid(),
+        record.token_hash,
+        record.family_id,
+        record.expires_at,
+        record.created_at
+    )
+    .execute(conn)
+    .await
+    .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(())
+}
+
+async fn handle_active_token_rotation(
+    tx: &mut AuditedTx<'_>,
+    cmd: RotateOrGraceCommand,
+    is_expired: bool,
+) -> Result<RefreshRotationOutcome, AppError> {
+    if is_expired {
+        sqlx::query!(
+            r#"
+            UPDATE refresh_tokens
+            SET revoked_at = $2
+            WHERE family_id = $1 AND revoked_at IS NULL
+            "#,
+            cmd.family_id,
+            cmd.now
+        )
+        .execute(tx.conn())
+        .await
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+        return Ok(RefreshRotationOutcome::Expired);
+    }
+
+    insert_refresh_token_tx(tx.conn(), &cmd.new_record).await?;
+    sqlx::query!(
+        r#"
+        UPDATE refresh_tokens
+        SET revoked_at = $2,
+            replaced_by_token_id = $3
+        WHERE id = $1
+        "#,
+        cmd.token_id,
+        cmd.now,
+        cmd.new_record.id
+    )
+    .execute(tx.conn())
+    .await
+    .map_err(|err| AppError::Internal(err.to_string()))?;
+    Ok(RefreshRotationOutcome::Rotated)
+}
+
 impl RefreshTokenRepository for PgRefreshTokenRepository {
     fn find_by_hash(
         &self,
@@ -568,22 +647,7 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
         Box::pin(async move {
             let mut tx =
                 AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
-
-            sqlx::query!(
-                r#"
-                INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6)
-                "#,
-                new_record.id,
-                new_record.user_id.as_uuid(),
-                new_record.token_hash,
-                new_record.family_id,
-                new_record.expires_at,
-                new_record.created_at
-            )
-            .execute(tx.conn())
-            .await
-            .map_err(|err| AppError::Internal(err.to_string()))?;
+            insert_refresh_token_tx(tx.conn(), &new_record).await?;
 
             let updated = sqlx::query!(
                 r#"
@@ -608,6 +672,100 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
         })
     }
 
+    fn rotate_with_grace(
+        &self,
+        cmd: RotateOrGraceCommand,
+    ) -> BoxFuture<'_, Result<RefreshRotationOutcome, AppError>> {
+        Box::pin(async move {
+            let mut tx =
+                AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
+            lock_refresh_family(tx.conn(), cmd.family_id).await?;
+
+            let row = sqlx::query!(
+                r#"
+                SELECT
+                    id,
+                    user_id,
+                    family_id,
+                    replaced_by_token_id,
+                    expires_at,
+                    revoked_at
+                FROM refresh_tokens
+                WHERE id = $1
+                FOR UPDATE
+                "#,
+                cmd.token_id
+            )
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(|err| AppError::Internal(err.to_string()))?
+            .ok_or(AppError::InvalidToken)?;
+
+            if row.revoked_at.is_none() && row.replaced_by_token_id.is_none() {
+                let is_expired = row.expires_at <= cmd.now;
+                let audit = if is_expired {
+                    cmd.expired_audit.clone()
+                } else {
+                    cmd.rotate_audit.clone()
+                };
+                let outcome = handle_active_token_rotation(&mut tx, cmd, is_expired).await?;
+                tx.commit_with_audit(&[audit]).await?;
+                return Ok(outcome);
+            }
+
+            if let (Some(revoked_at), Some(_)) = (row.revoked_at, row.replaced_by_token_id) {
+                let elapsed = cmd.now.signed_duration_since(revoked_at);
+                let within_window = cmd.grace_seconds > 0
+                    && row.expires_at > cmd.now
+                    && elapsed >= chrono::Duration::zero()
+                    && elapsed <= chrono::Duration::seconds(cmd.grace_seconds);
+                if within_window {
+                    let has_active = sqlx::query_scalar!(
+                        r#"
+                        SELECT EXISTS(
+                            SELECT 1
+                            FROM refresh_tokens
+                            WHERE family_id = $1
+                              AND revoked_at IS NULL
+                              AND expires_at > $2
+                        ) AS "has_active!"
+                        "#,
+                        row.family_id,
+                        cmd.now
+                    )
+                    .fetch_one(tx.conn())
+                    .await
+                    .map_err(|err| AppError::Internal(err.to_string()))?;
+
+                    if has_active {
+                        insert_refresh_token_tx(tx.conn(), &cmd.new_record).await?;
+                        tx.commit_with_audit(&[cmd.grace_audit]).await?;
+                        return Ok(RefreshRotationOutcome::GraceAccepted {
+                            elapsed_seconds: elapsed.num_seconds(),
+                        });
+                    }
+                }
+            }
+
+            sqlx::query!(
+                r#"
+                UPDATE refresh_tokens
+                SET revoked_at = $3
+                WHERE (family_id = $1 OR user_id = $2) AND revoked_at IS NULL
+                "#,
+                row.family_id,
+                row.user_id,
+                cmd.now
+            )
+            .execute(tx.conn())
+            .await
+            .map_err(|err| AppError::Internal(err.to_string()))?;
+
+            tx.commit_with_audit(&[cmd.reuse_audit]).await?;
+            Ok(RefreshRotationOutcome::ReuseDetected)
+        })
+    }
+
     fn revoke_family(
         &self,
         family_id: Uuid,
@@ -618,6 +776,7 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
         Box::pin(async move {
             let mut tx =
                 AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
+            lock_refresh_family(tx.conn(), family_id).await?;
             let res = sqlx::query!(
                 r#"
                 UPDATE refresh_tokens
@@ -647,6 +806,7 @@ impl RefreshTokenRepository for PgRefreshTokenRepository {
         Box::pin(async move {
             let mut tx =
                 AuditedTx::begin_with_fault_hook(&self.pool, self.audit_fault_hook.clone()).await?;
+            lock_refresh_family(tx.conn(), family_id).await?;
             let res = sqlx::query!(
                 r#"
                 UPDATE refresh_tokens

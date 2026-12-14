@@ -8135,8 +8135,16 @@ paths:
       x-required-permission: public
   /api/v1/auth/logout:
     post:
-      description: Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON, et supprime le cookie client.
+      description: Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON avec protection anti-CSRF (`X-Requested-With` obligatoire et contrôle `Origin`), et supprime le cookie client.
       operationId: logout_handler
+      parameters:
+      - description: En-tête anti-CSRF obligatoire (ex. `SunuStock`). Requis pour protéger les opérations basées sur le cookie `HttpOnly`.
+        example: SunuStock
+        in: header
+        name: X-Requested-With
+        required: true
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -8182,6 +8190,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           description: Aucun jeton valide fourni
+        '403':
+          content:
+            application/problem+json:
+              example:
+                detail: Permissions insuffisantes pour effectuer cette action.
+                instance: /api/v1/auth/logout
+                status: 403
+                title: Forbidden
+                type: https://sunustock.sn/problems/forbidden
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: 'Protection anti-CSRF : en-tête X-Requested-With manquant ou Origin non autorisé'
         '413':
           content:
             application/problem+json:
@@ -8316,8 +8336,16 @@ paths:
       x-required-permission: authenticated
   /api/v1/auth/refresh:
     post:
-      description: Effectue une rotation stricte du refresh token (cookie `HttpOnly` ou corps JSON). Route publique avec détection de réutilisation révoquant toute la famille.
+      description: Effectue une rotation du refresh token (cookie `HttpOnly` ou corps JSON) avec protection anti-CSRF (`X-Requested-With` obligatoire et contrôle `Origin`) et fenêtre de grâce concurrente configurable (`AUTH_REFRESH_GRACE_SECONDS`, 10 à 30 s). Route publique avec détection de réutilisation tardive révoquant toute la famille.
       operationId: refresh_handler
+      parameters:
+      - description: En-tête anti-CSRF obligatoire (ex. `SunuStock`). Requis pour protéger les opérations basées sur le cookie `HttpOnly`.
+        example: SunuStock
+        in: header
+        name: X-Requested-With
+        required: true
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
@@ -8380,7 +8408,19 @@ paths:
                 type: https://sunustock.sn/problems/unauthorized
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          description: Refresh token invalide, expiré ou réutilisé (famille révoquée)
+          description: Refresh token invalide, expiré ou réutilisé hors fenêtre de grâce (famille révoquée)
+        '403':
+          content:
+            application/problem+json:
+              example:
+                detail: Permissions insuffisantes pour effectuer cette action.
+                instance: /api/v1/auth/refresh
+                status: 403
+                title: Forbidden
+                type: https://sunustock.sn/problems/forbidden
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: 'Protection anti-CSRF : en-tête X-Requested-With manquant ou Origin non autorisé'
         '413':
           content:
             application/problem+json:

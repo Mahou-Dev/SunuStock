@@ -4,6 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use sunustock_application::{
+    DEFAULT_REFRESH_GRACE_SECONDS, MAX_REFRESH_GRACE_SECONDS, MIN_REFRESH_GRACE_SECONDS,
+};
 use sunustock_domain::{
     CompanyProfile, DEFAULT_MAX_CONCURRENT_REPORTS, DEFAULT_MAX_PDF_ROWS, DEFAULT_MAX_XLSX_ROWS,
 };
@@ -235,6 +238,10 @@ pub struct AppConfig {
     pub worker_payment_reconcile_min_age_secs: i64,
     /// Origines CORS explicitement autorisées (séparées par virgules dans `CORS_ALLOWED_ORIGINS`).
     pub cors_allowed_origins: Vec<String>,
+    /// Active l'attribut `Secure` sur le cookie refresh `HttpOnly` (`COOKIE_SECURE`, `true` obligatoire en prod).
+    pub cookie_secure: bool,
+    /// Fenêtre de grâce concurrente (secondes, `10..=30`) sur rotation du refresh token (`AUTH_REFRESH_GRACE_SECONDS`).
+    pub auth_refresh_grace_seconds: u64,
     /// Cadence de rechargement du rate-limiter `/auth/*` (requêtes/seconde).
     pub auth_rate_limit_per_second: u64,
     /// Rafale maximale autorisée par IP sur `/auth/*`.
@@ -290,6 +297,11 @@ impl fmt::Debug for AppConfig {
             )
             .field("openapi_enabled", &self.openapi_enabled)
             .field("openapi_server_url", &self.openapi_server_url)
+            .field("cookie_secure", &self.cookie_secure)
+            .field(
+                "auth_refresh_grace_seconds",
+                &self.auth_refresh_grace_seconds,
+            )
             .finish_non_exhaustive()
     }
 }
@@ -326,8 +338,7 @@ impl AppConfig {
         };
         let notif = parse_notification_and_worker_settings(vars)?;
         let wave = parse_wave_settings(vars, app_env)?;
-        let (cors_allowed_origins, auth_rate_limit_per_second, auth_rate_limit_burst) =
-            parse_http_security_settings(vars)?;
+        let http_sec = parse_http_security_settings(vars, app_env, tls_cert_path.is_some())?;
         let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
         let report_cfg = parse_report_settings(vars)?;
         let (openapi_enabled, openapi_server_url) = parse_openapi_settings(vars, app_env)?;
@@ -378,9 +389,11 @@ impl AppConfig {
             wave_webhook_rate_limit_burst: wave.webhook_rate_limit_burst,
             worker_payment_reconcile_poll_secs: wave.worker_payment_reconcile_poll_secs,
             worker_payment_reconcile_min_age_secs: wave.worker_payment_reconcile_min_age_secs,
-            cors_allowed_origins,
-            auth_rate_limit_per_second,
-            auth_rate_limit_burst,
+            cors_allowed_origins: http_sec.cors_allowed_origins,
+            cookie_secure: http_sec.cookie_secure,
+            auth_refresh_grace_seconds: http_sec.auth_refresh_grace_seconds,
+            auth_rate_limit_per_second: http_sec.auth_rate_limit_per_second,
+            auth_rate_limit_burst: http_sec.auth_rate_limit_burst,
             media_root,
             company_profile: report_cfg.company_profile,
             report_max_pdf_rows: report_cfg.max_pdf_rows,
@@ -702,9 +715,19 @@ fn parse_report_settings(vars: &HashMap<String, String>) -> Result<ReportSetting
     })
 }
 
+struct HttpSecuritySettings {
+    cors_allowed_origins: Vec<String>,
+    cookie_secure: bool,
+    auth_refresh_grace_seconds: u64,
+    auth_rate_limit_per_second: u64,
+    auth_rate_limit_burst: u32,
+}
+
 fn parse_http_security_settings(
     vars: &HashMap<String, String>,
-) -> Result<(Vec<String>, u64, u32), ConfigError> {
+    app_env: AppEnv,
+    has_tls: bool,
+) -> Result<HttpSecuritySettings, ConfigError> {
     let cors_allowed_origins: Vec<String> = get_opt(vars, "CORS_ALLOWED_ORIGINS")
         .unwrap_or("http://localhost:8081")
         .split(',')
@@ -712,6 +735,31 @@ fn parse_http_security_settings(
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned)
         .collect();
+
+    let default_cookie_secure = app_env == AppEnv::Production || has_tls;
+    let cookie_secure = parse_bool_or_default(vars, "COOKIE_SECURE", default_cookie_secure)?;
+    if app_env == AppEnv::Production && !cookie_secure {
+        return Err(ConfigError::InvalidValue {
+            var: "COOKIE_SECURE",
+            reason: "COOKIE_SECURE=false est interdit lorsque APP_ENV=production".to_owned(),
+        });
+    }
+
+    let auth_refresh_grace_seconds = parse_or_default::<u64>(
+        vars,
+        "AUTH_REFRESH_GRACE_SECONDS",
+        DEFAULT_REFRESH_GRACE_SECONDS,
+    )?;
+    if !(MIN_REFRESH_GRACE_SECONDS..=MAX_REFRESH_GRACE_SECONDS)
+        .contains(&auth_refresh_grace_seconds)
+    {
+        return Err(ConfigError::InvalidValue {
+            var: "AUTH_REFRESH_GRACE_SECONDS",
+            reason: format!(
+                "doit être compris entre {MIN_REFRESH_GRACE_SECONDS} et {MAX_REFRESH_GRACE_SECONDS} secondes"
+            ),
+        });
+    }
 
     let auth_rate_limit_per_second =
         parse_or_default::<u64>(vars, "AUTH_RATE_LIMIT_PER_SECOND", 6)?;
@@ -723,11 +771,13 @@ fn parse_http_security_settings(
         });
     }
 
-    Ok((
+    Ok(HttpSecuritySettings {
         cors_allowed_origins,
+        cookie_secure,
+        auth_refresh_grace_seconds,
         auth_rate_limit_per_second,
         auth_rate_limit_burst,
-    ))
+    })
 }
 
 struct NotificationAndWorkerSettings {
@@ -929,24 +979,30 @@ where
     }
 }
 
+fn parse_bool_or_default(
+    vars: &HashMap<String, String>,
+    key: &'static str,
+    default: bool,
+) -> Result<bool, ConfigError> {
+    match get_opt(vars, key) {
+        Some(raw) => match raw.to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "oui" => Ok(true),
+            "false" | "0" | "no" | "non" => Ok(false),
+            _ => Err(ConfigError::InvalidValue {
+                var: key,
+                reason: format!("booléen invalide '{raw}' (attendu : true/false ou 1/0)"),
+            }),
+        },
+        None => Ok(default),
+    }
+}
+
 fn parse_openapi_settings(
     vars: &HashMap<String, String>,
     app_env: AppEnv,
 ) -> Result<(bool, Option<String>), ConfigError> {
     let default_enabled = app_env != AppEnv::Production;
-    let enabled = match get_opt(vars, "OPENAPI_ENABLED") {
-        Some(raw) => match raw.to_ascii_lowercase().as_str() {
-            "true" | "1" | "yes" | "oui" => true,
-            "false" | "0" | "no" | "non" => false,
-            _ => {
-                return Err(ConfigError::InvalidValue {
-                    var: "OPENAPI_ENABLED",
-                    reason: format!("booléen invalide '{raw}' (attendu : true/false ou 1/0)"),
-                });
-            }
-        },
-        None => default_enabled,
-    };
+    let enabled = parse_bool_or_default(vars, "OPENAPI_ENABLED", default_enabled)?;
 
     let server_url = match get_opt(vars, "OPENAPI_SERVER_URL") {
         Some(raw) => {
@@ -1254,6 +1310,55 @@ mod tests {
                 ..
             })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn cookie_secure_and_refresh_grace_settings_validate_strictly() -> Result<(), ConfigError> {
+        // Défauts développement
+        let dev_cfg = AppConfig::from_map(&valid_vars())?;
+        assert!(!dev_cfg.cookie_secure);
+        assert_eq!(dev_cfg.auth_refresh_grace_seconds, 15);
+
+        // Surcharge dev COOKIE_SECURE=true + bornes 10..=30
+        let mut dev_override = valid_vars();
+        dev_override.insert("COOKIE_SECURE".to_owned(), "true".to_owned());
+        dev_override.insert("AUTH_REFRESH_GRACE_SECONDS".to_owned(), "10".to_owned());
+        let ov_cfg = AppConfig::from_map(&dev_override)?;
+        assert!(ov_cfg.cookie_secure);
+        assert_eq!(ov_cfg.auth_refresh_grace_seconds, 10);
+
+        dev_override.insert("AUTH_REFRESH_GRACE_SECONDS".to_owned(), "30".to_owned());
+        let ov_max = AppConfig::from_map(&dev_override)?;
+        assert_eq!(ov_max.auth_refresh_grace_seconds, 30);
+
+        // Défaut production = COOKIE_SECURE=true ; COOKIE_SECURE=false refusé en prod
+        let mut prod_vars = valid_vars();
+        prod_vars.insert("APP_ENV".to_owned(), "production".to_owned());
+        let prod_cfg = AppConfig::from_map(&prod_vars)?;
+        assert!(prod_cfg.cookie_secure);
+
+        prod_vars.insert("COOKIE_SECURE".to_owned(), "false".to_owned());
+        assert!(matches!(
+            AppConfig::from_map(&prod_vars),
+            Err(ConfigError::InvalidValue {
+                var: "COOKIE_SECURE",
+                ..
+            })
+        ));
+
+        // Hors bornes 10..=30 -> InvalidValue
+        for invalid in ["0", "9", "31"] {
+            let mut bad_grace = valid_vars();
+            bad_grace.insert("AUTH_REFRESH_GRACE_SECONDS".to_owned(), invalid.to_owned());
+            assert!(matches!(
+                AppConfig::from_map(&bad_grace),
+                Err(ConfigError::InvalidValue {
+                    var: "AUTH_REFRESH_GRACE_SECONDS",
+                    ..
+                })
+            ));
+        }
         Ok(())
     }
 }

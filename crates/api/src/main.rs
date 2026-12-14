@@ -108,7 +108,8 @@ fn build_auth_service(
         Arc::new(Argon2PasswordHasher::owasp_default()),
         tokens,
         Arc::new(SystemClock),
-    ))
+    )
+    .with_refresh_grace_seconds(config.auth_refresh_grace_seconds))
 }
 
 fn build_catalog_service(pool: &PgPool, config: &AppConfig) -> CatalogService {

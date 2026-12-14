@@ -1,7 +1,7 @@
 # SunuStock — Matrice de Couverture d'Audit & Non-Répudiation (`RG-24`)
 
-> **Branches** : `feature/audit` (P9), `feature/alerts` (P10), `feature/reports` (P12), `feature/supplier-payments` (P13) · **Migrations** : `20261207104500_audit_consolidation`, `20261207121005_alerts_consolidation`, `20261208071000_supplier_payments_consolidation`  
-> **Catalogue typé** : `AuditAction` (79 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
+> **Branches** : `feature/audit` (P9), `feature/alerts` (P10), `feature/reports` (P12), `feature/supplier-payments` (P13), `feature/auth-session-hardening` (P15) · **Migrations** : `20261207104500_audit_consolidation`, `20261207121005_alerts_consolidation`, `20261208071000_supplier_payments_consolidation`  
+> **Catalogue typé** : `AuditAction` (80 actions canoniques `dot.case` — zéro chaîne libre autorisée) dans [crates/domain/src/audit.rs](../crates/domain/src/audit.rs)
 
 ---
 
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. Tableau exhaustif des actions auditées (79 actions × modules × tests)
+## 2. Tableau exhaustif des actions auditées (80 actions × modules × tests)
 
 | # | Action canonique (`AuditAction`) | Module | Ressource | Même TX (atomique) | `before_state` / `after_state` | Preuve / Test automatisé |
 | :---: | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -34,10 +34,11 @@
 | 4 | `auth.login.locked` | Auth (P5) | `user` | Autonome (aucune mutation DB) | `after`: `locked_until` | `auth_rbac::lockout_*` |
 | 5 | `auth.account.locked` | Auth (P5) | `user` | Oui (`update_login_state`, même TX que `auth.login.failed`) | `after`: `failed_attempts`, `locked_until` | `auth_rbac::lockout_*` |
 | 6 | `auth.password.rehashed` | Auth / PQ | `user` | Oui (`update_password`) | `before`: `algorithm` · `after`: `algorithm` | `crypto_agility::transparent_argon2id_password_rehash_*` |
-| 7 | `auth.refresh.rotated` | Auth (P5) | `refresh_token` | Oui (`rotate`) | `after`: `family_id` | `auth_rbac::full_auth_lifecycle_*` |
+| 7 | `auth.refresh.rotated` | Auth (P5) | `refresh_token` | Oui (`rotate_with_grace`) | `after`: `family_id`, `jti` | `auth_rbac::full_auth_lifecycle_*`, `auth_rbac::concurrent_refresh_within_grace_*` |
+| 7b | `auth.refresh.grace_accepted` | Auth (P15) | `refresh_token` | Oui (`rotate_with_grace`, `pg_advisory_xact_lock`) | `after`: `family_id`, `original_session_id`, `replacement_session_id`, `grace_seconds` | `auth_rbac::concurrent_refresh_within_grace_*`, `auth_service::tests::refresh_grace_window_*` |
 | 8 | `auth.refresh.invalid` | Auth (P5) | `refresh_token` | Autonome (aucune mutation DB) | `after`: `reason` | `auth_rbac::full_auth_lifecycle_*` |
-| 9 | `auth.refresh.expired` | Auth (P5) | `refresh_token` | Autonome (aucune mutation DB) | `after`: `family_id`, `expires_at` | `application::auth_service::tests` |
-| 10 | `auth.refresh.reuse_detected` | Auth (P5) | `refresh_token` | Oui (`revoke_reuse_incident`) | `after`: `family_id`, `user_id`, `sessions_revoked` | `auth_rbac::full_auth_lifecycle_*` |
+| 9 | `auth.refresh.expired` | Auth (P5) | `refresh_token` | Oui (`rotate_with_grace`) | `after`: `family_id` | `application::auth_service::tests` |
+| 10 | `auth.refresh.reuse_detected` | Auth (P5) | `refresh_token` | Oui (`rotate_with_grace` / `revoke_reuse_incident`) | `after`: `family_id` | `auth_rbac::full_auth_lifecycle_*`, `auth_rbac::concurrent_refresh_within_grace_*` |
 | 11 | `auth.logout` | Auth (P5) | `refresh_token` | Oui (`revoke_family`) | `after`: `family_id`, `sessions_revoked` | `auth_rbac::full_auth_lifecycle_*` |
 | 12 | `auth.password.changed` | Auth (P5) | `user` | Oui (`update_password` + révocation sessions) | `after`: `self_service: true`, `sessions_revoked` | `auth_rbac::lockout_change_password_*` |
 | 13 | `auth.password.change_failed` | Auth (P5) | `user` | Autonome (aucune mutation DB) | `after`: `reason: "invalid_current_password"` | `auth_rbac::lockout_change_password_*` |
