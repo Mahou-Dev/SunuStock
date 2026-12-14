@@ -40,7 +40,7 @@ pub use catalog::{
     CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto, CategoryTreeResponse,
     CreateCategoryRequest, CreateProductRequest, PhotoUploadForm, ProductDto, ProductListResponse,
     ProductPhotoResponse, ProductsQueryParams, UpdateCategoryRequest, UpdateProductRequest,
-    WarehouseFilterQuery,
+    WarehouseDto, WarehouseFilterQuery, WarehouseListResponse,
 };
 pub use payments::{
     DisputePaymentRequest, InitiatePaymentRequest, PaymentHistoryResponse,

@@ -470,6 +470,45 @@ pub struct ProductsQueryParams {
     pub cursor: Option<String>,
 }
 
+/// Représentation publique d'un dépôt / point de vente (`GET /api/v1/warehouses`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WarehouseDto {
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "01930000-0000-7000-8100-000000000001")
+    )]
+    pub id: Uuid,
+    /// Code unique du dépôt (`DEP-...`).
+    #[cfg_attr(feature = "openapi", schema(example = "DEP-CTR-01"))]
+    pub code: String,
+    /// Nom lisible du point de vente ou entrepôt.
+    #[cfg_attr(feature = "openapi", schema(example = "Boutique Centre Ziguinchor"))]
+    pub name: String,
+    /// Type de site (`main_store` ou `warehouse`).
+    #[cfg_attr(feature = "openapi", schema(example = "main_store"))]
+    pub warehouse_type: String,
+    /// Adresse physique optionnelle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Avenue Émile Badiane, Ziguinchor")
+    )]
+    pub address: Option<String>,
+    /// Statut actif du dépôt.
+    #[cfg_attr(feature = "openapi", schema(example = true))]
+    pub is_active: bool,
+}
+
+/// Liste des dépôts accessibles à l'utilisateur authentifié (`GET /api/v1/warehouses`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WarehouseListResponse {
+    pub items: Vec<WarehouseDto>,
+    #[cfg_attr(feature = "openapi", schema(example = 2))]
+    pub total: usize,
+}
+
 /// Paramètre de requête optionnel `warehouse_id` pour le détail / scan EAN-13.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]

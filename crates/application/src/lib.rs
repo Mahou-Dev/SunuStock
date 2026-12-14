@@ -85,7 +85,7 @@ pub use ports::{
     TransferListFilter, TransferRepository, UnavailablePaymentStatusProvider,
     UpdatePurchaseOrderCommand, UserRepository, ValidateInventoryCommand,
     ValidatePurchaseOrderCommand, VerifiedWaveWebhookEvent, VersionedCiphertext,
-    WarehouseAccessRepository, WebhookVerificationError,
+    WarehouseAccessRepository, WarehouseSummary, WebhookVerificationError,
 };
 pub use purchasing_service::{
     ListPurchaseOrdersParams, ListSuppliersParams, PurchasingService, to_supplier_dto,

@@ -5319,6 +5319,57 @@ components:
       required:
       - expected_version
       type: object
+    WarehouseDto:
+      description: Représentation publique d'un dépôt / point de vente (`GET /api/v1/warehouses`).
+      properties:
+        address:
+          description: Adresse physique optionnelle.
+          example: Avenue Émile Badiane, Ziguinchor
+          type:
+          - string
+          - 'null'
+        code:
+          description: Code unique du dépôt (`DEP-...`).
+          example: DEP-CTR-01
+          type: string
+        id:
+          example: 01930000-0000-7000-8100-000000000001
+          format: uuid
+          type: string
+        is_active:
+          description: Statut actif du dépôt.
+          example: true
+          type: boolean
+        name:
+          description: Nom lisible du point de vente ou entrepôt.
+          example: Boutique Centre Ziguinchor
+          type: string
+        warehouse_type:
+          description: Type de site (`main_store` ou `warehouse`).
+          example: main_store
+          type: string
+      required:
+      - id
+      - code
+      - name
+      - warehouse_type
+      - is_active
+      type: object
+    WarehouseListResponse:
+      description: Liste des dépôts accessibles à l'utilisateur authentifié (`GET /api/v1/warehouses`).
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/WarehouseDto'
+          type: array
+        total:
+          example: 2
+          minimum: 0
+          type: integer
+      required:
+      - items
+      - total
+      type: object
     WaveWebhookAckResponse:
       description: Accusé de réception neutre retourné au serveur webhook Wave (`POST /api/v1/webhooks/wave`).
       properties:
@@ -17189,6 +17240,48 @@ paths:
       x-allowed-roles:
       - admin
       x-required-permission: users:manage
+  /api/v1/warehouses:
+    get:
+      description: 'Retourne les dépôts actifs accessibles à l''utilisateur : tous les dépôts actifs pour un Administrateur, ou uniquement les dépôts explicitement affectés dans `user_warehouses` (*fail-closed*, `RG-23`) pour un Gestionnaire de stock ou un Vendeur.'
+      operationId: list_warehouses_handler
+      responses:
+        '200':
+          content:
+            application/json:
+              example:
+                items:
+                - address: Avenue Émile Badiane, Ziguinchor
+                  code: DEP-CTR-01
+                  id: 01930000-0000-7000-8100-000000000001
+                  is_active: true
+                  name: Boutique Centre Ziguinchor
+                  warehouse_type: main_store
+                total: 2
+              schema:
+                $ref: '#/components/schemas/WarehouseListResponse'
+          description: Dépôts actifs accessibles à l'utilisateur connecté
+        '401':
+          content:
+            application/problem+json:
+              example:
+                detail: Jeton d'authentification manquant ou expiré.
+                instance: /api/v1/warehouses
+                status: 401
+                title: Unauthorized
+                type: https://sunustock.sn/problems/unauthorized
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          description: Non authentifié
+      security:
+      - bearer_auth: []
+      summary: Liste des dépôts accessibles
+      tags:
+      - Administration
+      x-allowed-roles:
+      - admin
+      - stock_manager
+      - seller
+      x-required-permission: authenticated
   /api/v1/webhooks/wave:
     post:
       description: Endpoint serveur-à-serveur authentifié uniquement par `Wave-Signature` (`HMAC-SHA256` temps constant + anti-rejeu temporel). Plafond 64 Kio et limitation de débit IP. Le schéma du corps reste marqué **format à valider sur la documentation officielle Wave**.

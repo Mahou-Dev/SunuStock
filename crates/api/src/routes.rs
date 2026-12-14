@@ -776,10 +776,22 @@ pub fn build_api_routes(
     let analytics_router = build_analytics_scope(&mut entries);
     let report_router = build_report_scope(&mut entries);
 
+    let mut warehouses = ScopedRouter::new("/api/v1/warehouses", &mut entries);
+    warehouses.get(
+        "/",
+        catalog_handlers::list_warehouses_handler,
+        RouteMeta {
+            tag: "Administration",
+            access: RouteAccess::AuthenticatedAnyRole,
+        },
+    );
+    let warehouses_router = with_problem_fallbacks(warehouses.finish());
+
     let combined = with_problem_fallbacks(
         root_router
             .nest("/api/v1/auth", auth_router)
             .nest("/api/v1/users", user_router)
+            .nest("/api/v1/warehouses", warehouses_router)
             .nest("/api/v1/categories", category_router)
             .nest("/api/v1/products", product_router)
             .nest("/api/v1/suppliers", supplier_router)

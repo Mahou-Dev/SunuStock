@@ -32,8 +32,8 @@ use sunustock_shared::{
     TransferLineInput, TransferListResponse, TrendPointDto, UpdateAlertRuleRequest,
     UpdateCategoryRequest, UpdateProductRequest, UpdatePurchaseOrderRequest, UpdateSupplierRequest,
     UpdateUserRoleRequest, UpdateUserStatusRequest, UserDto, UserListResponse,
-    ValidateInventoryRequest, ValidatePurchaseOrderRequest, WaveWebhookAckResponse,
-    WaveWebhookPayloadDataDto, WaveWebhookPayloadDto,
+    ValidateInventoryRequest, ValidatePurchaseOrderRequest, WarehouseDto, WarehouseListResponse,
+    WaveWebhookAckResponse, WaveWebhookPayloadDataDto, WaveWebhookPayloadDto,
 };
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::openapi::{RefOr, Schema, ServerBuilder, Tag};
@@ -493,6 +493,7 @@ fn synthesize_object(schema: &Value, schemas: &Map<String, Value>, depth: u8) ->
         catalog_handlers::upload_product_photo_handler,
         catalog_handlers::get_product_photo_handler,
         catalog_handlers::delete_product_photo_handler,
+        catalog_handlers::list_warehouses_handler,
         purchasing_handlers::list_suppliers_handler,
         purchasing_handlers::create_supplier_handler,
         purchasing_handlers::get_supplier_handler,
@@ -588,6 +589,8 @@ fn synthesize_object(schema: &Value, schemas: &Map<String, Value>, depth: u8) ->
         ProductListResponse,
         ProductPhotoResponse,
         PhotoUploadForm,
+        WarehouseDto,
+        WarehouseListResponse,
         SupplierDto,
         CreateSupplierRequest,
         UpdateSupplierRequest,

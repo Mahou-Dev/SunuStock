@@ -3492,6 +3492,25 @@
           }
         },
         {
+          "name": "Liste des dépôts accessibles",
+          "request": {
+            "description": "Retourne les dépôts actifs accessibles à l'utilisateur : tous les dépôts actifs pour un Administrateur, ou uniquement les dépôts explicitement affectés dans `user_warehouses` (*fail-closed*, `RG-23`) pour un Gestionnaire de stock ou un Vendeur.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "warehouses"
+              ],
+              "raw": "{{base_url}}/api/v1/warehouses"
+            }
+          }
+        },
+        {
           "name": "Sonde de vivacité",
           "request": {
             "auth": {

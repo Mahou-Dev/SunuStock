@@ -24,7 +24,8 @@ use sunustock_domain::{
 use sunustock_shared::{
     CategoryDeletionResponse, CategoryDto, CategoryTreeNodeDto, CategoryTreeResponse,
     CreateCategoryRequest, CreateProductRequest, ProductDto, ProductListResponse,
-    ProductPhotoResponse, UpdateCategoryRequest, UpdateProductRequest,
+    ProductPhotoResponse, UpdateCategoryRequest, UpdateProductRequest, WarehouseDto,
+    WarehouseListResponse,
 };
 use uuid::Uuid;
 
@@ -188,6 +189,37 @@ impl CatalogService {
             .collect();
 
         Ok(CategoryTreeResponse { items })
+    }
+
+    /// Retourne les dépôts actifs accessibles à l'utilisateur connecté (`RG-23`, *fail-closed*).
+    ///
+    /// - `Admin` : tous les dépôts actifs non archivés ;
+    /// - `StockManager` et `Seller` : uniquement leurs dépôts explicitement affectés dans `user_warehouses`.
+    pub async fn list_accessible_warehouses(
+        &self,
+        principal: &AuthenticatedPrincipal,
+    ) -> Result<WarehouseListResponse, AppError> {
+        let summaries = match principal.role {
+            Role::Admin => self.warehouse_access.list_active_warehouses().await?,
+            Role::StockManager | Role::Seller => {
+                self.warehouse_access
+                    .list_assigned_warehouse_summaries(principal.user_id)
+                    .await?
+            }
+        };
+        let items: Vec<WarehouseDto> = summaries
+            .into_iter()
+            .map(|w| WarehouseDto {
+                id: w.id.as_uuid(),
+                code: w.code,
+                name: w.name,
+                warehouse_type: w.warehouse_type,
+                address: w.address,
+                is_active: w.is_active,
+            })
+            .collect();
+        let total = items.len();
+        Ok(WarehouseListResponse { items, total })
     }
 
     /// Retourne le détail d'une catégorie active.
@@ -1474,6 +1506,7 @@ mod tests {
 
     #[derive(Default)]
     struct InMemWarehouseAccess {
+        all_active: Mutex<Vec<crate::catalog_ports::WarehouseSummary>>,
         by_user: Mutex<HashMap<UserId, Vec<WarehouseId>>>,
     }
 
@@ -1488,6 +1521,42 @@ mod tests {
                     .lock()
                     .map_err(|_| AppError::Internal("lock".to_owned()))?;
                 Ok(guard.get(&user_id).cloned().unwrap_or_default())
+            })
+        }
+
+        fn list_active_warehouses(
+            &self,
+        ) -> BoxFuture<'_, Result<Vec<crate::catalog_ports::WarehouseSummary>, AppError>> {
+            Box::pin(async move {
+                let guard = self
+                    .all_active
+                    .lock()
+                    .map_err(|_| AppError::Internal("lock".to_owned()))?;
+                Ok(guard.clone())
+            })
+        }
+
+        fn list_assigned_warehouse_summaries(
+            &self,
+            user_id: UserId,
+        ) -> BoxFuture<'_, Result<Vec<crate::catalog_ports::WarehouseSummary>, AppError>> {
+            Box::pin(async move {
+                let ids = {
+                    let guard = self
+                        .by_user
+                        .lock()
+                        .map_err(|_| AppError::Internal("lock".to_owned()))?;
+                    guard.get(&user_id).cloned().unwrap_or_default()
+                };
+                let all = self
+                    .all_active
+                    .lock()
+                    .map_err(|_| AppError::Internal("lock".to_owned()))?;
+                Ok(all
+                    .iter()
+                    .filter(|w| ids.contains(&w.id))
+                    .cloned()
+                    .collect())
             })
         }
     }
@@ -1934,6 +2003,75 @@ mod tests {
         // Audit complet écrit
         let audit_count = fx.audit.entries.lock().map_or(0, |g| g.len());
         assert!(audit_count >= 5);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn list_accessible_warehouses_enforces_admin_and_fail_closed_scopes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let fx = make_fixture();
+        let admin = principal(Role::Admin)?;
+        let manager = principal(Role::StockManager)?;
+        let seller = principal(Role::Seller)?;
+
+        let wh_a = crate::catalog_ports::WarehouseSummary {
+            id: WarehouseId::from_uuid(Uuid::now_v7()),
+            code: "DEP-CTR-01".to_owned(),
+            name: "Boutique Centre".to_owned(),
+            warehouse_type: "main_store".to_owned(),
+            address: Some("Ziguinchor Centre".to_owned()),
+            is_active: true,
+        };
+        let wh_b = crate::catalog_ports::WarehouseSummary {
+            id: WarehouseId::from_uuid(Uuid::now_v7()),
+            code: "DEP-BOU-02".to_owned(),
+            name: "Entrepôt Boucotte".to_owned(),
+            warehouse_type: "warehouse".to_owned(),
+            address: None,
+            is_active: true,
+        };
+
+        {
+            let mut all = fx
+                .wh
+                .all_active
+                .lock()
+                .map_err(|_| AppError::Internal("lock".to_owned()))?;
+            all.push(wh_a.clone());
+            all.push(wh_b.clone());
+        }
+
+        // Sans affectation, Gestionnaire et Vendeur reçoivent [] (fail-closed)
+        assert_eq!(
+            fx.service.list_accessible_warehouses(&manager).await?.total,
+            0
+        );
+        assert_eq!(
+            fx.service.list_accessible_warehouses(&seller).await?.total,
+            0
+        );
+
+        // L'Admin voit tous les dépôts actifs
+        let admin_list = fx.service.list_accessible_warehouses(&admin).await?;
+        assert_eq!(admin_list.total, 2);
+
+        // Après affectation, chacun ne voit que ses dépôts
+        {
+            let mut map = fx
+                .wh
+                .by_user
+                .lock()
+                .map_err(|_| AppError::Internal("lock".to_owned()))?;
+            map.insert(manager.user_id, vec![wh_b.id]);
+            map.insert(seller.user_id, vec![wh_a.id]);
+        }
+        let mgr_list = fx.service.list_accessible_warehouses(&manager).await?;
+        assert_eq!(mgr_list.total, 1);
+        assert_eq!(mgr_list.items[0].code, "DEP-BOU-02");
+
+        let seller_list = fx.service.list_accessible_warehouses(&seller).await?;
+        assert_eq!(seller_list.total, 1);
+        assert_eq!(seller_list.items[0].code, "DEP-CTR-01");
         Ok(())
     }
 }
