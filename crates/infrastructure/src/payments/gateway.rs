@@ -1074,6 +1074,80 @@ mod tests {
         let report = gw.get_status(None, req.payment_id).await?;
         assert_eq!(report.status, GatewayPaymentStatus::Succeeded);
         assert_eq!(report.wave_reference, Some(r1.wave_reference));
+
+        let orphan_id = PaymentId::new();
+        gw.seed_remote_orphan(
+            orphan_id,
+            PaymentReference::parse("wave_orphan_test_1")?,
+            250_000,
+            GatewayPaymentStatus::Processing,
+        );
+        let rep_orphan = gw.get_status(None, orphan_id).await?;
+        assert_eq!(rep_orphan.status, GatewayPaymentStatus::Processing);
+        assert_eq!(rep_orphan.amount_centimes, Some(250_000));
+        assert_eq!(gw.mode_name(), "mock");
+        Ok(())
+    }
+
+    #[test]
+    fn build_gateway_from_config_handles_mock_and_sandbox_and_redacts_secrets()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base = HashMap::from([
+            (
+                "DATABASE_URL".to_owned(),
+                "postgres://sunustock:pass@localhost:5432/sunustock".to_owned(),
+            ),
+            (
+                "JWT_SECRET".to_owned(),
+                "sunustock-dev-secret-key-at-least-32-chars".to_owned(),
+            ),
+        ]);
+        let mock_cfg = AppConfig::from_map(&base)?;
+        let mock_gw = build_payment_gateway_from_config(&mock_cfg)?;
+        assert_eq!(mock_gw.mode_name(), "mock");
+        assert!(mock_gw.is_simulated());
+
+        let mut sbx_vars = base;
+        sbx_vars.insert("WAVE_GATEWAY_MODE".to_owned(), "sandbox".to_owned());
+        sbx_vars.insert("WAVE_API_URL".to_owned(), "https://api.wave.com".to_owned());
+        sbx_vars.insert(
+            "WAVE_API_KEY".to_owned(),
+            "wave_sandbox_secret_api_key_xyz".to_owned(),
+        );
+        sbx_vars.insert(
+            "WAVE_WEBHOOK_SECRET".to_owned(),
+            "wave_sandbox_secret_hmac_xyz_123456".to_owned(),
+        );
+        let sbx_cfg = AppConfig::from_map(&sbx_vars)?;
+        let sbx_gw = build_payment_gateway_from_config(&sbx_cfg)?;
+        assert_eq!(sbx_gw.mode_name(), "sandbox");
+        assert!(sbx_gw.is_simulated());
+
+        let dbg_cfg = WaveSandboxConfig {
+            api_url: "https://api.wave.com".to_owned(),
+            api_key: "secret_api_should_not_leak".to_owned(),
+            webhook_secret: "secret_hmac_should_not_leak".to_owned(),
+            webhook_tolerance_secs: 300,
+            http_timeout_ms: 1_000,
+            max_retries: 2,
+        };
+        let dbg_str = format!("{dbg_cfg:?}");
+        assert!(!dbg_str.contains("secret_api_should_not_leak"));
+        assert!(!dbg_str.contains("secret_hmac_should_not_leak"));
+        let direct = WaveSandboxGateway::new(dbg_cfg)?;
+        let gw_dbg = format!("{direct:?}");
+        assert!(!gw_dbg.contains("secret_api_should_not_leak"));
+        assert!(!gw_dbg.contains("secret_hmac_should_not_leak"));
+
+        // Variantes de parse_wave_status_report et extract_wave_error_fields
+        let arr_rep =
+            parse_wave_status_report(r#"[{"id":"pt-arr","status":"processing","amount":"5000"}]"#)?;
+        assert_eq!(arr_rep.amount_centimes, Some(500_000));
+        let empty_rep = parse_wave_status_report(r#"{"items":[]}"#)?;
+        assert_eq!(empty_rep.status, GatewayPaymentStatus::NotFound);
+        let (code, msg) = extract_wave_error_fields("plain text error", StatusCode::BAD_REQUEST);
+        assert_eq!(code, "http_400");
+        assert_ne!(msg, "");
         Ok(())
     }
 }
