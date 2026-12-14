@@ -31,7 +31,9 @@ use uuid::Uuid;
 #[utoipa::path(
     post,
     path = "/api/v1/stock/sales",
-    tag = "stock",
+    tag = "Stock",
+    summary = "Enregistrement d'une vente comptoir (FEFO)",
+    description = "Décrémente le stock selon l'ordre FEFO (Date de péremption la plus proche d'abord, lots non expirés), calcule remises (<= 10 % pour `Seller`) et écrit dans `outbox_events`. Supporte `Idempotency-Key`. Exige `sale.create`.",
     security(("bearer_auth" = [])),
     params(
         ("Idempotency-Key" = Option<String>, Header, description = "Clé d'idempotence optionnelle (1..=128 car. ASCII) évitant tout double décrément sur retry ou sync offline PWA")
@@ -39,11 +41,14 @@ use uuid::Uuid;
     request_body = CreateSaleRequest,
     responses(
         (status = 201, description = "Vente enregistrée et stock décrémenté (FEFO)", body = SaleDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Dépôt non affecté au Vendeur ou remise > 10 %", body = ProblemDetails),
-        (status = 404, description = "Produit ou dépôt introuvable", body = ProblemDetails),
-        (status = 409, description = "Stock valide insuffisant, produit archivé ou conflit Idempotency-Key", body = ProblemDetails),
-        (status = 422, description = "Erreur de validation", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Dépôt non affecté au Vendeur ou remise > 10 %", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Produit ou dépôt introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Stock valide insuffisant, produit archivé ou conflit Idempotency-Key", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Erreur de validation", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn create_sale_handler(
@@ -65,7 +70,9 @@ pub async fn create_sale_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/stock/outputs",
-    tag = "stock",
+    tag = "Stock",
+    summary = "Sortie de stock hors vente (casse, vol, avarie)",
+    description = "Enregistre une sortie définitive avec motif obligatoire, allocation FEFO et événement d'outbox. Supporte `Idempotency-Key`. Exige `stock.loss_and_adjustment`.",
     security(("bearer_auth" = [])),
     params(
         ("Idempotency-Key" = Option<String>, Header, description = "Clé d'idempotence optionnelle (1..=128 car. ASCII)")
@@ -73,11 +80,14 @@ pub async fn create_sale_handler(
     request_body = RecordStockOutputRequest,
     responses(
         (status = 201, description = "Sortie casse/vol enregistrée", body = StockMutationResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Produit ou dépôt introuvable", body = ProblemDetails),
-        (status = 409, description = "Stock insuffisant, produit archivé ou conflit Idempotency-Key", body = ProblemDetails),
-        (status = 422, description = "Motif/commentaire manquant ou données invalides", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Produit ou dépôt introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Stock insuffisant, produit archivé ou conflit Idempotency-Key", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Motif/commentaire manquant ou données invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn record_stock_output_handler(
@@ -99,16 +109,21 @@ pub async fn record_stock_output_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/stock/adjustments",
-    tag = "stock",
+    tag = "Stock",
+    summary = "Ajustement manuel de stock (+ / -)",
+    description = "Applique une correction signée sur un produit/dépôt/lot avec motif obligatoire et trace `audit_log`. Exige `stock.loss_and_adjustment`.",
     security(("bearer_auth" = [])),
     request_body = RecordStockAdjustmentRequest,
     responses(
         (status = 201, description = "Ajustement enregistré", body = StockMutationResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Produit, dépôt ou lot introuvable", body = ProblemDetails),
-        (status = 409, description = "Stock insuffisant ou produit archivé", body = ProblemDetails),
-        (status = 422, description = "Delta nul, motif trop court ou lot manquant", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Produit, dépôt ou lot introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Stock insuffisant ou produit archivé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Delta nul, motif trop court ou lot manquant", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn record_stock_adjustment_handler(
@@ -128,14 +143,17 @@ pub async fn record_stock_adjustment_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/stock/levels",
-    tag = "stock",
+    tag = "Stock",
+    summary = "Niveaux de stock par produit, dépôt et lot",
+    description = "Retourne les niveaux courants, le statut unifié (`normal`, `low`, `out_of_stock`) et les lots. Le CUMP est omis pour `Seller` ; filtrage dépôt cloisonné. Exige `stock.read`.",
     security(("bearer_auth" = [])),
     params(StockLevelsQueryParams),
     responses(
         (status = 200, description = "Niveaux de stock (CUMP masqué pour le Vendeur)", body = StockLevelListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Dépôt non affecté au Vendeur", body = ProblemDetails),
-        (status = 422, description = "Statut de stock invalide", body = ProblemDetails)
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Dépôt non affecté au Vendeur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Statut de stock invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_stock_levels_handler(
@@ -162,14 +180,17 @@ pub async fn list_stock_levels_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/stock/movements",
-    tag = "stock",
+    tag = "Stock",
+    summary = "Grand livre paginé des mouvements de stock",
+    description = "Consulte l'historique immuable (append-only) des mouvements filtrés par dépôt, produit, type et période avec pagination curseur. Exige `stock.movements_read` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     params(StockMovementsQueryParams),
     responses(
         (status = 200, description = "Historique paginé des mouvements", body = StockMovementListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 422, description = "Paramètres ou curseur invalides", body = ProblemDetails)
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètres ou curseur invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_stock_movements_handler(
@@ -204,14 +225,17 @@ pub async fn list_stock_movements_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/transfers",
-    tag = "transfers",
+    tag = "Stock",
+    summary = "Liste des transferts inter-dépôts",
+    description = "Filtre les transferts (`in_transit`, `received`, `cancelled`) avec pagination curseur. Exige `stock.transfer`.",
     security(("bearer_auth" = [])),
     params(TransfersQueryParams),
     responses(
         (status = 200, description = "Liste des transferts", body = TransferListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 422, description = "Filtre statut invalide", body = ProblemDetails)
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Filtre statut invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_transfers_handler(
@@ -236,16 +260,21 @@ pub async fn list_transfers_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/transfers",
-    tag = "transfers",
+    tag = "Stock",
+    summary = "Création d'un transfert inter-dépôts (`in_transit`)",
+    description = "Débite le dépôt source selon l'ordre ADR-0004 avec allocation FEFO et place la marchandise en transit. Exige `stock.transfer`.",
     security(("bearer_auth" = [])),
     request_body = CreateTransferRequest,
     responses(
         (status = 201, description = "Transfert créé au statut in_transit (stock débité de la source)", body = TransferDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Dépôt ou produit introuvable", body = ProblemDetails),
-        (status = 409, description = "Stock source insuffisant ou produit archivé", body = ProblemDetails),
-        (status = 422, description = "Dépôts identiques ou lignes invalides", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Dépôt ou produit introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Stock source insuffisant ou produit archivé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Dépôts identiques ou lignes invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn create_transfer_handler(
@@ -265,16 +294,22 @@ pub async fn create_transfer_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/transfers/{id}/receive",
-    tag = "transfers",
+    tag = "Stock",
+    summary = "Réception d'un transfert inter-dépôts",
+    description = "Crédite le dépôt destination avec conservation des lots et numéros de péremption. Corps JSON optionnel. Exige `stock.transfer`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du transfert")),
     request_body = ReceiveTransferRequest,
     responses(
         (status = 200, description = "Transfert réceptionné (stock crédité en destination, lot conservé)", body = TransferDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Transfert introuvable", body = ProblemDetails),
-        (status = 409, description = "Transition illégale (transfert déjà reçu ou annulé)", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Transfert introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Transition illégale (transfert déjà reçu ou annulé)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis si corps non vide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn receive_transfer_handler(
@@ -296,17 +331,22 @@ pub async fn receive_transfer_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/transfers/{id}/cancel",
-    tag = "transfers",
+    tag = "Stock",
+    summary = "Annulation d'un transfert en transit",
+    description = "Réintègre les lots au dépôt source avec motif obligatoire (>= 5 car.). Exige `stock.transfer`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du transfert")),
     request_body = CancelTransferRequest,
     responses(
         (status = 200, description = "Transfert annulé et marchandise réintégrée au dépôt source", body = TransferDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Transfert introuvable", body = ProblemDetails),
-        (status = 409, description = "Transition illégale (transfert déjà reçu ou annulé)", body = ProblemDetails),
-        (status = 422, description = "Motif d'annulation trop court (< 5 car.)", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Transfert introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Transition illégale (transfert déjà reçu ou annulé)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Motif d'annulation trop court (< 5 car.)", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn cancel_transfer_handler(
@@ -331,15 +371,21 @@ pub async fn cancel_transfer_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/inventories",
-    tag = "inventories",
+    tag = "Stock",
+    summary = "Ouverture d'une session d'inventaire physique",
+    description = "Ouvre une session d'inventaire sur un dépôt (unicité d'une session active par dépôt). Exige `stock.loss_and_adjustment`.",
     security(("bearer_auth" = [])),
     request_body = CreateInventorySessionRequest,
     responses(
         (status = 201, description = "Session d'inventaire ouverte", body = InventorySessionDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Dépôt introuvable", body = ProblemDetails),
-        (status = 409, description = "Une session d'inventaire est déjà active sur ce dépôt", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Dépôt introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Une session d'inventaire est déjà active sur ce dépôt", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn create_inventory_handler(
@@ -356,17 +402,22 @@ pub async fn create_inventory_handler(
 #[utoipa::path(
     put,
     path = "/api/v1/inventories/{id}/counts",
-    tag = "inventories",
+    tag = "Stock",
+    summary = "Saisie des comptages physiques d'inventaire",
+    description = "Enregistre les quantités comptées et calcule les écarts valorisés au CUMP. Exige `stock.loss_and_adjustment`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de la session d'inventaire")),
     request_body = RecordInventoryCountsRequest,
     responses(
         (status = 200, description = "Comptages enregistrés et écarts valorisés calculés", body = InventorySessionDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Session ou produit introuvable", body = ProblemDetails),
-        (status = 409, description = "Session déjà validée/annulée ou produit archivé", body = ProblemDetails),
-        (status = 422, description = "Quantités négatives ou lot invalide", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Session ou produit introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Session déjà validée/annulée ou produit archivé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Quantités négatives ou lot invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn record_inventory_counts_handler(
@@ -387,16 +438,22 @@ pub async fn record_inventory_counts_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/inventories/{id}/validate",
-    tag = "inventories",
+    tag = "Stock",
+    summary = "Validation atomique d'une session d'inventaire",
+    description = "Génère tous les mouvements d'ajustement de stock dans une transaction unique, met à jour les niveaux et écrit `audit_log`. Corps JSON optionnel. Exige `stock.loss_and_adjustment`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de la session d'inventaire")),
     request_body = ValidateInventoryRequest,
     responses(
         (status = 200, description = "Inventaire validé et mouvements d'ajustement créés dans une transaction unique", body = InventorySessionDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Session introuvable", body = ProblemDetails),
-        (status = 409, description = "Session vide ou transition illégale", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Session introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Session vide ou transition illégale", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis si corps non vide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn validate_inventory_handler(
@@ -418,17 +475,22 @@ pub async fn validate_inventory_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/inventories/{id}/cancel",
-    tag = "inventories",
+    tag = "Stock",
+    summary = "Annulation d'une session d'inventaire",
+    description = "Annule une session encore ouverte sans modifier le stock (motif obligatoire >= 5 car.). Exige `stock.loss_and_adjustment`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de la session d'inventaire")),
     request_body = CancelInventoryRequest,
     responses(
         (status = 200, description = "Session d'inventaire annulée", body = InventorySessionDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Session introuvable", body = ProblemDetails),
-        (status = 409, description = "Session déjà validée ou annulée", body = ProblemDetails),
-        (status = 422, description = "Motif d'annulation trop court", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Session introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Session déjà validée ou annulée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Motif d'annulation trop court", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn cancel_inventory_handler(
@@ -449,14 +511,17 @@ pub async fn cancel_inventory_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/inventories/{id}",
-    tag = "inventories",
+    tag = "Stock",
+    summary = "Détail d'une session d'inventaire",
+    description = "Retourne la session d'inventaire, les lignes comptées et la valorisation des écarts au CUMP. Exige `stock.loss_and_adjustment`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de la session d'inventaire")),
     responses(
         (status = 200, description = "Détail de la session d'inventaire et écarts valorisés", body = InventorySessionDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Session introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Session introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_inventory_handler(

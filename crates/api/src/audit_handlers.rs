@@ -30,14 +30,18 @@ use uuid::Uuid;
 #[utoipa::path(
     get,
     path = "/api/v1/audit",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Journal d'audit immuable (paginé)",
+    description = "Liste les événements du journal d'audit chaîné SHA-256 par curseur keyset. \
+                   La consultation est elle-même enregistrée dans `audit_log`. Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(AuditListQueryParams),
     responses(
-        (status = 200, description = "Page d'entrées d'audit (consultation elle-même auditée)", body = AuditListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails)
+        (status = 200, description = "Page d'entrées d'audit", body = AuditListResponse),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_audit_events_handler(
@@ -66,14 +70,17 @@ pub async fn list_audit_events_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/audit/{id}",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Détail d'une entrée d'audit",
+    description = "Retourne l'événement complet avec les champs différentiels uniquement (champs sensibles expurgés). Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'entrée d'audit")),
     responses(
         (status = 200, description = "Entrée d'audit détaillée avec champs modifiés uniquement", body = AuditEntryDetailDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 404, description = "Entrée d'audit introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Entrée d'audit introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_audit_event_detail_handler(
@@ -93,14 +100,17 @@ pub async fn get_audit_event_detail_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/audit/verify",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Vérification cryptographique de la chaîne d'audit",
+    description = "Recalcule en Rust les empreintes SHA-256 chaînées par lots avec reprise par curseur et détecte toute altération. Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(AuditVerifyQueryParams),
     responses(
-        (status = 200, description = "Rapport d'intégrité (status = ok | corrupted, première anomalie éventuelle et curseur de reprise)", body = AuditVerifyResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 422, description = "Paramètres de plage ou bornes invalides", body = ProblemDetails)
+        (status = 200, description = "Rapport d'intégrité (`status = ok | corrupted`)", body = AuditVerifyResponse),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètres de plage ou bornes invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn verify_audit_chain_handler(
@@ -126,14 +136,26 @@ pub async fn verify_audit_chain_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/audit/export.csv",
-    tag = "audit",
+    tag = "Audit",
+    summary = "Export CSV streaming du journal d'audit",
+    description = "Diffuse les événements d'audit filtrés au format CSV UTF-8 protégé contre l'injection de formules. L'export est lui-même audité. Exige `audit.read` (`Admin`).",
     security(("bearer_auth" = [])),
     params(AuditExportQueryParams),
     responses(
-        (status = 200, description = "Flux CSV (UTF-8, RFC 4180, cellules protégées contre l'injection de formules), lui-même audité", content_type = "text/csv; charset=utf-8", body = String),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 422, description = "Paramètre de filtre invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Flux CSV (UTF-8, RFC 4180, cellules protégées contre l'injection de formules)",
+            content_type = "text/csv; charset=utf-8",
+            body = String,
+            headers(
+                ("Content-Disposition" = String, description = "Nom de fichier serveur (`attachment; filename=\"sunustock-audit-...csv\"`)"),
+                ("Cache-Control" = String, description = "Directive `no-store`")
+            )
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre de filtre invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn export_audit_csv_handler(

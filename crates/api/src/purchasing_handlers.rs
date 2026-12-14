@@ -29,14 +29,17 @@ use uuid::Uuid;
 #[utoipa::path(
     get,
     path = "/api/v1/suppliers",
-    tag = "suppliers",
+    tag = "Approvisionnement",
+    summary = "Liste paginée des fournisseurs",
+    description = "Recherche plein texte `pg_trgm` des fournisseurs avec pagination curseur. Exige `supplier.read` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     params(SuppliersQueryParams),
     responses(
         (status = 200, description = "Liste paginée des fournisseurs", body = SupplierListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 422, description = "Paramètres invalides", body = ProblemDetails)
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètres invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_suppliers_handler(
@@ -58,15 +61,20 @@ pub async fn list_suppliers_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/suppliers",
-    tag = "suppliers",
+    tag = "Approvisionnement",
+    summary = "Création d'un fournisseur",
+    description = "Crée une fiche fournisseur (code, délai moyen, téléphone Mobile Money `+221` E.164 optionnel). Exige `supplier.write`.",
     security(("bearer_auth" = [])),
     request_body = CreateSupplierRequest,
     responses(
         (status = 201, description = "Fournisseur créé", body = SupplierDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 409, description = "Code fournisseur déjà existant", body = ProblemDetails),
-        (status = 422, description = "Validation échouée", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Code fournisseur déjà existant", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Validation échouée", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn create_supplier_handler(
@@ -86,14 +94,17 @@ pub async fn create_supplier_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/suppliers/{id}",
-    tag = "suppliers",
+    tag = "Approvisionnement",
+    summary = "Fiche détaillée d'un fournisseur",
+    description = "Consulte un fournisseur par UUID. Exige `supplier.read` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du fournisseur")),
     responses(
         (status = 200, description = "Détail du fournisseur", body = SupplierDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Fournisseur introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Fournisseur introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_supplier_handler(
@@ -112,17 +123,22 @@ pub async fn get_supplier_handler(
 #[utoipa::path(
     patch,
     path = "/api/v1/suppliers/{id}",
-    tag = "suppliers",
+    tag = "Approvisionnement",
+    summary = "Mise à jour d'un fournisseur",
+    description = "Met à jour la fiche fournisseur ; tout changement de numéro Mobile Money `wave_phone` est audité (`RG-21`). Exige `supplier.write`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du fournisseur")),
     request_body = UpdateSupplierRequest,
     responses(
         (status = 200, description = "Fournisseur mis à jour", body = SupplierDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Fournisseur introuvable", body = ProblemDetails),
-        (status = 409, description = "Code fournisseur déjà utilisé", body = ProblemDetails),
-        (status = 422, description = "Validation échouée", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Fournisseur introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Code fournisseur déjà utilisé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Validation échouée", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn update_supplier_handler(
@@ -143,14 +159,17 @@ pub async fn update_supplier_handler(
 #[utoipa::path(
     delete,
     path = "/api/v1/suppliers/{id}",
-    tag = "suppliers",
+    tag = "Approvisionnement",
+    summary = "Suppression ou archivage d'un fournisseur",
+    description = "Supprime physiquement un fournisseur sans commandes ou l'archive s'il possède un historique. Exige `supplier.write`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du fournisseur")),
     responses(
         (status = 200, description = "Fournisseur supprimé physiquement ou archivé", body = SupplierDeletionResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Fournisseur introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Fournisseur introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn delete_supplier_handler(
@@ -174,14 +193,17 @@ pub async fn delete_supplier_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/purchase-orders",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Liste paginée des bons de commande",
+    description = "Liste les bons de commande avec filtres et pagination curseur, cloisonnée fail-closed pour `StockManager`. Exige `purchase_order.read`.",
     security(("bearer_auth" = [])),
     params(PurchaseOrdersQueryParams),
     responses(
         (status = 200, description = "Liste paginée des bons de commande", body = PurchaseOrderListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 422, description = "Filtres ou curseur invalides", body = ProblemDetails)
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Filtres ou curseur invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_purchase_orders_handler(
@@ -208,15 +230,20 @@ pub async fn list_purchase_orders_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/purchase-orders",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Création d'un bon de commande brouillon",
+    description = "Crée un bon au statut `draft` (`BC-AAAA-NNNN` généré sans trou à la validation ou numérotation) avec lignes HT/TVA/TTC. Exige `purchase_order.write`.",
     security(("bearer_auth" = [])),
     request_body = CreatePurchaseOrderRequest,
     responses(
         (status = 201, description = "Bon de commande brouillon créé", body = PurchaseOrderDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 409, description = "Fournisseur/dépôt inactif ou produit archivé", body = ProblemDetails),
-        (status = 422, description = "Validation des lignes échouée", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON mal formée", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Fournisseur/dépôt inactif ou produit archivé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Validation des lignes échouée", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn create_purchase_order_handler(
@@ -236,14 +263,17 @@ pub async fn create_purchase_order_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/purchase-orders/{id}",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Détail complet d'un bon de commande",
+    description = "Retourne le bon de commande, ses lignes, réceptions et version courante (`version`). Cloisonné pour `StockManager`. Exige `purchase_order.read`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")),
     responses(
         (status = 200, description = "Détail complet du bon de commande", body = PurchaseOrderDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_purchase_order_handler(
@@ -262,17 +292,22 @@ pub async fn get_purchase_order_handler(
 #[utoipa::path(
     patch,
     path = "/api/v1/purchase-orders/{id}",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Modification d'un bon de commande brouillon",
+    description = "Modifie un bon encore en statut `draft` avec contrôle optimiste `expected_version`. Exige `purchase_order.write`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")),
     request_body = UpdatePurchaseOrderRequest,
     responses(
         (status = 200, description = "Brouillon mis à jour", body = PurchaseOrderDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails),
-        (status = 409, description = "Bon verrouillé (non draft), conflit de version ou produit archivé", body = ProblemDetails),
-        (status = 422, description = "Validation échouée", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Bon verrouillé (non draft), conflit de version ou produit archivé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Validation échouée", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn update_purchase_order_handler(
@@ -293,17 +328,22 @@ pub async fn update_purchase_order_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/purchase-orders/{id}/validate",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Validation d'un bon de commande (`draft` → `validated`)",
+    description = "Verrouille les lignes et attribue le statut `validated` avec `expected_version`. Exige `purchase_order.write`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")),
     request_body = ValidatePurchaseOrderRequest,
     responses(
         (status = 200, description = "Bon de commande validé et verrouillé", body = PurchaseOrderDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails),
-        (status = 409, description = "Transition illégale ou conflit de version", body = ProblemDetails),
-        (status = 422, description = "Bon sans ligne ou paramètres invalides", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Transition illégale ou conflit de version", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Bon sans ligne ou paramètres invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn validate_purchase_order_handler(
@@ -324,17 +364,22 @@ pub async fn validate_purchase_order_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/purchase-orders/{id}/cancel",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Annulation d'un bon de commande",
+    description = "Annule un bon `draft` ou `validated` sans réception avec motif obligatoire (>= 5 car.) et `expected_version`. Exige `purchase_order.write`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")),
     request_body = CancelPurchaseOrderRequest,
     responses(
         (status = 200, description = "Bon de commande annulé", body = PurchaseOrderDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails),
-        (status = 409, description = "Annulation interdite (réception déjà effectuée, état terminal ou conflit de version)", body = ProblemDetails),
-        (status = 422, description = "Motif < 5 caractères", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Annulation interdite (réception déjà effectuée, état terminal ou conflit de version)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Motif < 5 caractères", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn cancel_purchase_order_handler(
@@ -358,17 +403,22 @@ pub async fn cancel_purchase_order_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/purchase-orders/{id}/receive",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Réception partielle ou totale de marchandise",
+    description = "Crée le bon de réception, incrémente stock et lots (`FEFO`), recalcule le CUMP et émet les événements d'outbox dans une transaction unique (`expected_version`). Exige `purchase_order.receive` (`close_remainder` réservé `Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")),
     request_body = ReceivePurchaseOrderRequest,
     responses(
         (status = 200, description = "Réception enregistrée atomiquement (stock, lots, mouvements, CUMP)", body = PurchaseOrderDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Droits insuffisants (ou close_remainder demandé par un non-Admin)", body = ProblemDetails),
-        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails),
-        (status = 409, description = "Transition illégale, sur-réception, conflit de version ou lot incompatible", body = ProblemDetails),
-        (status = 422, description = "Lot/date de péremption invalide ou motif de clôture insuffisant", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Droits insuffisants (ou close_remainder demandé par un non-Admin)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Transition illégale, sur-réception, conflit de version ou lot incompatible", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Lot/date de péremption invalide ou motif de clôture insuffisant", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn receive_purchase_order_handler(
@@ -391,16 +441,22 @@ pub async fn receive_purchase_order_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/purchase-orders/{id}/settle",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Solde comptable du bon de commande (`received` → `settled`)",
+    description = "Vérifie dans la même transaction sous verrous ADR-0004 que la somme des règlements `paid` couvre le TTC sans paiement `pending` ni litige ouvert (`expected_version`). Exige `supplier_payment.manage` (`Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")),
     request_body = SettlePurchaseOrderRequest,
     responses(
         (status = 200, description = "Bon de commande soldé", body = PurchaseOrderDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur (séparation des tâches paiements)", body = ProblemDetails),
-        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails),
-        (status = 409, description = "Transition illégale, conflit de version ou paiement non confirmé 'paid'", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur (séparation des tâches paiements)", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Transition illégale, conflit de version ou paiement non confirmé 'paid'", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Données JSON invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn settle_purchase_order_handler(
@@ -421,14 +477,17 @@ pub async fn settle_purchase_order_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/purchase-orders/{id}/history",
-    tag = "purchase-orders",
+    tag = "Approvisionnement",
+    summary = "Historique d'états d'un bon de commande",
+    description = "Retourne la chronologie complète des transitions (`draft`, `validated`, `received`, `settled`, `cancelled`). Exige `purchase_order.read`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID du bon de commande")),
     responses(
         (status = 200, description = "Historique des transitions d'état du bon de commande", body = PurchaseOrderHistoryResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé Admin / Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Bon de commande introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_purchase_order_history_handler(

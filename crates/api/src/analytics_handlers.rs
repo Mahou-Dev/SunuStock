@@ -109,14 +109,25 @@ fn stream_csv_response(prefix: &str, rows: Vec<String>) -> Response {
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/stock-value",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Valorisation temps réel du stock au CUMP",
+    description = "Calcule en base la valeur vendable (hors lots périmés), périmée et physique totale au CUMP courant. Supporte `?format=csv`. Exige `analytics.dashboard_read` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     params(StockValueQueryParams),
     responses(
-        (status = 200, description = "Valorisation vendable, périmée et physique totale au CUMP", body = StockValueResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Paramètre invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Valorisation vendable, périmée et physique totale au CUMP (JSON ou CSV selon `?format=csv`)",
+            content(
+                (StockValueResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn stock_value_handler(
@@ -147,14 +158,25 @@ pub async fn stock_value_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/top-products",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Classement des produits les plus vendus",
+    description = "Top produits par CA ou quantité sur la période avec comparaison à la période N-1 (retours clients déduits à leur date). Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(TopProductsQueryParams),
     responses(
-        (status = 200, description = "Top produits par CA ou quantité avec comparaison N-1", body = TopProductsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Période, tri ou limite invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Top produits par CA ou quantité avec comparaison N-1 (JSON ou CSV selon `?format=csv`)",
+            content(
+                (TopProductsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période, tri ou limite invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn top_products_handler(
@@ -189,14 +211,25 @@ pub async fn top_products_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/sales",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Séries temporelles de chiffre d'affaires",
+    description = "Séries continues (`day` | `week` | `month` en `Africa/Dakar`) incluant les jours à 0. Le rôle `Seller` est cloisonné à ses dépôts sans coûts ni export CSV. Exige `analytics.own_sales_read`.",
     security(("bearer_auth" = [])),
     params(SalesQueryParams),
     responses(
-        (status = 200, description = "Séries complètes (avec zéros), total, moyenne, médiane ; cloisonné au Vendeur le cas échéant", body = SalesAnalyticsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Dépôt non autorisé ou export CSV interdit au Vendeur", body = ProblemDetails),
-        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Séries complètes (avec zéros), total, moyenne, médiane (JSON ou CSV selon `?format=csv`)",
+            content(
+                (SalesAnalyticsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`no-store`"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Dépôt non autorisé ou export CSV interdit au Vendeur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn sales_analytics_handler(
@@ -227,14 +260,25 @@ pub async fn sales_analytics_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/margin",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Marge brute HT estimée par période et catégorie",
+    description = "Calcule la marge brute HT (`CA HT - COGS HT` au CUMP courant/historique, arrondie par ligne puis sommée). Supporte `?format=csv`. Exige `analytics.dashboard_read` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     params(MarginQueryParams),
     responses(
-        (status = 200, description = "Marge brute HT (CA HT - COGS HT) arrondie par ligne puis sommée", body = MarginAnalyticsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Marge brute HT (JSON ou CSV selon `?format=csv`)",
+            content(
+                (MarginAnalyticsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn margin_analytics_handler(
@@ -265,14 +309,25 @@ pub async fn margin_analytics_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/trends",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Tendances CA/quantités et moyennes mobiles MA7/MA30",
+    description = "Série journalière des ventes avec moyennes mobiles 7 et 30 jours préchauffées sur J-29. Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(TrendsQueryParams),
     responses(
-        (status = 200, description = "Série journalière avec MA7 et MA30 préchauffées sur J-29", body = SalesTrendsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Période invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Série journalière avec MA7 et MA30 (JSON ou CSV selon `?format=csv`)",
+            content(
+                (SalesTrendsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn trends_analytics_handler(
@@ -302,14 +357,25 @@ pub async fn trends_analytics_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/dormant-products",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Produits dormants et valeur immobilisée au CUMP",
+    description = "Détecte les produits actifs en stock sans aucune vente ni sortie sur les `days` derniers jours. Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(DormantQueryParams),
     responses(
-        (status = 200, description = "Produits actifs en stock sans vente sur les N derniers jours", body = DormantProductsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Seuil de jours invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Produits actifs en stock sans sortie sur les N derniers jours (JSON ou CSV selon `?format=csv`)",
+            content(
+                (DormantProductsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Seuil de jours invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn dormant_products_handler(
@@ -344,14 +410,25 @@ pub async fn dormant_products_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/reorder-forecast",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Prévision de réapprovisionnement et quantités suggérées",
+    description = "Calcule la consommation moyenne journalière (hors jours de rupture complète), la couverture en jours, la date de rupture estimée et la quantité suggérée après déduction des BC en cours (`lead_time_source`). Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(ReorderForecastQueryParams),
     responses(
-        (status = 200, description = "CMD hors ruptures complètes, couverture, commandes en cours déduites et suggestion", body = ReorderForecastResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Fenêtre ou stock de sécurité invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Prévisions de réapprovisionnement priorisées (JSON ou CSV selon `?format=csv`)",
+            content(
+                (ReorderForecastResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Fenêtre ou stock de sécurité invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn reorder_forecast_handler(
@@ -388,14 +465,22 @@ pub async fn reorder_forecast_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/summary",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Synthèse KPI du jour et de la période",
+    description = "Retourne les ventes du jour, alertes ouvertes, BC en cours et lots proches de péremption. Le rôle `Seller` ne reçoit que ses propres ventes sans coûts ni valeur stock. Exige `analytics.own_sales_read`.",
     security(("bearer_auth" = [])),
     params(SummaryQueryParams),
     responses(
-        (status = 200, description = "KPI synthétiques (vue Vendeur restreinte à ses propres ventes sans coûts/stock)", body = AnalyticsSummaryResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès interdit au dépôt demandé", body = ProblemDetails),
-        (status = 422, description = "Paramètre invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "KPI synthétiques",
+            body = AnalyticsSummaryResponse,
+            headers(("Cache-Control" = String, description = "`no-store`"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès interdit au dépôt demandé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn analytics_summary_handler(

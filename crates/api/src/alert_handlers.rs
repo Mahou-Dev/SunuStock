@@ -27,14 +27,18 @@ use uuid::Uuid;
 #[utoipa::path(
     get,
     path = "/api/v1/alerts",
-    tag = "alerts",
+    tag = "Alertes",
+    summary = "Liste paginée des alertes actives et historiques",
+    description = "Filtre les alertes (`low_stock`, `out_of_stock`, `expiry_j30`, `expiry_j7`, `expired`) avec pagination curseur. \
+                   Le rôle `Seller` reçoit un DTO minimal sans aucun coût, cloisonné à ses `user_warehouses`. Exige `alert.banner_read`.",
     security(("bearer_auth" = [])),
     params(AlertListQueryParams),
     responses(
         (status = 200, description = "Page d'alertes (DTO minimal pour le rôle Vendeur)", body = AlertListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès interdit au dépôt demandé", body = ProblemDetails),
-        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails)
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès interdit au dépôt demandé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_alerts_handler(
@@ -58,14 +62,17 @@ pub async fn list_alerts_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/alerts/{id}",
-    tag = "alerts",
+    tag = "Alertes",
+    summary = "Détail d'une alerte",
+    description = "Consulte le détail d'une alerte (DTO minimal sans coûts pour `Seller`, cloisonné par dépôt). Exige `alert.banner_read`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'alerte")),
     responses(
         (status = 200, description = "Détail de l'alerte (DTO minimal pour le rôle Vendeur)", body = AlertDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Dépôt hors périmètre du Vendeur", body = ProblemDetails),
-        (status = 404, description = "Alerte introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Dépôt hors périmètre du Vendeur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Alerte introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn get_alert_handler(
@@ -84,15 +91,18 @@ pub async fn get_alert_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/alerts/{id}/acknowledge",
-    tag = "alerts",
+    tag = "Alertes",
+    summary = "Acquittement d'une alerte ouverte",
+    description = "Fait passer une alerte `open` vers `acknowledged` et écrit l'action dans `audit_log` dans la même transaction. Exige `alert.manage`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de l'alerte à acquitter")),
     responses(
         (status = 200, description = "Alerte acquittée (`open` → `acknowledged`)", body = AlertDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Alerte introuvable", body = ProblemDetails),
-        (status = 409, description = "Transition d'état interdite (alerte déjà acquittée ou résolue)", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Alerte introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Transition d'état interdite (alerte déjà acquittée ou résolue)", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn acknowledge_alert_handler(
@@ -112,12 +122,14 @@ pub async fn acknowledge_alert_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/alert-rules",
-    tag = "alert-rules",
+    tag = "Alertes",
+    summary = "Liste des règles de déclenchement d'alertes",
+    description = "Retourne les règles de seuils et de péremption configurées. Exige `alert.manage` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     responses(
         (status = 200, description = "Liste des règles d'alerte actives et inactives", body = AlertRuleListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails)
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_alert_rules_handler(
@@ -132,15 +144,20 @@ pub async fn list_alert_rules_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/alert-rules",
-    tag = "alert-rules",
+    tag = "Alertes",
+    summary = "Création d'une règle d'alerte",
+    description = "Configure une règle de seuil ou de péremption, ses canaux (`in_app`, `email`, `sms`) et ses destinataires validés (actifs `Admin`/`StockManager`), avec trace `audit_log`. Exige `alert.manage`.",
     security(("bearer_auth" = [])),
     request_body = CreateAlertRuleRequest,
     responses(
         (status = 201, description = "Règle d'alerte créée", body = AlertRuleDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails),
-        (status = 409, description = "Une règle active de même périmètre existe déjà", body = ProblemDetails),
-        (status = 422, description = "Règle, seuils ou destinataires invalides", body = ProblemDetails)
+        (status = 400, description = "Syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "Une règle active de même périmètre existe déjà", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Règle, seuils ou destinataires invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn create_alert_rule_handler(
@@ -157,16 +174,21 @@ pub async fn create_alert_rule_handler(
 #[utoipa::path(
     patch,
     path = "/api/v1/alert-rules/{id}",
-    tag = "alert-rules",
+    tag = "Alertes",
+    summary = "Mise à jour d'une règle d'alerte",
+    description = "Modifie les seuils, canaux ou destinataires validés d'une règle et journalise dans `audit_log`. Exige `alert.manage`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de la règle d'alerte")),
     request_body = UpdateAlertRuleRequest,
     responses(
         (status = 200, description = "Règle d'alerte mise à jour", body = AlertRuleDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Règle introuvable", body = ProblemDetails),
-        (status = 422, description = "Paramètres ou destinataires invalides", body = ProblemDetails)
+        (status = 400, description = "UUID ou syntaxe JSON invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Règle introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 413, description = "Corps de requête trop volumineux", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 415, description = "Content-Type application/json requis", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètres ou destinataires invalides", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn update_alert_rule_handler(
@@ -187,14 +209,17 @@ pub async fn update_alert_rule_handler(
 #[utoipa::path(
     delete,
     path = "/api/v1/alert-rules/{id}",
-    tag = "alert-rules",
+    tag = "Alertes",
+    summary = "Suppression d'une règle d'alerte",
+    description = "Supprime une règle de déclenchement et écrit l'action dans `audit_log`. Exige `alert.manage`.",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de la règle d'alerte")),
     responses(
         (status = 204, description = "Règle d'alerte supprimée"),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails),
-        (status = 404, description = "Règle introuvable", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé à l'Administrateur et au Gestionnaire de stock", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Règle introuvable", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn delete_alert_rule_handler(
@@ -214,14 +239,17 @@ pub async fn delete_alert_rule_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/notifications",
-    tag = "notifications",
+    tag = "Alertes",
+    summary = "État de la file d'envoi des notifications",
+    description = "Supervise les envois persistés (`pending`, `processing`, `sent`, `failed`) et les dépassements de quota SMS journalier. Exige `notifications.manage` (`Admin`).",
     security(("bearer_auth" = [])),
     params(NotificationListQueryParams),
     responses(
-        (status = 200, description = "Page de notifications (`pending`, `processing`, `sent`, `failed`, dépassements de quota SMS)", body = NotificationListResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails)
+        (status = 200, description = "Page de notifications", body = NotificationListResponse),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre de filtre ou curseur invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn list_notifications_handler(
@@ -244,15 +272,18 @@ pub async fn list_notifications_handler(
 #[utoipa::path(
     post,
     path = "/api/v1/notifications/{id}/retry",
-    tag = "notifications",
+    tag = "Alertes",
+    summary = "Relance manuelle d'une notification en échec",
+    description = "Remet en file (`failed` → `pending`) une notification ayant épuisé ses tentatives et trace l'action dans `audit_log`. Exige `notifications.manage` (`Admin`).",
     security(("bearer_auth" = [])),
     params(("id" = Uuid, Path, description = "Identifiant UUID de la notification en échec")),
     responses(
         (status = 200, description = "Notification remise en file (`failed` → `pending`) et auditée", body = NotificationOutboxDto),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails),
-        (status = 404, description = "Notification introuvable", body = ProblemDetails),
-        (status = 409, description = "La notification n'est pas en statut `failed`", body = ProblemDetails)
+        (status = 400, description = "Identifiant UUID invalide", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Réservé strictement à l'Administrateur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 404, description = "Notification introuvable", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 409, description = "La notification n'est pas en statut `failed`", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn retry_notification_handler(
