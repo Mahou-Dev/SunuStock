@@ -112,6 +112,7 @@ fn build_test_app(
         auth_rate_limit_burst: rate_limit_burst,
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
+        ..SecurityHttpConfig::default()
     };
     let router = build_router(AppState::new(
         health,

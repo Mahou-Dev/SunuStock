@@ -1,0 +1,3585 @@
+{
+  "auth": {
+    "bearer": [
+      {
+        "key": "token",
+        "type": "string",
+        "value": "{{access_token}}"
+      }
+    ],
+    "type": "bearer"
+  },
+  "info": {
+    "_postman_id": "01930000-0000-7000-9000-000000000001",
+    "description": "API REST de gestion des stocks, ventes comptoir FEFO, approvisionnements, règlements fournisseurs (simulation Wave), alertes, analytique et exports (`SunuStock` — quincailleries, pharmacies et épiceries de Ziguinchor).",
+    "name": "SunuStock API (v0.1.0)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "description": "Authentification JWT, rotation de refresh tokens, profil connecté et gestion de session.",
+      "item": [
+        {
+          "name": "Changement du mot de passe personnel",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"current_password\": \"MotDePasseActuel#2026\",\n  \"new_password\": \"NouveauMotDePasse#2027\"\n}"
+            },
+            "description": "Vérifie le mot de passe actuel, applique la politique de complexité (`Argon2id`) et révoque toutes les sessions actives.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "change-password"
+              ],
+              "raw": "{{base_url}}/api/v1/auth/change-password"
+            }
+          }
+        },
+        {
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const data = pm.response.json();",
+                  "  if (data && data.access_token) {",
+                  "    pm.collectionVariables.set('access_token', data.access_token);",
+                  "    if (pm.environment.name) { pm.environment.set('access_token', data.access_token); }",
+                  "  }",
+                  "  if (data && data.refresh_token) {",
+                  "    pm.collectionVariables.set('refresh_token', data.refresh_token);",
+                  "    if (pm.environment.name) { pm.environment.set('refresh_token', data.refresh_token); }",
+                  "  }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "name": "Authentification utilisateur",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"email\": \"{{demo_email}}\",\n  \"password\": \"{{demo_password}}\"\n}"
+            },
+            "description": "Authentifie un compte actif par email et mot de passe, émet un JWT d'accès et pose un refresh token en cookie `HttpOnly`. Route publique limitée par IP.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ],
+              "raw": "{{base_url}}/api/v1/auth/login"
+            }
+          }
+        },
+        {
+          "name": "Déconnexion et révocation de session",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "description": "Révoque la famille de refresh tokens via jeton Bearer, cookie `HttpOnly` ou corps JSON, et supprime le cookie client.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ],
+              "raw": "{{base_url}}/api/v1/auth/logout"
+            }
+          }
+        },
+        {
+          "name": "Profil et permissions connectées",
+          "request": {
+            "description": "Retourne l'identité, le rôle, les dépôts affectés (`user_warehouses`) et les permissions effectives de l'utilisateur authentifié.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ],
+              "raw": "{{base_url}}/api/v1/auth/me"
+            }
+          }
+        },
+        {
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code >= 200 && pm.response.code < 300) {",
+                  "  const data = pm.response.json();",
+                  "  if (data && data.access_token) {",
+                  "    pm.collectionVariables.set('access_token', data.access_token);",
+                  "    if (pm.environment.name) { pm.environment.set('access_token', data.access_token); }",
+                  "  }",
+                  "  if (data && data.refresh_token) {",
+                  "    pm.collectionVariables.set('refresh_token', data.refresh_token);",
+                  "    if (pm.environment.name) { pm.environment.set('refresh_token', data.refresh_token); }",
+                  "  }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "name": "Renouvellement des jetons JWT",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "description": "Effectue une rotation stricte du refresh token (cookie `HttpOnly` ou corps JSON). Route publique avec détection de réutilisation révoquant toute la famille.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ],
+              "raw": "{{base_url}}/api/v1/auth/refresh"
+            }
+          }
+        }
+      ],
+      "name": "Auth"
+    },
+    {
+      "description": "Hiérarchie de catégories (max 2 niveaux), référentiel produits, codes-barres EAN-13 et photos.",
+      "item": [
+        {
+          "name": "Arbre des catégories du catalogue",
+          "request": {
+            "description": "Retourne la hiérarchie complète des familles et sous-familles actives (profondeur max 2 niveaux). Exige `catalog.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "categories"
+              ],
+              "raw": "{{base_url}}/api/v1/categories"
+            }
+          }
+        },
+        {
+          "name": "Création d'une catégorie",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"code\": \"CAT-PLOMB\",\n  \"name\": \"Plomberie & Raccords PVC\",\n  \"parent_id\": \"01930000-0000-7000-8200-000000000010\"\n}"
+            },
+            "description": "Crée une catégorie racine ou une sous-famille (profondeur maximale 2). Exige `catalog.write` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "categories"
+              ],
+              "raw": "{{base_url}}/api/v1/categories"
+            }
+          }
+        },
+        {
+          "name": "Détail d'une catégorie",
+          "request": {
+            "description": "Consulte une catégorie par son identifiant UUID. Exige `catalog.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "categories",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/categories/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la catégorie",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mise à jour d'une catégorie",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"clear_parent\": false,\n  \"code\": \"CAT-PLOMB-2\",\n  \"name\": \"Plomberie & Sanitaire\",\n  \"parent_id\": \"01930000-0000-7000-8200-000000000010\"\n}"
+            },
+            "description": "Met à jour le libellé, le code ou le parent (profondeur max 2, sans cycle). Exige `catalog.write` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "categories",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/categories/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la catégorie",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Suppression ou archivage d'une catégorie",
+          "request": {
+            "description": "Supprime ou archive une catégorie selon qu'elle ait un historique produit (`mode`). Refuse si des produits/sous-catégories actifs en dépendent. Exige `catalog.archive`.",
+            "header": [],
+            "method": "DELETE",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "categories",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/categories/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la catégorie",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Catalogue produits filtré (pagination keyset)",
+          "request": {
+            "description": "Recherche plein texte `pg_trgm`/`unaccent` avec pagination par curseur opaque. Le CUMP (`avg_purchase_price_centimes`) est omis pour `Seller` ; le filtre `warehouse_id` est cloisonné. Exige `catalog.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "description": "Recherche plein texte tolérante aux fautes/accents (nom, SKU ou code-barres EAN-13 exact).",
+                  "disabled": true,
+                  "key": "q",
+                  "value": "cimant"
+                },
+                {
+                  "description": "Filtrer par catégorie (inclut automatiquement ses sous-catégories si c'est une Famille).",
+                  "disabled": true,
+                  "key": "category_id",
+                  "value": "01930000-0000-7000-8200-000000000001"
+                },
+                {
+                  "description": "Filtrer et agréger le stock sur un dépôt donné (`403` si hors dépôts affectés pour un Vendeur).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Filtrer par statut de stock (`ok`, `low`, `out_of_stock`).",
+                  "disabled": true,
+                  "key": "stock_status",
+                  "value": "low"
+                },
+                {
+                  "description": "Filtrer les produits périssables (`true` ou `false`).",
+                  "disabled": true,
+                  "key": "is_perishable",
+                  "value": "false"
+                },
+                {
+                  "description": "Filtre d'archivage : `false` (actifs uniquement, défaut), `true` (archivés) ou `all`.",
+                  "disabled": true,
+                  "key": "archived",
+                  "value": "false"
+                },
+                {
+                  "description": "Champ de tri : `name` (défaut), `price` ou `created_at`.",
+                  "disabled": true,
+                  "key": "sort",
+                  "value": "name"
+                },
+                {
+                  "description": "Direction de tri : `asc` (défaut) ou `desc`.",
+                  "disabled": true,
+                  "key": "order",
+                  "value": "asc"
+                },
+                {
+                  "description": "Taille de page (`1..=100`, défaut `20`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "description": "Curseur keyset opaque issu de `next_cursor` de la page précédente.",
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "ZXhhbXBsZV9jdXJzb3I"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/products"
+            }
+          }
+        },
+        {
+          "name": "Création d'un produit",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"allow_fractional\": false,\n  \"avg_purchase_price_centimes\": 410000,\n  \"barcode\": \"4006381333931\",\n  \"category_id\": \"01930000-0000-7000-8200-000000000001\",\n  \"description\": \"Sac 50kg destiné aux chantiers de Ziguinchor\",\n  \"is_perishable\": false,\n  \"min_stock_threshold_millis\": 10000,\n  \"name\": \"Ciment Portland CEM II 32.5R 50kg\",\n  \"purchase_pack_factor_millis\": 40000,\n  \"purchase_pack_label\": \"Palette 40 sacs\",\n  \"sale_price_centimes\": 465000,\n  \"sku\": \"PRD-CIM-50KG\",\n  \"unit\": \"bag\",\n  \"vat_rate_bps\": 1800\n}"
+            },
+            "description": "Enregistre un nouveau produit (prix en centimes multiples de 100 pour FCFA entier, contrôle EAN-13, TVA 0/18 %). Exige `catalog.write` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "raw": "{{base_url}}/api/v1/products"
+            }
+          }
+        },
+        {
+          "name": "Recherche d'un produit par code-barres EAN-13",
+          "request": {
+            "description": "Valide la clé de contrôle EAN-13 et retourne le produit actif associé (CUMP masqué pour `Seller`). Exige `catalog.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "by-barcode",
+                ":code"
+              ],
+              "query": [
+                {
+                  "description": "Dépôt ciblé pour le calcul du stock disponible (`403` si hors dépôts affectés pour un Vendeur).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/products/by-barcode/:code",
+              "variable": [
+                {
+                  "description": "Code-barres EAN-13 (13 chiffres avec clé valide)",
+                  "key": "code",
+                  "value": "4006381333931"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Fiche détaillée d'un produit",
+          "request": {
+            "description": "Retourne un produit par UUID avec stock optionnel filtré par dépôt. Le CUMP est masqué pour `Seller`. Exige `catalog.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                ":id"
+              ],
+              "query": [
+                {
+                  "description": "Dépôt ciblé pour le calcul du stock disponible (`403` si hors dépôts affectés pour un Vendeur).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/products/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du produit",
+                  "key": "id",
+                  "value": "{{product_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mise à jour d'un produit",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"allow_fractional\": false,\n  \"avg_purchase_price_centimes\": 415000,\n  \"barcode\": \"4006381333931\",\n  \"category_id\": \"01930000-0000-7000-8200-000000000001\",\n  \"clear_barcode\": false,\n  \"clear_description\": false,\n  \"clear_purchase_packaging\": false,\n  \"description\": \"Ciment haute résistance pour ouvrages structuraux\",\n  \"is_perishable\": false,\n  \"min_stock_threshold_millis\": 15000,\n  \"name\": \"Ciment Portland CEM II 42.5R 50kg\",\n  \"purchase_pack_factor_millis\": 40000,\n  \"purchase_pack_label\": \"Palette 40 sacs\",\n  \"sale_price_centimes\": 480000,\n  \"sku\": \"PRD-CIM-50KG-R\",\n  \"unit\": \"bag\",\n  \"vat_rate_bps\": 1800\n}"
+            },
+            "description": "Met à jour la fiche produit avec contrôle de concurrence optimiste (`expected_version`) et trace dans `audit_log`. Exige `catalog.write`.",
+            "header": [],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/products/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du produit",
+                  "key": "id",
+                  "value": "{{product_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Archivage logique d'un produit",
+          "request": {
+            "description": "Passe un produit actif à l'état archivé sans altérer l'historique comptable ou de stock. Exige `catalog.archive` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                ":id",
+                "archive"
+              ],
+              "raw": "{{base_url}}/api/v1/products/:id/archive",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du produit",
+                  "key": "id",
+                  "value": "{{product_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Téléchargement de la photo produit",
+          "request": {
+            "description": "Retourne le flux binaire de l'image stockée avec `ETag` fort, `Cache-Control` et `X-Content-Type-Options: nosniff`. Exige `catalog.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                ":id",
+                "photo"
+              ],
+              "raw": "{{base_url}}/api/v1/products/:id/photo",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du produit",
+                  "key": "id",
+                  "value": "{{product_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Téléversement de la photo produit (multipart)",
+          "request": {
+            "body": {
+              "formdata": [
+                {
+                  "description": "Image JPEG, PNG ou WebP (max 2 Mio)",
+                  "key": "file",
+                  "src": "",
+                  "type": "file"
+                }
+              ],
+              "mode": "formdata"
+            },
+            "description": "Envoie et réencode l'image produit (`JPEG`/`PNG`/`WebP`, max 2 Mio, anti-bombe décompression). Exige `catalog.write` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "PUT",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                ":id",
+                "photo"
+              ],
+              "raw": "{{base_url}}/api/v1/products/:id/photo",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du produit",
+                  "key": "id",
+                  "value": "{{product_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Suppression de la photo produit",
+          "request": {
+            "description": "Supprime l'image associée au produit et sa référence en base. Exige `catalog.write` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "DELETE",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                ":id",
+                "photo"
+              ],
+              "raw": "{{base_url}}/api/v1/products/:id/photo",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du produit",
+                  "key": "id",
+                  "value": "{{product_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Restauration d'un produit archivé",
+          "request": {
+            "description": "Réactive un produit archivé si sa catégorie est active et son EAN-13 disponible. Exige `catalog.archive`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                ":id",
+                "restore"
+              ],
+              "raw": "{{base_url}}/api/v1/products/:id/restore",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du produit",
+                  "key": "id",
+                  "value": "{{product_id}}"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Catalogue"
+    },
+    {
+      "description": "Fournisseurs, bons de commande, workflow de validation/réception/règlement et recalcul CUMP.",
+      "item": [
+        {
+          "name": "Liste paginée des bons de commande",
+          "request": {
+            "description": "Liste les bons de commande avec filtres et pagination curseur, cloisonnée fail-closed pour `StockManager`. Exige `purchase_order.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders"
+              ],
+              "query": [
+                {
+                  "description": "Filtre par statut (`draft`, `validated`, `partially_received`, `received`, `settled`, `cancelled`).",
+                  "disabled": true,
+                  "key": "status",
+                  "value": "validated"
+                },
+                {
+                  "description": "Filtre par fournisseur.",
+                  "disabled": true,
+                  "key": "supplier_id",
+                  "value": "01930000-0000-7000-8300-000000000001"
+                },
+                {
+                  "description": "Borne inférieure UTC sur `created_at` (ISO 8601).",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-12-01T00:00:00Z"
+                },
+                {
+                  "description": "Borne supérieure UTC sur `created_at` (ISO 8601).",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14T23:59:59Z"
+                },
+                {
+                  "description": "Taille de page (`1..=100`, défaut `20`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "description": "Curseur keyset opaque issu de `next_cursor`.",
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "ZXhhbXBsZV9jdXJzb3I"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders"
+            }
+          }
+        },
+        {
+          "name": "Création d'un bon de commande brouillon",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"lines\": [\n    {\n      \"ordered_quantity_millis\": 50000,\n      \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n      \"unit_cost_centimes\": 410000,\n      \"vat_rate_bps\": 1800\n    }\n  ],\n  \"supplier_id\": \"01930000-0000-7000-8300-000000000001\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000002\"\n}"
+            },
+            "description": "Crée un bon au statut `draft` (`BC-AAAA-NNNN` généré sans trou à la validation ou numérotation) avec lignes HT/TVA/TTC. Exige `purchase_order.write`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders"
+            }
+          }
+        },
+        {
+          "name": "Détail complet d'un bon de commande",
+          "request": {
+            "description": "Retourne le bon de commande, ses lignes, réceptions et version courante (`version`). Cloisonné pour `StockManager`. Exige `purchase_order.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Modification d'un bon de commande brouillon",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"expected_version\": 1,\n  \"lines\": [\n    {\n      \"ordered_quantity_millis\": 50000,\n      \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n      \"unit_cost_centimes\": 410000,\n      \"vat_rate_bps\": 1800\n    }\n  ],\n  \"supplier_id\": \"01930000-0000-7000-8300-000000000001\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000002\"\n}"
+            },
+            "description": "Modifie un bon encore en statut `draft` avec contrôle optimiste `expected_version`. Exige `purchase_order.write`.",
+            "header": [],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Annulation d'un bon de commande",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"expected_version\": 2,\n  \"reason\": \"Rupture prolongée confirmée par le fournisseur\"\n}"
+            },
+            "description": "Annule un bon `draft` ou `validated` sans réception avec motif obligatoire (>= 5 car.) et `expected_version`. Exige `purchase_order.write`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "cancel"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/cancel",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Historique d'états d'un bon de commande",
+          "request": {
+            "description": "Retourne la chronologie complète des transitions (`draft`, `validated`, `received`, `settled`, `cancelled`). Exige `purchase_order.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "history"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/history",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Réception partielle ou totale de marchandise",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"close_remainder\": false,\n  \"close_remainder_reason\": \"Reliquat annulé d'un commun accord suite arrêt usine\",\n  \"delivery_note_ref\": \"BL-EXEMPLE-2026-084\",\n  \"expected_version\": 2,\n  \"lines\": [\n    {\n      \"batch_number\": \"LOT-2026-PH01\",\n      \"expiry_date\": \"2027-06-30\",\n      \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n      \"received_quantity_millis\": 25000\n    }\n  ],\n  \"notes\": \"Première livraison conforme, reliquat prévu vendredi\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000002\"\n}"
+            },
+            "description": "Crée le bon de réception, incrémente stock et lots (`FEFO`), recalcule le CUMP et émet les événements d'outbox dans une transaction unique (`expected_version`). Exige `purchase_order.receive` (`close_remainder` réservé `Admin`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "receive"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/receive",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Solde comptable du bon de commande (`received` → `settled`)",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"expected_version\": 4\n}"
+            },
+            "description": "Vérifie dans la même transaction sous verrous ADR-0004 que la somme des règlements `paid` couvre le TTC sans paiement `pending` ni litige ouvert (`expected_version`). Exige `supplier_payment.manage` (`Admin`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "settle"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/settle",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Validation d'un bon de commande (`draft` → `validated`)",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"expected_version\": 1\n}"
+            },
+            "description": "Verrouille les lignes et attribue le statut `validated` avec `expected_version`. Exige `purchase_order.write`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "validate"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/validate",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Liste paginée des fournisseurs",
+          "request": {
+            "description": "Recherche plein texte `pg_trgm` des fournisseurs avec pagination curseur. Exige `supplier.read` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers"
+              ],
+              "query": [
+                {
+                  "description": "Recherche tolérante aux fautes sur la raison sociale (`pg_trgm`) ou le code fournisseur.",
+                  "disabled": true,
+                  "key": "q",
+                  "value": "cimenterie"
+                },
+                {
+                  "description": "Inclure les fournisseurs archivés / désactivés (défaut `false`).",
+                  "disabled": true,
+                  "key": "include_inactive",
+                  "value": "false"
+                },
+                {
+                  "description": "Taille de page (`1..=100`, défaut `20`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "description": "Curseur keyset opaque issu de `next_cursor`.",
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "ZXhhbXBsZV9jdXJzb3I"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/suppliers"
+            }
+          }
+        },
+        {
+          "name": "Création d'un fournisseur",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"address\": \"Avenue Émile Badiane Exemple, Ziguinchor\",\n  \"code\": \"SUP-ZIG-MAT\",\n  \"contact_name\": \"Ibrahima Badji\",\n  \"email\": \"contact@casamance-exemple.sn\",\n  \"lead_time_days\": 5,\n  \"name\": \"Casamance Matériaux Exemple SARL\",\n  \"payment_terms_days\": 30,\n  \"phone\": \"+221770000011\",\n  \"wave_phone\": \"+221770000011\"\n}"
+            },
+            "description": "Crée une fiche fournisseur (code, délai moyen, téléphone Mobile Money `+221` E.164 optionnel). Exige `supplier.write`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers"
+              ],
+              "raw": "{{base_url}}/api/v1/suppliers"
+            }
+          }
+        },
+        {
+          "name": "Fiche détaillée d'un fournisseur",
+          "request": {
+            "description": "Consulte un fournisseur par UUID. Exige `supplier.read` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/suppliers/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du fournisseur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mise à jour d'un fournisseur",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"address\": \"Quartier Tilène Exemple, Ziguinchor\",\n  \"clear_address\": false,\n  \"clear_contact_name\": false,\n  \"clear_email\": false,\n  \"clear_wave_phone\": false,\n  \"code\": \"SUP-ZIG-MAT-2\",\n  \"contact_name\": \"Awa Diémé\",\n  \"email\": \"commandes@casamance-exemple.sn\",\n  \"is_active\": true,\n  \"lead_time_days\": 7,\n  \"name\": \"Casamance Matériaux & Fer SARL\",\n  \"payment_terms_days\": 45,\n  \"phone\": \"+221770000012\",\n  \"wave_phone\": \"+221770000012\"\n}"
+            },
+            "description": "Met à jour la fiche fournisseur ; tout changement de numéro Mobile Money `wave_phone` est audité (`RG-21`). Exige `supplier.write`.",
+            "header": [],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/suppliers/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du fournisseur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Suppression ou archivage d'un fournisseur",
+          "request": {
+            "description": "Supprime physiquement un fournisseur sans commandes ou l'archive s'il possède un historique. Exige `supplier.write`.",
+            "header": [],
+            "method": "DELETE",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "suppliers",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/suppliers/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du fournisseur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Approvisionnement"
+    },
+    {
+      "description": "Ventes comptoir FEFO, sorties hors vente, ajustements, transferts inter-dépôts et inventaires.",
+      "item": [
+        {
+          "name": "Ouverture d'une session d'inventaire physique",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"notes\": \"Inventaire mensuel décembre 2026 — Boucotte\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000001\"\n}"
+            },
+            "description": "Ouvre une session d'inventaire sur un dépôt (unicité d'une session active par dépôt). Exige `stock.loss_and_adjustment`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventories"
+              ],
+              "raw": "{{base_url}}/api/v1/inventories"
+            }
+          }
+        },
+        {
+          "name": "Détail d'une session d'inventaire",
+          "request": {
+            "description": "Retourne la session d'inventaire, les lignes comptées et la valorisation des écarts au CUMP. Exige `stock.loss_and_adjustment`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventories",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/inventories/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la session d'inventaire",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Annulation d'une session d'inventaire",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"reason\": \"Session ouverte sur le mauvais dépôt\"\n}"
+            },
+            "description": "Annule une session encore ouverte sans modifier le stock (motif obligatoire >= 5 car.). Exige `stock.loss_and_adjustment`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventories",
+                ":id",
+                "cancel"
+              ],
+              "raw": "{{base_url}}/api/v1/inventories/:id/cancel",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la session d'inventaire",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Saisie des comptages physiques d'inventaire",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"lines\": [\n    {\n      \"batch_id\": null,\n      \"batch_number\": null,\n      \"counted_quantity_millis\": 18000,\n      \"expiry_date\": null,\n      \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n      \"reason\": \"Écart compté rayon maçonnerie\"\n    }\n  ]\n}"
+            },
+            "description": "Enregistre les quantités comptées et calcule les écarts valorisés au CUMP. Exige `stock.loss_and_adjustment`.",
+            "header": [],
+            "method": "PUT",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventories",
+                ":id",
+                "counts"
+              ],
+              "raw": "{{base_url}}/api/v1/inventories/:id/counts",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la session d'inventaire",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Validation atomique d'une session d'inventaire",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"notes\": \"Comptages vérifiés et validés par le gestionnaire\"\n}"
+            },
+            "description": "Génère tous les mouvements d'ajustement de stock dans une transaction unique, met à jour les niveaux et écrit `audit_log`. Corps JSON optionnel. Exige `stock.loss_and_adjustment`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inventories",
+                ":id",
+                "validate"
+              ],
+              "raw": "{{base_url}}/api/v1/inventories/:id/validate",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la session d'inventaire",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Ajustement manuel de stock (+ / -)",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"batch_id\": null,\n  \"batch_number\": \"LOT-2026-ADJ1\",\n  \"expiry_date\": \"2027-06-30\",\n  \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n  \"quantity_delta_millis\": -1000,\n  \"reason\": \"Correction suite contrôle physique rayon ciment\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000001\"\n}"
+            },
+            "description": "Applique une correction signée sur un produit/dépôt/lot avec motif obligatoire et trace `audit_log`. Exige `stock.loss_and_adjustment`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock",
+                "adjustments"
+              ],
+              "raw": "{{base_url}}/api/v1/stock/adjustments"
+            }
+          }
+        },
+        {
+          "name": "Niveaux de stock par produit, dépôt et lot",
+          "request": {
+            "description": "Retourne les niveaux courants, le statut unifié (`normal`, `low`, `out_of_stock`) et les lots. Le CUMP est omis pour `Seller` ; filtrage dépôt cloisonné. Exige `stock.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock",
+                "levels"
+              ],
+              "query": [
+                {
+                  "description": "Filtre par produit spécifique.",
+                  "disabled": true,
+                  "key": "product_id",
+                  "value": "01930000-0000-7000-8400-000000000001"
+                },
+                {
+                  "description": "Filtre par dépôt (pour un Vendeur, doit appartenir à ses dépôts affectés sous peine de `403`).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Filtre par famille ou sous-famille (inclut automatiquement les sous-catégories).",
+                  "disabled": true,
+                  "key": "category_id",
+                  "value": "01930000-0000-7000-8200-000000000001"
+                },
+                {
+                  "description": "Filtre par statut canonique de stock (`ok`, `low`, `out_of_stock`).",
+                  "disabled": true,
+                  "key": "status",
+                  "value": "low"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/stock/levels"
+            }
+          }
+        },
+        {
+          "name": "Grand livre paginé des mouvements de stock",
+          "request": {
+            "description": "Consulte l'historique immuable (append-only) des mouvements filtrés par dépôt, produit, type et période avec pagination curseur. Exige `stock.movements_read` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock",
+                "movements"
+              ],
+              "query": [
+                {
+                  "description": "Filtre par type de mouvement (`reception`, `sale`, `breakage`, `theft`, `adjustment`, `transfer_in`, `transfer_out`, `customer_return`).",
+                  "disabled": true,
+                  "key": "movement_type",
+                  "value": "sale"
+                },
+                {
+                  "description": "Filtre par produit.",
+                  "disabled": true,
+                  "key": "product_id",
+                  "value": "01930000-0000-7000-8400-000000000001"
+                },
+                {
+                  "description": "Filtre par dépôt.",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Filtre par utilisateur acteur.",
+                  "disabled": true,
+                  "key": "user_id",
+                  "value": "01930000-0000-7000-8000-000000000003"
+                },
+                {
+                  "description": "Borne inférieure UTC sur `occurred_at` (ISO 8601).",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-12-01T00:00:00Z"
+                },
+                {
+                  "description": "Borne supérieure UTC sur `occurred_at` (ISO 8601).",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14T23:59:59Z"
+                },
+                {
+                  "description": "Taille de page (`1..=100`, défaut `25`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "25"
+                },
+                {
+                  "description": "Curseur keyset opaque issu de `next_cursor`.",
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "ZXhhbXBsZV9tdnRfY3Vyc29y"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/stock/movements"
+            }
+          }
+        },
+        {
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const existing = pm.request.headers.get('Idempotency-Key');",
+                  "if (!existing || existing === '{{$guid}}') {",
+                  "  pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "name": "Sortie de stock hors vente (casse, vol, avarie)",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"batch_id\": null,\n  \"comment\": \"2 sacs déchirés lors du déchargement au magasin\",\n  \"output_type\": \"breakage\",\n  \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n  \"quantity_millis\": 2000,\n  \"reason\": \"casse_manutention\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000001\"\n}"
+            },
+            "description": "Enregistre une sortie définitive avec motif obligatoire, allocation FEFO et événement d'outbox. Supporte `Idempotency-Key`. Exige `stock.loss_and_adjustment`.",
+            "header": [
+              {
+                "description": "Clé d'idempotence optionnelle (1..=128 car. ASCII)",
+                "disabled": true,
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock",
+                "outputs"
+              ],
+              "raw": "{{base_url}}/api/v1/stock/outputs"
+            }
+          }
+        },
+        {
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const existing = pm.request.headers.get('Idempotency-Key');",
+                  "if (!existing || existing === '{{$guid}}') {",
+                  "  pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "name": "Enregistrement d'une vente comptoir (FEFO)",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"lines\": [\n    {\n      \"discount_bps\": 500,\n      \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n      \"quantity_millis\": 2000\n    }\n  ],\n  \"payment_method\": \"cash\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000001\"\n}"
+            },
+            "description": "Décrémente le stock selon l'ordre FEFO (Date de péremption la plus proche d'abord, lots non expirés), calcule remises (<= 10 % pour `Seller`) et écrit dans `outbox_events`. Supporte `Idempotency-Key`. Exige `sale.create`.",
+            "header": [
+              {
+                "description": "Clé d'idempotence optionnelle (1..=128 car. ASCII) évitant tout double décrément sur retry ou sync offline PWA",
+                "disabled": true,
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "stock",
+                "sales"
+              ],
+              "raw": "{{base_url}}/api/v1/stock/sales"
+            }
+          }
+        },
+        {
+          "name": "Liste des transferts inter-dépôts",
+          "request": {
+            "description": "Filtre les transferts (`in_transit`, `received`, `cancelled`) avec pagination curseur. Exige `stock.transfer`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "transfers"
+              ],
+              "query": [
+                {
+                  "description": "Filtre par statut (`in_transit`, `received`, `cancelled`).",
+                  "disabled": true,
+                  "key": "status",
+                  "value": "in_transit"
+                },
+                {
+                  "description": "Filtre par dépôt (source ou destination).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/transfers"
+            }
+          }
+        },
+        {
+          "name": "Création d'un transfert inter-dépôts (`in_transit`)",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"destination_warehouse_id\": \"01930000-0000-7000-8100-000000000001\",\n  \"lines\": [\n    {\n      \"batch_id\": null,\n      \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n      \"quantity_millis\": 5000\n    }\n  ],\n  \"notes\": \"Réapprovisionnement comptoir Boucotte depuis Entrepôt Tilène\",\n  \"source_warehouse_id\": \"01930000-0000-7000-8100-000000000002\"\n}"
+            },
+            "description": "Débite le dépôt source selon l'ordre ADR-0004 avec allocation FEFO et place la marchandise en transit. Exige `stock.transfer`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "transfers"
+              ],
+              "raw": "{{base_url}}/api/v1/transfers"
+            }
+          }
+        },
+        {
+          "name": "Annulation d'un transfert en transit",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"reason\": \"Erreur de destination lors de la préparation\"\n}"
+            },
+            "description": "Réintègre les lots au dépôt source avec motif obligatoire (>= 5 car.). Exige `stock.transfer`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "transfers",
+                ":id",
+                "cancel"
+              ],
+              "raw": "{{base_url}}/api/v1/transfers/:id/cancel",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du transfert",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Réception d'un transfert inter-dépôts",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"notes\": \"Colis réceptionné au complet au magasin Boucotte\"\n}"
+            },
+            "description": "Crédite le dépôt destination avec conservation des lots et numéros de péremption. Corps JSON optionnel. Exige `stock.transfer`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "transfers",
+                ":id",
+                "receive"
+              ],
+              "raw": "{{base_url}}/api/v1/transfers/:id/receive",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du transfert",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Stock"
+    },
+    {
+      "description": "Alertes de seuils et de péremption (`Africa/Dakar`), règles configurables et file persistée de notifications.",
+      "item": [
+        {
+          "name": "Liste des règles de déclenchement d'alertes",
+          "request": {
+            "description": "Retourne les règles de seuils et de péremption configurées. Exige `alert.manage` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alert-rules"
+              ],
+              "raw": "{{base_url}}/api/v1/alert-rules"
+            }
+          }
+        },
+        {
+          "name": "Création d'une règle d'alerte",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"category_id\": null,\n  \"channels\": [\n    \"email\",\n    \"sms\",\n    \"in_app\"\n  ],\n  \"expiry_critical_days\": 7,\n  \"expiry_warning_days\": 30,\n  \"is_active\": true,\n  \"min_threshold_millis\": 10000,\n  \"product_id\": \"01930000-0000-7000-8400-000000000001\",\n  \"recipient_roles\": [\n    \"admin\",\n    \"stock_manager\"\n  ],\n  \"recipient_user_ids\": [\n    \"01930000-0000-7000-8000-000000000001\"\n  ],\n  \"rule_type\": \"low_stock\",\n  \"warehouse_id\": \"01930000-0000-7000-8100-000000000001\"\n}"
+            },
+            "description": "Configure une règle de seuil ou de péremption, ses canaux (`in_app`, `email`, `sms`) et ses destinataires validés (actifs `Admin`/`StockManager`), avec trace `audit_log`. Exige `alert.manage`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alert-rules"
+              ],
+              "raw": "{{base_url}}/api/v1/alert-rules"
+            }
+          }
+        },
+        {
+          "name": "Mise à jour d'une règle d'alerte",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"channels\": [\n    \"email\",\n    \"in_app\"\n  ],\n  \"expiry_critical_days\": 7,\n  \"expiry_warning_days\": 30,\n  \"is_active\": true,\n  \"min_threshold_millis\": 15000,\n  \"recipient_roles\": [\n    \"admin\"\n  ],\n  \"recipient_user_ids\": [\n    \"01930000-0000-7000-8000-000000000001\"\n  ]\n}"
+            },
+            "description": "Modifie les seuils, canaux ou destinataires validés d'une règle et journalise dans `audit_log`. Exige `alert.manage`.",
+            "header": [],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alert-rules",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/alert-rules/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la règle d'alerte",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Suppression d'une règle d'alerte",
+          "request": {
+            "description": "Supprime une règle de déclenchement et écrit l'action dans `audit_log`. Exige `alert.manage`.",
+            "header": [],
+            "method": "DELETE",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alert-rules",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/alert-rules/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la règle d'alerte",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Liste paginée des alertes actives et historiques",
+          "request": {
+            "description": "Filtre les alertes (`low_stock`, `out_of_stock`, `expiry_j30`, `expiry_j7`, `expired`) avec pagination curseur. Le rôle `Seller` reçoit un DTO minimal sans aucun coût, cloisonné à ses `user_warehouses`. Exige `alert.banner_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alerts"
+              ],
+              "query": [
+                {
+                  "description": "Filtre par statut (`open`, `acknowledged`, `resolved`).",
+                  "disabled": true,
+                  "key": "status",
+                  "value": "open"
+                },
+                {
+                  "description": "Filtre par type (`low_stock`, `out_of_stock`, `expiry_j30`, `expiry_j7`, `expired`).",
+                  "disabled": true,
+                  "key": "alert_type",
+                  "value": "low_stock"
+                },
+                {
+                  "description": "Filtre par identifiant UUID de produit.",
+                  "disabled": true,
+                  "key": "product_id",
+                  "value": "01930000-0000-7000-8400-000000000001"
+                },
+                {
+                  "description": "Filtre par identifiant UUID de dépôt (cloisonné aux dépôts affectés pour un Vendeur).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Taille de page (`1..=100`, défaut `25`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "25"
+                },
+                {
+                  "description": "Curseur keyset opaque issu de `next_cursor`.",
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "ZXhhbXBsZV9hbGVydF9jdXJzb3I"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/alerts"
+            }
+          }
+        },
+        {
+          "name": "Détail d'une alerte",
+          "request": {
+            "description": "Consulte le détail d'une alerte (DTO minimal sans coûts pour `Seller`, cloisonné par dépôt). Exige `alert.banner_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alerts",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/alerts/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de l'alerte",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Acquittement d'une alerte ouverte",
+          "request": {
+            "description": "Fait passer une alerte `open` vers `acknowledged` et écrit l'action dans `audit_log` dans la même transaction. Exige `alert.manage`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "alerts",
+                ":id",
+                "acknowledge"
+              ],
+              "raw": "{{base_url}}/api/v1/alerts/:id/acknowledge",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de l'alerte à acquitter",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "État de la file d'envoi des notifications",
+          "request": {
+            "description": "Supervise les envois persistés (`pending`, `processing`, `sent`, `failed`) et les dépassements de quota SMS journalier. Exige `notifications.manage` (`Admin`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "description": "Filtre par statut (`pending`, `processing`, `sent`, `failed`).",
+                  "disabled": true,
+                  "key": "status",
+                  "value": "failed"
+                },
+                {
+                  "description": "Filtre par canal (`email`, `sms`, `in_app`).",
+                  "disabled": true,
+                  "key": "channel",
+                  "value": "sms"
+                },
+                {
+                  "description": "Filtre par identifiant UUID d'alerte source.",
+                  "disabled": true,
+                  "key": "alert_id",
+                  "value": "01930000-0000-7000-8500-000000000001"
+                },
+                {
+                  "description": "Taille de page (`1..=100`, défaut `25`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "25"
+                },
+                {
+                  "description": "Curseur keyset opaque issu de `next_cursor`.",
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "ZXhhbXBsZV9ub3RpZl9jdXJzb3I"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/notifications"
+            }
+          }
+        },
+        {
+          "name": "Relance manuelle d'une notification en échec",
+          "request": {
+            "description": "Remet en file (`failed` → `pending`) une notification ayant épuisé ses tentatives et trace l'action dans `audit_log`. Exige `notifications.manage` (`Admin`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                ":id",
+                "retry"
+              ],
+              "raw": "{{base_url}}/api/v1/notifications/:id/retry",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de la notification en échec",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Alertes"
+    },
+    {
+      "description": "Simulations de règlements fournisseurs Mobile Money (`Wave`), litiges, réconciliation et webhook HMAC.",
+      "item": [
+        {
+          "name": "Détail d'un règlement fournisseur",
+          "request": {
+            "description": "Retourne l'état métier (`pending`, `paid`, `dispute`), le sous-état technique et le marqueur `simulated`. Exige `supplier_payment.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/payments/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du règlement fournisseur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Ouverture d'un litige sur règlement payé",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"reason\": \"Le fournisseur signale un virement non reçu après 24h\"\n}"
+            },
+            "description": "Fait passer un règlement `paid` vers `dispute` (interdit si le bon est déjà `settled`). Exige `supplier_payment.manage` (`Admin`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                ":id",
+                "dispute"
+              ],
+              "raw": "{{base_url}}/api/v1/payments/:id/dispute",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du règlement fournisseur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Historique d'états d'un règlement",
+          "request": {
+            "description": "Retourne la chronologie immuable des transitions d'un règlement (`payment_status_history`). Exige `supplier_payment.read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                ":id",
+                "history"
+              ],
+              "raw": "{{base_url}}/api/v1/payments/:id/history",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du règlement fournisseur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Réconciliation manuelle auprès de la passerelle",
+          "request": {
+            "description": "Interroge la passerelle Wave par référence ou `client_reference` et aligne l'état local. Exige `supplier_payment.manage` (`Admin`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                ":id",
+                "reconcile"
+              ],
+              "raw": "{{base_url}}/api/v1/payments/:id/reconcile",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du règlement à réconcilier",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Arbitrage d'un litige de règlement",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"outcome\": \"pay_supplier\",\n  \"reason\": \"Justificatif Wave vérifié et confirmé par la comptabilité\"\n}"
+            },
+            "description": "Résout un litige en faveur du fournisseur (`paid`) ou de l'acheteur (`refunded_cancelled`), avec trace dans `audit_log`. Exige `supplier_payment.manage` (`Admin`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payments",
+                ":id",
+                "resolve-dispute"
+              ],
+              "raw": "{{base_url}}/api/v1/payments/:id/resolve-dispute",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du règlement en litige",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Liste des règlements d'un bon de commande",
+          "request": {
+            "description": "Retourne la synthèse financière (`total_paid`, `pending`, reste dû) et les règlements liés au bon. Exige `supplier_payment.read` (`Admin` ; `StockManager` cloisonné fail-closed).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "payments"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/payments",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const existing = pm.request.headers.get('Idempotency-Key');",
+                  "if (!existing || existing === '{{$guid}}') {",
+                  "  pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "name": "Initiation d'un règlement fournisseur Wave",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"amount_centimes\": 18880000\n}"
+            },
+            "description": "Initie un décaissement fournisseur simulé (partiel ou total) sur un bon de commande `received`. En-tête `Idempotency-Key` UUID obligatoire ; numéro Mobile Money lu uniquement depuis la fiche fournisseur (`RG-21`). Exige `supplier_payment.manage` (`Admin`).",
+            "header": [
+              {
+                "description": "Clé d'idempotence UUID obligatoire empêchant tout double décaissement (RG-21)",
+                "disabled": false,
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "payments"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/payments",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande (statut `received` requis)",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const secret = pm.variables.get('wave_webhook_secret') || '';",
+                  "const rawBody = pm.request.body ? (pm.request.body.raw || '') : '';",
+                  "const ts = Math.floor(Date.now() / 1000).toString();",
+                  "const sig = CryptoJS.HmacSHA256(ts + rawBody, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'Wave-Signature', value: 't=' + ts + ',v1=' + sig });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "name": "Réception du webhook signé Wave (HMAC-SHA256)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"data\": {\n    \"client_reference\": \"01930000-0000-7000-8810-000000000001\",\n    \"currency\": \"XOF\",\n    \"id\": \"wave_mock_01930000\",\n    \"receive_amount\": \"188800\",\n    \"status\": \"succeeded\"\n  },\n  \"id\": \"evt_wave_exemple_20261214_01\",\n  \"type\": \"payout.succeeded\"\n}"
+            },
+            "description": "Endpoint serveur-à-serveur authentifié uniquement par `Wave-Signature` (`HMAC-SHA256` temps constant + anti-rejeu temporel). Plafond 64 Kio et limitation de débit IP. Le schéma du corps reste marqué **format à valider sur la documentation officielle Wave**.",
+            "header": [
+              {
+                "description": "Signature HMAC-SHA256 Wave au format `t=<unix_ts>,v1=<hex_hmac>[,v1=<hex_hmac>...]` calculée sur `timestamp_ascii || raw_body_bytes` (format à valider)",
+                "disabled": false,
+                "key": "Wave-Signature",
+                "value": "{{wave_signature_computed}}"
+              }
+            ],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "wave"
+              ],
+              "raw": "{{base_url}}/api/v1/webhooks/wave"
+            }
+          }
+        }
+      ],
+      "name": "Paiements"
+    },
+    {
+      "description": "Indicateurs temps réel (valorisation CUMP, ventes, marge HT, tendances MA7/MA30, prévisions) et exports CSV.",
+      "item": [
+        {
+          "name": "Produits dormants et valeur immobilisée au CUMP",
+          "request": {
+            "description": "Détecte les produits actifs en stock sans aucune vente ni sortie sur les `days` derniers jours. Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "dormant-products"
+              ],
+              "query": [
+                {
+                  "description": "Nombre de jours sans vente (`1..=365`, défaut `30`).",
+                  "disabled": true,
+                  "key": "days",
+                  "value": "30"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "format",
+                  "value": "json"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/dormant-products"
+            }
+          }
+        },
+        {
+          "name": "Marge brute HT estimée par période et catégorie",
+          "request": {
+            "description": "Calcule la marge brute HT (`CA HT - COGS HT` au CUMP courant/historique, arrondie par ligne puis sommée). Supporte `?format=csv`. Exige `analytics.dashboard_read` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "margin"
+              ],
+              "query": [
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-11-15"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Granularité temporelle (`daily` par défaut, ou `monthly`).",
+                  "disabled": true,
+                  "key": "granularity",
+                  "value": "daily"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "format",
+                  "value": "json"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/margin"
+            }
+          }
+        },
+        {
+          "name": "Prévision de réapprovisionnement et quantités suggérées",
+          "request": {
+            "description": "Calcule la consommation moyenne journalière (hors jours de rupture complète), la couverture en jours, la date de rupture estimée et la quantité suggérée après déduction des BC en cours (`lead_time_source`). Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "reorder-forecast"
+              ],
+              "query": [
+                {
+                  "description": "Fenêtre de calcul `CMD` en jours (`1..=180`, défaut `30`).",
+                  "disabled": true,
+                  "key": "window_days",
+                  "value": "30"
+                },
+                {
+                  "description": "Stock de sécurité en jours (`0..=90`, défaut `7`).",
+                  "disabled": true,
+                  "key": "safety_days",
+                  "value": "7"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Ne retourner que les produits avec quantité suggérée > 0 (défaut `true`).",
+                  "disabled": true,
+                  "key": "only_needed",
+                  "value": "true"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "format",
+                  "value": "json"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/reorder-forecast"
+            }
+          }
+        },
+        {
+          "name": "Séries temporelles de chiffre d'affaires",
+          "request": {
+            "description": "Séries continues (`day` | `week` | `month` en `Africa/Dakar`) incluant les jours à 0. Le rôle `Seller` est cloisonné à ses dépôts sans coûts ni export CSV. Exige `analytics.own_sales_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "sales"
+              ],
+              "query": [
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-11-15"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Granularité temporelle (`daily` par défaut, ou `monthly`).",
+                  "disabled": true,
+                  "key": "granularity",
+                  "value": "daily"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "format",
+                  "value": "json"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/sales"
+            }
+          }
+        },
+        {
+          "name": "Valorisation temps réel du stock au CUMP",
+          "request": {
+            "description": "Calcule en base la valeur vendable (hors lots périmés), périmée et physique totale au CUMP courant. Supporte `?format=csv`. Exige `analytics.dashboard_read` (`Admin`, `StockManager`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "stock-value"
+              ],
+              "query": [
+                {
+                  "description": "Filtre optionnel sur un dépôt unique (UUID).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Format de réponse (`json` par défaut, ou `csv` streaming).",
+                  "disabled": true,
+                  "key": "format",
+                  "value": "json"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/stock-value"
+            }
+          }
+        },
+        {
+          "name": "Synthèse KPI du jour et de la période",
+          "request": {
+            "description": "Retourne les ventes du jour, alertes ouvertes, BC en cours et lots proches de péremption. Le rôle `Seller` ne reçoit que ses propres ventes sans coûts ni valeur stock. Exige `analytics.own_sales_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "summary"
+              ],
+              "query": [
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-11-15"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Seuil d'inactivité (en jours) pour le compteur de produits dormants (défaut `30`).",
+                  "disabled": true,
+                  "key": "dormant_days",
+                  "value": "30"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/summary"
+            }
+          }
+        },
+        {
+          "name": "Classement des produits les plus vendus",
+          "request": {
+            "description": "Top produits par CA ou quantité sur la période avec comparaison à la période N-1 (retours clients déduits à leur date). Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "top-products"
+              ],
+              "query": [
+                {
+                  "description": "Date de début incluse (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Défaut : `to - 29 jours`.",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-11-15"
+                },
+                {
+                  "description": "Date de fin incluse (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Défaut : aujourd'hui.",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Filtre optionnel par dépôt (UUID).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Critère de classement (`revenue` par défaut, ou `quantity`).",
+                  "disabled": true,
+                  "key": "sort_by",
+                  "value": "revenue"
+                },
+                {
+                  "description": "Nombre d'éléments (`1..=50`, défaut `10`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "10"
+                },
+                {
+                  "description": "Format de réponse (`json` ou `csv`).",
+                  "disabled": true,
+                  "key": "format",
+                  "value": "json"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/top-products"
+            }
+          }
+        },
+        {
+          "name": "Tendances CA/quantités et moyennes mobiles MA7/MA30",
+          "request": {
+            "description": "Série journalière des ventes avec moyennes mobiles 7 et 30 jours préchauffées sur J-29. Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "trends"
+              ],
+              "query": [
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-11-15"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "format",
+                  "value": "json"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/analytics/trends"
+            }
+          }
+        }
+      ],
+      "name": "Analytique"
+    },
+    {
+      "description": "Exports documentaires PDF (inventaire CUMP, bon de commande) et classeurs Excel (`.xlsx`).",
+      "item": [
+        {
+          "name": "Bon de commande fournisseur au format PDF",
+          "request": {
+            "description": "Génère le PDF officiel d'un bon de commande (numéro `BC-AAAA-NNNN`, totaux HT/TVA/TTC, filigrane `BROUILLON`/`ANNULÉ`). Exige `reports.export`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchase-orders",
+                ":id",
+                "pdf"
+              ],
+              "raw": "{{base_url}}/api/v1/purchase-orders/:id/pdf",
+              "variable": [
+                {
+                  "description": "Identifiant UUID du bon de commande",
+                  "key": "id",
+                  "value": "{{purchase_order_id}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Export Excel (.xlsx) complet des indicateurs analytiques",
+          "request": {
+            "description": "Exporte un classeur multi-onglets reprenant les séries du module Analytique (Synthèse, Ventes, Marge HT, Top Produits, Tendances, Dormants, Réapprovisionnement, Métadonnées). Exige `reports.export`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "analytics.xlsx"
+              ],
+              "query": [
+                {
+                  "description": "Date de début (`YYYY-MM-DD`, défaut = `to - 29 jours` en `Africa/Dakar`).",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-11-15"
+                },
+                {
+                  "description": "Date de fin (`YYYY-MM-DD`, défaut = `aujourd'hui Africa/Dakar`).",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Filtrer par dépôt.",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Seuil d'inactivité en jours pour l'onglet Produits dormants (défaut `30`).",
+                  "disabled": true,
+                  "key": "dormant_days",
+                  "value": "30"
+                },
+                {
+                  "description": "Fenêtre de calcul CMD en jours pour l'onglet Réapprovisionnement (défaut `30`).",
+                  "disabled": true,
+                  "key": "forecast_window_days",
+                  "value": "30"
+                },
+                {
+                  "description": "Jours de stock de sécurité pour l'onglet Réapprovisionnement (défaut `7`).",
+                  "disabled": true,
+                  "key": "safety_days",
+                  "value": "7"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/reports/analytics.xlsx"
+            }
+          }
+        },
+        {
+          "name": "Export PDF de l'inventaire valorisé au CUMP",
+          "request": {
+            "description": "Génère un document PDF A4 paginé (valorisé au CUMP courant, sous-totaux dépôt/catégorie). Exige `reports.export` (`Admin`, `StockManager` cloisonné fail-closed).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "inventory.pdf"
+              ],
+              "query": [
+                {
+                  "description": "Date d'arrêté (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Omis ou `aujourd'hui` = temps réel ; date future -> `422`.",
+                  "disabled": true,
+                  "key": "as_of_date",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Filtrer sur un dépôt précis (contrôlé par les droits `user_warehouses` pour le Gestionnaire).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Filtrer sur une catégorie précise.",
+                  "disabled": true,
+                  "key": "category_id",
+                  "value": "01930000-0000-7000-8200-000000000001"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/reports/inventory.pdf"
+            }
+          }
+        },
+        {
+          "name": "Export Excel (.xlsx) de l'inventaire valorisé",
+          "request": {
+            "description": "Génère un classeur Excel multi-onglets (`Détail`, `Synthèse`, `Métadonnées`) avec formats FCFA et neutralisation anti-injection. Exige `reports.export`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "inventory.xlsx"
+              ],
+              "query": [
+                {
+                  "description": "Date d'arrêté (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Omis ou `aujourd'hui` = temps réel ; date future -> `422`.",
+                  "disabled": true,
+                  "key": "as_of_date",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Filtrer sur un dépôt précis (contrôlé par les droits `user_warehouses` pour le Gestionnaire).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Filtrer sur une catégorie précise.",
+                  "disabled": true,
+                  "key": "category_id",
+                  "value": "01930000-0000-7000-8200-000000000001"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/reports/inventory.xlsx"
+            }
+          }
+        },
+        {
+          "name": "Export Excel (.xlsx) du catalogue produits",
+          "request": {
+            "description": "Exporte les produits filtrés en mode `constant_memory` (volets figés, filtre automatique, CUMP inclus). Exige `reports.export`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "products.xlsx"
+              ],
+              "query": [
+                {
+                  "description": "Inclure les produits archivés (`false` par défaut).",
+                  "disabled": true,
+                  "key": "include_archived",
+                  "value": "false"
+                },
+                {
+                  "description": "Filtrer sur une catégorie précise.",
+                  "disabled": true,
+                  "key": "category_id",
+                  "value": "01930000-0000-7000-8200-000000000001"
+                },
+                {
+                  "description": "Filtrer les quantités/valeurs par dépôt (obligatoire dans les dépôts affectés pour un Gestionnaire).",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/reports/products.xlsx"
+            }
+          }
+        },
+        {
+          "name": "Export Excel (.xlsx) des bons de commande",
+          "request": {
+            "description": "Exporte la liste filtrée des bons de commande fournisseurs avec totaux et statuts. Exige `reports.export`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "purchase-orders.xlsx"
+              ],
+              "query": [
+                {
+                  "description": "Date de début sur `created_at` (`YYYY-MM-DD`, `Africa/Dakar`).",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-12-01"
+                },
+                {
+                  "description": "Date de fin incluse sur `created_at` (`YYYY-MM-DD`, `Africa/Dakar`).",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Filtrer par dépôt destinataire.",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Filtrer par fournisseur.",
+                  "disabled": true,
+                  "key": "supplier_id",
+                  "value": "01930000-0000-7000-8300-000000000001"
+                },
+                {
+                  "description": "Filtrer par statut (`draft`, `validated`, `partially_received`, `received`, `settled`, `cancelled`).",
+                  "disabled": true,
+                  "key": "status",
+                  "value": "received"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/reports/purchase-orders.xlsx"
+            }
+          }
+        },
+        {
+          "name": "Export Excel (.xlsx) des mouvements de stock",
+          "request": {
+            "description": "Exporte le grand livre des mouvements sur une période bornée (`from`/`to` obligatoires, max 366 jours et 10 000 lignes). Exige `reports.export`.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reports",
+                "stock-movements.xlsx"
+              ],
+              "query": [
+                {
+                  "description": "Date de début incluse (`YYYY-MM-DD`, `Africa/Dakar` — obligatoire, plage max 366 jours).",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-12-01"
+                },
+                {
+                  "description": "Date de fin incluse (`YYYY-MM-DD`, `Africa/Dakar` — obligatoire, plage max 366 jours).",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14"
+                },
+                {
+                  "description": "Filtrer par dépôt.",
+                  "disabled": true,
+                  "key": "warehouse_id",
+                  "value": "01930000-0000-7000-8100-000000000001"
+                },
+                {
+                  "description": "Filtrer par produit.",
+                  "disabled": true,
+                  "key": "product_id",
+                  "value": "01930000-0000-7000-8400-000000000001"
+                },
+                {
+                  "description": "Filtrer par type de mouvement (`reception`, `sale`, `transfer_in`, `transfer_out`, `adjustment`, `breakage`, `theft`, `customer_return`).",
+                  "disabled": true,
+                  "key": "movement_type",
+                  "value": "sale"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/reports/stock-movements.xlsx"
+            }
+          }
+        }
+      ],
+      "name": "Exports"
+    },
+    {
+      "description": "Piste d'audit immuable chaînée SHA-256, contrôle d'intégrité cryptographique et export CSV (Administrateur).",
+      "item": [
+        {
+          "name": "Journal d'audit immuable (paginé)",
+          "request": {
+            "description": "Liste les événements du journal d'audit chaîné SHA-256 par curseur keyset. La consultation est elle-même enregistrée dans `audit_log`. Exige `audit.read` (`Admin`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "audit"
+              ],
+              "query": [
+                {
+                  "description": "Filtre par identifiant UUID de l'acteur.",
+                  "disabled": true,
+                  "key": "actor_id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                },
+                {
+                  "description": "Filtre par action du catalogue typé (ex. `sale.created`, `user.role.changed`).",
+                  "disabled": true,
+                  "key": "action",
+                  "value": "sale.created"
+                },
+                {
+                  "description": "Filtre par type de ressource (ex. `user`, `product`, `purchase_order`, `sale`, `audit_log`).",
+                  "disabled": true,
+                  "key": "resource_type",
+                  "value": "sale"
+                },
+                {
+                  "description": "Filtre par identifiant UUID de la ressource ciblée.",
+                  "disabled": true,
+                  "key": "resource_id",
+                  "value": "01930000-0000-7000-8700-000000000001"
+                },
+                {
+                  "description": "Borne inférieure UTC sur `occurred_at` (ISO 8601).",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-12-01T00:00:00Z"
+                },
+                {
+                  "description": "Borne supérieure UTC sur `occurred_at` (ISO 8601).",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14T23:59:59Z"
+                },
+                {
+                  "description": "Filtre par résultat (`success` ou `failure`).",
+                  "disabled": true,
+                  "key": "outcome",
+                  "value": "success"
+                },
+                {
+                  "description": "Ordre chronologique (`desc` par défaut, ou `asc`).",
+                  "disabled": true,
+                  "key": "order",
+                  "value": "desc"
+                },
+                {
+                  "description": "Taille de page (`1..=100`, défaut `25`).",
+                  "disabled": true,
+                  "key": "limit",
+                  "value": "25"
+                },
+                {
+                  "description": "Curseur keyset opaque issu de `next_cursor`.",
+                  "disabled": true,
+                  "key": "cursor",
+                  "value": "ZXhhbXBsZV9hdWRpdF9jdXJzb3I"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/audit"
+            }
+          }
+        },
+        {
+          "name": "Export CSV streaming du journal d'audit",
+          "request": {
+            "description": "Diffuse les événements d'audit filtrés au format CSV UTF-8 protégé contre l'injection de formules. L'export est lui-même audité. Exige `audit.read` (`Admin`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "audit",
+                "export.csv"
+              ],
+              "query": [
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "actor_id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "action",
+                  "value": "sale.created"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "resource_type",
+                  "value": "sale"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "resource_id",
+                  "value": "01930000-0000-7000-8700-000000000001"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "from",
+                  "value": "2026-12-01T00:00:00Z"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "to",
+                  "value": "2026-12-14T23:59:59Z"
+                },
+                {
+                  "description": "",
+                  "disabled": true,
+                  "key": "outcome",
+                  "value": "success"
+                },
+                {
+                  "description": "Ordre chronologique (`asc` par défaut pour les exports comptables, ou `desc`).",
+                  "disabled": true,
+                  "key": "order",
+                  "value": "asc"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/audit/export.csv"
+            }
+          }
+        },
+        {
+          "name": "Vérification cryptographique de la chaîne d'audit",
+          "request": {
+            "description": "Recalcule en Rust les empreintes SHA-256 chaînées par lots avec reprise par curseur et détecte toute altération. Exige `audit.read` (`Admin`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "audit",
+                "verify"
+              ],
+              "query": [
+                {
+                  "description": "Séquence de départ (défaut `1` ; permet la reprise sur plage).",
+                  "disabled": true,
+                  "key": "from_seq",
+                  "value": "1"
+                },
+                {
+                  "description": "Séquence de fin inclusive (optionnelle).",
+                  "disabled": true,
+                  "key": "to_seq",
+                  "value": "5000"
+                },
+                {
+                  "description": "Nombre maximal d'entrées vérifiées sur cet appel (`1..=50000`, défaut `10000`).",
+                  "disabled": true,
+                  "key": "max_rows",
+                  "value": "10000"
+                },
+                {
+                  "description": "Taille de lot interne (`50..=5000`, défaut `500`).",
+                  "disabled": true,
+                  "key": "batch_size",
+                  "value": "500"
+                }
+              ],
+              "raw": "{{base_url}}/api/v1/audit/verify"
+            }
+          }
+        },
+        {
+          "name": "Détail d'une entrée d'audit",
+          "request": {
+            "description": "Retourne l'événement complet avec les champs différentiels uniquement (champs sensibles expurgés). Exige `audit.read` (`Admin`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "audit",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/audit/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de l'entrée d'audit",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "name": "Audit"
+    },
+    {
+      "description": "Sondes d'exploitation (`/health`, `/ready`) et administration des comptes et rôles RBAC.",
+      "item": [
+        {
+          "name": "Liste des comptes utilisateurs",
+          "request": {
+            "description": "Retourne l'annuaire des comptes internes et leurs affectations dépôts. Exige `users.manage` (`Admin`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ],
+              "raw": "{{base_url}}/api/v1/users"
+            }
+          }
+        },
+        {
+          "name": "Création d'un compte utilisateur",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"email\": \"fatou.vendeur@exemple.sn\",\n  \"full_name\": \"Fatou Diallo\",\n  \"password\": \"VendeurExemple#2026\",\n  \"phone\": \"+221770000099\",\n  \"role\": \"seller\"\n}"
+            },
+            "description": "Crée un compte avec rôle RBAC (`admin`, `stock_manager`, `seller`) et dépôts affectés, avec journalisation dans `audit_log`. Exige `users.manage`.",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ],
+              "raw": "{{base_url}}/api/v1/users"
+            }
+          }
+        },
+        {
+          "name": "Fiche détaillée d'un utilisateur",
+          "request": {
+            "description": "Consulte un compte utilisateur par son identifiant UUID. Exige `users.manage` (`Admin`).",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id"
+              ],
+              "raw": "{{base_url}}/api/v1/users/:id",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de l'utilisateur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Réinitialisation du mot de passe d'un compte",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"new_password\": \"NouveauPassExemple#2026\"\n}"
+            },
+            "description": "Définit un nouveau mot de passe conforme à la politique (`Argon2id`) et révoque toutes les sessions de l'utilisateur. Exige `users.manage` (`Admin`).",
+            "header": [],
+            "method": "POST",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "reset-password"
+              ],
+              "raw": "{{base_url}}/api/v1/users/:id/reset-password",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de l'utilisateur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Modification du rôle RBAC",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"role\": \"stock_manager\"\n}"
+            },
+            "description": "Met à jour le rôle d'un utilisateur et écrit l'événement dans `audit_log`. Protège le dernier Administrateur actif. Exige `users.manage`.",
+            "header": [],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "role"
+              ],
+              "raw": "{{base_url}}/api/v1/users/:id/role",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de l'utilisateur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Activation ou désactivation d'un compte",
+          "request": {
+            "body": {
+              "mode": "raw",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              },
+              "raw": "{\n  \"is_active\": true\n}"
+            },
+            "description": "Active ou désactive un compte et révoque ses sessions à la désactivation. Exige `users.manage` (`Admin`).",
+            "header": [],
+            "method": "PATCH",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "status"
+              ],
+              "raw": "{{base_url}}/api/v1/users/:id/status",
+              "variable": [
+                {
+                  "description": "Identifiant UUID de l'utilisateur",
+                  "key": "id",
+                  "value": "01930000-0000-7000-8000-000000000001"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sonde de vivacité",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Vérifie que le processus HTTP répond (sans accès base de données). Route publique.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ],
+              "raw": "{{base_url}}/health"
+            }
+          }
+        },
+        {
+          "name": "Sonde de disponibilité",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "Vérifie l'état des dépendances critiques (`PostgreSQL`). Route publique.",
+            "header": [],
+            "method": "GET",
+            "url": {
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ready"
+              ],
+              "raw": "{{base_url}}/ready"
+            }
+          }
+        }
+      ],
+      "name": "Administration"
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "type": "string",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "access_token",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "refresh_token",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "demo_email",
+      "type": "string",
+      "value": "admin@exemple.sn"
+    },
+    {
+      "key": "demo_password",
+      "type": "string",
+      "value": "CHANGE_ME_DEMO_PASSWORD"
+    },
+    {
+      "key": "wave_webhook_secret",
+      "type": "string",
+      "value": "CHANGE_ME_WAVE_WEBHOOK_SECRET"
+    },
+    {
+      "key": "warehouse_id",
+      "type": "string",
+      "value": "01930000-0000-7000-8100-000000000001"
+    },
+    {
+      "key": "product_id",
+      "type": "string",
+      "value": "01930000-0000-7000-8400-000000000001"
+    },
+    {
+      "key": "purchase_order_id",
+      "type": "string",
+      "value": "01930000-0000-7000-8200-000000000001"
+    }
+  ]
+}

@@ -9,7 +9,8 @@
 
 use chrono_tz::Africa::Dakar;
 use std::time::Duration;
-use sunustock_application::{AlertProcessorService, HealthService};
+use sunustock_application::{AlertProcessorService, DEFAULT_RECONCILE_BATCH_SIZE, HealthService};
+use sunustock_infrastructure::PgPaymentReconciler;
 use tokio_cron_scheduler::{Job, JobScheduler};
 use tokio_util::sync::CancellationToken;
 
@@ -33,6 +34,12 @@ pub struct WorkerRuntimeConfig {
     pub outbox_batch_size: i64,
     /// Taille de lot pour l'expédition de notifications.
     pub dispatch_batch_size: i64,
+    /// Cadence de réconciliation des paiements Wave `pending/initiated` en secondes (défaut `60`).
+    pub payment_reconcile_poll_secs: u64,
+    /// Âge minimal (secondes) avant réconciliation automatique d'un paiement `initiated` (défaut `120`).
+    pub payment_reconcile_min_age_secs: i64,
+    /// Taille de lot pour la réconciliation des paiements Wave.
+    pub payment_reconcile_batch_size: usize,
 }
 
 impl Default for WorkerRuntimeConfig {
@@ -43,6 +50,9 @@ impl Default for WorkerRuntimeConfig {
             sweep_cron: "0 0 7 * * *".to_owned(),
             outbox_batch_size: 50,
             dispatch_batch_size: 50,
+            payment_reconcile_poll_secs: 60,
+            payment_reconcile_min_age_secs: 120,
+            payment_reconcile_batch_size: DEFAULT_RECONCILE_BATCH_SIZE,
         }
     }
 }
@@ -63,19 +73,24 @@ pub async fn run_health_tick(health: &HealthService) -> WorkerTickSummary {
 }
 
 /// Démarre le runtime complet du worker (planificateur CRON `Africa/Dakar`, consommateur outbox
-/// temps-réel et dispatcher SMTP/SMS) jusqu'à l'annulation de `shutdown`.
+/// temps-réel, dispatcher SMTP/SMS et réconciliation périodique des paiements Wave)
+/// jusqu'à l'annulation de `shutdown`.
 pub async fn run_worker_runtime(
     processor: AlertProcessorService,
     health: HealthService,
     config: WorkerRuntimeConfig,
     shutdown: CancellationToken,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // 1. Planificateur CRON quotidien en fuseau Africa/Dakar (`0 0 7 * * *`)
-    let mut scheduler = JobScheduler::new().await?;
-    let sweep_processor = processor.clone();
-    let cron_expr = config.sweep_cron.clone();
+    run_worker_runtime_with_payments(processor, None, health, config, shutdown).await
+}
 
-    let daily_job = Job::new_async_tz(cron_expr.as_str(), Dakar, move |_job_id, _lock| {
+async fn start_daily_sweep_scheduler(
+    processor: &AlertProcessorService,
+    cron_expr: &str,
+) -> Result<JobScheduler, Box<dyn std::error::Error + Send + Sync>> {
+    let scheduler = JobScheduler::new().await?;
+    let sweep_processor = processor.clone();
+    let daily_job = Job::new_async_tz(cron_expr, Dakar, move |_job_id, _lock| {
         let proc_clone = sweep_processor.clone();
         Box::pin(async move {
             match proc_clone.run_scheduled_sweep().await {
@@ -88,16 +103,24 @@ pub async fn run_worker_runtime(
                     notifications_enqueued = sum.notifications_enqueued,
                     "Balayage quotidien alertes (Africa/Dakar) terminé"
                 ),
-                Err(err) => tracing::error!(
-                    error = %err,
-                    "Échec du balayage quotidien alertes"
-                ),
+                Err(err) => tracing::error!(error = %err, "Échec du balayage quotidien alertes"),
             }
         })
     })?;
-
     scheduler.add(daily_job).await?;
     scheduler.start().await?;
+    Ok(scheduler)
+}
+
+/// Variante complète acceptant un [`PgPaymentReconciler`] pour la réconciliation périodique Wave.
+pub async fn run_worker_runtime_with_payments(
+    processor: AlertProcessorService,
+    payment_reconciler: Option<PgPaymentReconciler>,
+    health: HealthService,
+    config: WorkerRuntimeConfig,
+    shutdown: CancellationToken,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut scheduler = start_daily_sweep_scheduler(&processor, &config.sweep_cron).await?;
 
     tracing::info!(
         service = WORKER_NAME,
@@ -113,9 +136,13 @@ pub async fn run_worker_runtime(
         tokio::time::interval(Duration::from_millis(config.outbox_poll_ms.max(50)));
     let mut dispatch_tick =
         tokio::time::interval(Duration::from_millis(config.dispatch_poll_ms.max(100)));
+    let mut payment_reconcile_tick = tokio::time::interval(Duration::from_secs(
+        config.payment_reconcile_poll_secs.max(1),
+    ));
     let mut health_tick = tokio::time::interval(Duration::from_secs(60));
     outbox_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     dispatch_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    payment_reconcile_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     loop {
@@ -158,6 +185,11 @@ pub async fn run_worker_runtime(
                     Err(err) => tracing::error!(error = %err, "Erreur dispatch notification_outbox"),
                 }
             }
+            _ = payment_reconcile_tick.tick() => {
+                if let Some(ref reconciler) = payment_reconciler {
+                    run_payment_reconcile_tick(reconciler, &config).await;
+                }
+            }
             _ = health_tick.tick() => {
                 let summary = run_health_tick(&health).await;
                 tracing::info!(
@@ -171,6 +203,33 @@ pub async fn run_worker_runtime(
     scheduler.shutdown().await?;
     tracing::info!(service = WORKER_NAME, "Worker SunuStock arrêté proprement");
     Ok(())
+}
+
+async fn run_payment_reconcile_tick(
+    reconciler: &PgPaymentReconciler,
+    config: &WorkerRuntimeConfig,
+) {
+    match reconciler
+        .run_cycle(
+            config.payment_reconcile_min_age_secs,
+            config.payment_reconcile_batch_size,
+        )
+        .await
+    {
+        Ok(Some(sum)) if sum.inspected > 0 => {
+            tracing::info!(
+                inspected = sum.inspected,
+                confirmed = sum.confirmed,
+                failed = sum.failed,
+                reference_attached = sum.reference_attached,
+                still_pending = sum.still_pending,
+                errors = sum.errors,
+                "Cycle de réconciliation paiements Wave terminé"
+            );
+        }
+        Ok(_) => {}
+        Err(err) => tracing::error!(error = %err, "Erreur réconciliation paiements Wave"),
+    }
 }
 
 #[cfg(test)]

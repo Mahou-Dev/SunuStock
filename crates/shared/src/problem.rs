@@ -6,11 +6,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FieldValidationError {
+    /// Nom du champ en erreur.
+    #[cfg_attr(feature = "openapi", schema(example = "sale_price_centimes"))]
     pub field: String,
+    /// Message explicite en français.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(
+            example = "Le prix de vente TTC doit être un multiple exact de 100 centimes (FCFA entier)."
+        )
+    )]
     pub message: String,
 }
 
-/// Réponse d'erreur normalisée RFC 7807.
+/// Réponse d'erreur normalisée RFC 7807 (`application/problem+json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ProblemDetails {
@@ -28,9 +37,14 @@ pub struct ProblemDetails {
     #[cfg_attr(feature = "openapi", schema(example = 401))]
     pub status: u16,
     /// Explication sécurisée (jamais de trace interne ni de fuite d'existence de compte).
+    #[cfg_attr(
+        feature = "openapi",
+        schema(example = "Jeton d'authentification manquant ou expiré.")
+    )]
     pub detail: String,
     /// Chemin de la requête concernée.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(example = "/api/v1/products"))]
     pub instance: Option<String>,
     /// Erreurs de champs optionnelles (`422`).
     #[serde(skip_serializing_if = "Vec::is_empty", default)]

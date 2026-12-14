@@ -34,8 +34,11 @@ Plateforme de gestion intelligente des stocks pour quincailleries, pharmacies et
 - [Couverture d'audit & non-répudiation](docs/audit-coverage.md)
 - [Analytique, Tableaux de bord & Prévisions (`P11`)](docs/analytics.md)
 - [Exports PDF & Excel `.xlsx` (`P12`)](docs/exports.md)
+- [Paiements fournisseurs Wave Sandbox & Simulation (`P13`)](docs/payments.md)
+- [Contrat OpenAPI 3.1, Swagger UI & Collection Postman (`P14`)](docs/openapi.md) · [openapi.yaml](docs/openapi.yaml)
 - [Guide de déploiement (API, Worker, PgBouncer/Neon, SMTP/SMS)](docs/deployment.md)
 - [Scénario d'alertes & notifications (Mailpit / SMS)](docs/scenarios/alerts.md)
+- [Scénario E2E paiements fournisseurs Wave (`curl` HMAC / Mailpit / litige)](docs/scenarios/payments.md)
 - [Inventaire cryptographique & PQ](docs/crypto-inventory.md)
 - [Revue de sécurité (OWASP ASVS & PQ)](docs/security-review.md)
 - [Roadmap 6 sprints](docs/roadmap.md)
@@ -64,6 +67,14 @@ SunuStock adopte une approche **pragmatique, mesurée et sans surpromesse** docu
   - **Email** : `lettre` (`rustls`), **Mailpit** en local (`SMTP 127.0.0.1:1025`, UI `http://127.0.0.1:8025`) et CI, `STARTTLS` en production.
   - **SMS** : `console` (défaut local), **`twilio`** (**référence officielle vérifiée**) et `sendflash` (**format non vérifié, à valider sur la documentation officielle `SendFlash` avant toute mise en production**).
 - **Sémantique `seuil = 0`** : un produit dont `min_stock_threshold = 0` (sans règle dédiée > 0) ne génère aucune alerte, y compris en rupture (avertissement à afficher côté interface produit).
+
+## Paiements fournisseurs Wave (`P13` — Simulation)
+
+> Documentation complète dans [docs/payments.md](docs/payments.md) et walkthrough dans [docs/scenarios/payments.md](docs/scenarios/payments.md).
+
+- **Simulation uniquement (`simulated: true`)** : mode `WAVE_GATEWAY_MODE=mock` par défaut en local et CI ; aucun vrai fonds ne circule.
+- **Mode `sandbox` sécurisé (`FORMAT À VALIDER`)** : aucun domaine `sandbox.wave.com` inventé par défaut (`WAVE_API_URL` explicite exigée, ex. `https://api.wave.com` après validation partenaire), et démarrage refusé si une clé de type `prod` est détectée hors `APP_ENV=production`.
+- **Sécurité & idempotence** : bénéficiaire lu exclusivement sur `suppliers.wave_phone` (alerte Admin si modifié `< 24 h`), idempotence `(purchase_order_id, idempotency_key)` + réconciliation worker des orphelins sous `pg_try_advisory_xact_lock`, et vérification `Wave-Signature` (`HMAC-SHA256` temps constant + anti-rejeu) avant JSON/DB.
 
 ## Démarrage rapide
 

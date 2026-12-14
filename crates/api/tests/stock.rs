@@ -132,6 +132,7 @@ fn build_stock_router(
         auth_rate_limit_burst: 500,
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
+        ..SecurityHttpConfig::default()
     };
     let router = build_router(AppState::new(
         health,
@@ -1461,9 +1462,23 @@ async fn full_lifecycle_seed_explain_analyze_and_global_stock_movements_invarian
         plan.contains("idx_stock_movements_occurred_id"),
         "L'index keyset idx_stock_movements_occurred_id doit être utilisé:\n{plan}"
     );
+    let exec_line = plan
+        .lines()
+        .find(|l| l.contains("Execution Time:"))
+        .ok_or("Execution Time absent du plan EXPLAIN ANALYZE")?;
+    let exec_ms: f64 = exec_line
+        .split("Execution Time:")
+        .nth(1)
+        .and_then(|s| s.trim().split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(999.0);
     assert!(
-        explain_elapsed.as_millis() < 150,
-        "La requête doit s'exécuter en < 150 ms (observé={explain_elapsed:?})"
+        exec_ms < 150.0,
+        "La requête PostgreSQL doit s'exécuter en < 150 ms (observé={exec_ms} ms)\n{plan}"
+    );
+    assert!(
+        explain_elapsed.as_millis() < 1_000,
+        "L'exécution complète côté client doit rester < 1000 ms (observé={explain_elapsed:?})"
     );
 
     // 2. Vente + Casse + Ajustement positif & négatif

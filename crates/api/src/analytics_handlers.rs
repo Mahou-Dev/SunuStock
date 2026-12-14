@@ -9,29 +9,31 @@
 
 use crate::AppState;
 use crate::error::ApiError;
-use crate::extractors::{PermAnalyticsDashboardRead, PermOwnSalesSummaryRead, RequirePermission};
+use crate::extractors::{
+    ApiQuery, PermAnalyticsDashboardRead, PermOwnSalesSummaryRead, RequirePermission,
+};
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
-use chrono::{NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use chrono::Utc;
+use serde::Serialize;
 use sunustock_application::{
     AppError, DormantProductsParams, MarginAnalyticsParams, ReorderForecastParams,
     SalesAnalyticsParams, StockValueParams, SummaryAnalyticsParams, TopProductsParams,
     TrendsAnalyticsParams,
 };
 use sunustock_shared::{
-    AnalyticsSummaryResponse, DormantProductsResponse, MarginAnalyticsResponse, ProblemDetails,
-    ReorderForecastResponse, SalesAnalyticsResponse, SalesTrendsResponse, StockValueResponse,
-    TopProductsResponse,
+    AnalyticsSummaryResponse, DormantProductsResponse, DormantQueryParams, MarginAnalyticsResponse,
+    MarginQueryParams, ProblemDetails, ReorderForecastQueryParams, ReorderForecastResponse,
+    SalesAnalyticsResponse, SalesQueryParams, SalesTrendsResponse, StockValueQueryParams,
+    StockValueResponse, SummaryQueryParams, TopProductsQueryParams, TopProductsResponse,
+    TrendsQueryParams,
 };
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use utoipa::IntoParams;
-use uuid::Uuid;
 
 // =============================================================================
 // Paramètres Query & Formatage Réponses (JSON / CSV streaming)
@@ -99,117 +101,6 @@ fn stream_csv_response(prefix: &str, rows: Vec<String>) -> Response {
     resp
 }
 
-/// Paramètres de `GET /api/v1/analytics/stock-value`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct StockValueQueryParams {
-    /// Filtre optionnel sur un dépôt unique (UUID).
-    pub warehouse_id: Option<Uuid>,
-    /// Format de réponse (`json` par défaut, ou `csv` streaming).
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/top-products`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct TopProductsQueryParams {
-    /// Date de début incluse (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Défaut : `to - 29 jours`.
-    pub from: Option<NaiveDate>,
-    /// Date de fin incluse (`YYYY-MM-DD`, fuseau `Africa/Dakar`). Défaut : aujourd'hui.
-    pub to: Option<NaiveDate>,
-    /// Filtre optionnel par dépôt (UUID).
-    pub warehouse_id: Option<Uuid>,
-    /// Critère de classement (`revenue` par défaut, ou `quantity`).
-    #[param(example = "revenue")]
-    pub sort_by: Option<String>,
-    /// Nombre d'éléments (`1..=50`, défaut `10`).
-    #[param(example = 10)]
-    pub limit: Option<usize>,
-    /// Format de réponse (`json` ou `csv`).
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/sales`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct SalesQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    /// Granularité temporelle (`daily` par défaut, ou `monthly`).
-    #[param(example = "daily")]
-    pub granularity: Option<String>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/margin`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct MarginQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    /// Granularité temporelle (`daily` par défaut, ou `monthly`).
-    #[param(example = "daily")]
-    pub granularity: Option<String>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/trends`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct TrendsQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/dormant-products`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct DormantQueryParams {
-    /// Nombre de jours sans vente (`1..=365`, défaut `30`).
-    #[param(example = 30)]
-    pub days: Option<i64>,
-    pub warehouse_id: Option<Uuid>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/reorder-forecast`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct ReorderForecastQueryParams {
-    /// Fenêtre de calcul `CMD` en jours (`1..=180`, défaut `30`).
-    #[param(example = 30)]
-    pub window_days: Option<i64>,
-    /// Stock de sécurité en jours (`0..=90`, défaut `7`).
-    #[param(example = 7)]
-    pub safety_days: Option<u16>,
-    pub warehouse_id: Option<Uuid>,
-    /// Ne retourner que les produits avec quantité suggérée > 0 (défaut `true`).
-    pub only_needed: Option<bool>,
-    #[param(example = "json")]
-    pub format: Option<String>,
-}
-
-/// Paramètres de `GET /api/v1/analytics/summary`.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct SummaryQueryParams {
-    pub from: Option<NaiveDate>,
-    pub to: Option<NaiveDate>,
-    pub warehouse_id: Option<Uuid>,
-    /// Seuil d'inactivité (en jours) pour le compteur de produits dormants (défaut `30`).
-    pub dormant_days: Option<i64>,
-}
-
 // =============================================================================
 // Handlers HTTP Axum (8 routes /api/v1/analytics/*)
 // =============================================================================
@@ -218,20 +109,31 @@ pub struct SummaryQueryParams {
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/stock-value",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Valorisation temps réel du stock au CUMP",
+    description = "Calcule en base la valeur vendable (hors lots périmés), périmée et physique totale au CUMP courant. Supporte `?format=csv`. Exige `analytics.dashboard_read` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     params(StockValueQueryParams),
     responses(
-        (status = 200, description = "Valorisation vendable, périmée et physique totale au CUMP", body = StockValueResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Paramètre invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Valorisation vendable, périmée et physique totale au CUMP (JSON ou CSV selon `?format=csv`)",
+            content(
+                (StockValueResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn stock_value_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<StockValueQueryParams>,
+    ApiQuery(query): ApiQuery<StockValueQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = StockValueParams {
@@ -256,20 +158,31 @@ pub async fn stock_value_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/top-products",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Classement des produits les plus vendus",
+    description = "Top produits par CA ou quantité sur la période avec comparaison à la période N-1 (retours clients déduits à leur date). Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(TopProductsQueryParams),
     responses(
-        (status = 200, description = "Top produits par CA ou quantité avec comparaison N-1", body = TopProductsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Période, tri ou limite invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Top produits par CA ou quantité avec comparaison N-1 (JSON ou CSV selon `?format=csv`)",
+            content(
+                (TopProductsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période, tri ou limite invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn top_products_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<TopProductsQueryParams>,
+    ApiQuery(query): ApiQuery<TopProductsQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = TopProductsParams {
@@ -298,20 +211,31 @@ pub async fn top_products_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/sales",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Séries temporelles de chiffre d'affaires",
+    description = "Séries continues (`day` | `week` | `month` en `Africa/Dakar`) incluant les jours à 0. Le rôle `Seller` est cloisonné à ses dépôts sans coûts ni export CSV. Exige `analytics.own_sales_read`.",
     security(("bearer_auth" = [])),
     params(SalesQueryParams),
     responses(
-        (status = 200, description = "Séries complètes (avec zéros), total, moyenne, médiane ; cloisonné au Vendeur le cas échéant", body = SalesAnalyticsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Dépôt non autorisé ou export CSV interdit au Vendeur", body = ProblemDetails),
-        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Séries complètes (avec zéros), total, moyenne, médiane (JSON ou CSV selon `?format=csv`)",
+            content(
+                (SalesAnalyticsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`no-store`"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Dépôt non autorisé ou export CSV interdit au Vendeur", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn sales_analytics_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermOwnSalesSummaryRead>,
-    Query(query): Query<SalesQueryParams>,
+    ApiQuery(query): ApiQuery<SalesQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = SalesAnalyticsParams {
@@ -336,20 +260,31 @@ pub async fn sales_analytics_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/margin",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Marge brute HT estimée par période et catégorie",
+    description = "Calcule la marge brute HT (`CA HT - COGS HT` au CUMP courant/historique, arrondie par ligne puis sommée). Supporte `?format=csv`. Exige `analytics.dashboard_read` (`Admin`, `StockManager`).",
     security(("bearer_auth" = [])),
     params(MarginQueryParams),
     responses(
-        (status = 200, description = "Marge brute HT (CA HT - COGS HT) arrondie par ligne puis sommée", body = MarginAnalyticsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Marge brute HT (JSON ou CSV selon `?format=csv`)",
+            content(
+                (MarginAnalyticsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période ou granularité invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn margin_analytics_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<MarginQueryParams>,
+    ApiQuery(query): ApiQuery<MarginQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = MarginAnalyticsParams {
@@ -374,20 +309,31 @@ pub async fn margin_analytics_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/trends",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Tendances CA/quantités et moyennes mobiles MA7/MA30",
+    description = "Série journalière des ventes avec moyennes mobiles 7 et 30 jours préchauffées sur J-29. Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(TrendsQueryParams),
     responses(
-        (status = 200, description = "Série journalière avec MA7 et MA30 préchauffées sur J-29", body = SalesTrendsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Période invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Série journalière avec MA7 et MA30 (JSON ou CSV selon `?format=csv`)",
+            content(
+                (SalesTrendsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Période invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn trends_analytics_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<TrendsQueryParams>,
+    ApiQuery(query): ApiQuery<TrendsQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = TrendsAnalyticsParams {
@@ -411,20 +357,31 @@ pub async fn trends_analytics_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/dormant-products",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Produits dormants et valeur immobilisée au CUMP",
+    description = "Détecte les produits actifs en stock sans aucune vente ni sortie sur les `days` derniers jours. Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(DormantQueryParams),
     responses(
-        (status = 200, description = "Produits actifs en stock sans vente sur les N derniers jours", body = DormantProductsResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Seuil de jours invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Produits actifs en stock sans sortie sur les N derniers jours (JSON ou CSV selon `?format=csv`)",
+            content(
+                (DormantProductsResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Seuil de jours invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn dormant_products_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<DormantQueryParams>,
+    ApiQuery(query): ApiQuery<DormantQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = DormantProductsParams {
@@ -453,20 +410,31 @@ pub async fn dormant_products_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/reorder-forecast",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Prévision de réapprovisionnement et quantités suggérées",
+    description = "Calcule la consommation moyenne journalière (hors jours de rupture complète), la couverture en jours, la date de rupture estimée et la quantité suggérée après déduction des BC en cours (`lead_time_source`). Supporte `?format=csv`. Exige `analytics.dashboard_read`.",
     security(("bearer_auth" = [])),
     params(ReorderForecastQueryParams),
     responses(
-        (status = 200, description = "CMD hors ruptures complètes, couverture, commandes en cours déduites et suggestion", body = ReorderForecastResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails),
-        (status = 422, description = "Fenêtre ou stock de sécurité invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "Prévisions de réapprovisionnement priorisées (JSON ou CSV selon `?format=csv`)",
+            content(
+                (ReorderForecastResponse = "application/json"),
+                (String = "text/csv; charset=utf-8")
+            ),
+            headers(("Cache-Control" = String, description = "`private, max-age=30` (JSON) ou `no-store` (CSV)"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès réservé Admin / Gestionnaire", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Fenêtre ou stock de sécurité invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn reorder_forecast_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermAnalyticsDashboardRead>,
-    Query(query): Query<ReorderForecastQueryParams>,
+    ApiQuery(query): ApiQuery<ReorderForecastQueryParams>,
 ) -> Result<Response, ApiError> {
     let format = parse_format(query.format.as_deref())?;
     let params = ReorderForecastParams {
@@ -497,20 +465,28 @@ pub async fn reorder_forecast_handler(
 #[utoipa::path(
     get,
     path = "/api/v1/analytics/summary",
-    tag = "analytics",
+    tag = "Analytique",
+    summary = "Synthèse KPI du jour et de la période",
+    description = "Retourne les ventes du jour, alertes ouvertes, BC en cours et lots proches de péremption. Le rôle `Seller` ne reçoit que ses propres ventes sans coûts ni valeur stock. Exige `analytics.own_sales_read`.",
     security(("bearer_auth" = [])),
     params(SummaryQueryParams),
     responses(
-        (status = 200, description = "KPI synthétiques (vue Vendeur restreinte à ses propres ventes sans coûts/stock)", body = AnalyticsSummaryResponse),
-        (status = 401, description = "Non authentifié", body = ProblemDetails),
-        (status = 403, description = "Accès interdit au dépôt demandé", body = ProblemDetails),
-        (status = 422, description = "Paramètre invalide", body = ProblemDetails)
+        (
+            status = 200,
+            description = "KPI synthétiques",
+            body = AnalyticsSummaryResponse,
+            headers(("Cache-Control" = String, description = "`no-store`"))
+        ),
+        (status = 400, description = "Paramètres de requête invalides", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 401, description = "Non authentifié", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 403, description = "Accès interdit au dépôt demandé", body = ProblemDetails, content_type = "application/problem+json"),
+        (status = 422, description = "Paramètre invalide", body = ProblemDetails, content_type = "application/problem+json")
     )
 )]
 pub async fn analytics_summary_handler(
     State(state): State<AppState>,
     RequirePermission(actor, _): RequirePermission<PermOwnSalesSummaryRead>,
-    Query(query): Query<SummaryQueryParams>,
+    ApiQuery(query): ApiQuery<SummaryQueryParams>,
 ) -> Result<Response, ApiError> {
     let params = SummaryAnalyticsParams {
         from: query.from,

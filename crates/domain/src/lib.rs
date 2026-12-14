@@ -8,6 +8,7 @@ pub mod analytics;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
+pub mod payments;
 pub mod purchasing;
 pub mod reports;
 pub mod stock;
@@ -50,6 +51,14 @@ pub use catalog::{
     Category, CategoryCode, CategoryDeletionMode, CategoryId, CategoryName, CategoryUsageCounts,
     MAX_CATEGORY_DEPTH, PackagingConversion, Product, ProductId, ProductName, Sku, StockStatus,
     UnitOfMeasure, VatRate, WarehouseId, evaluate_stock_status,
+};
+pub use payments::{
+    DisputeReason, DisputeResolutionOutcome, MAX_PAYMENT_REASON_LEN, MAX_PAYMENT_REFERENCE_LEN,
+    MIN_PAYMENT_REASON_LEN, PaymentAmount, PaymentId, PaymentIdempotencyKey, PaymentLedgerItem,
+    PaymentReference, PaymentState, PaymentStatus, PaymentStatusHistoryEntry, PaymentSubStatus,
+    PurchaseOrderPaymentSummary, RECENT_WAVE_PHONE_CHANGE_WINDOW_HOURS, SupplierPayment,
+    WavePhoneNumber, ensure_can_initiate_payment, ensure_po_payable,
+    ensure_po_ready_for_settlement, is_recent_wave_phone_change,
 };
 pub use purchasing::{
     BatchNumber, DEFAULT_SUPPLIER_LEAD_TIME_DAYS, MAX_SUPPLIER_LEAD_TIME_DAYS,
@@ -204,6 +213,83 @@ pub enum DomainError {
         "impossible de solder le bon de commande sans règlement fournisseur confirmé au statut 'paid'"
     )]
     PaymentNotSettled,
+    /// Montant de règlement nul ou négatif interdit (`RG-01`).
+    #[error("le montant d'un règlement fournisseur doit être strictement positif: {0}")]
+    NonPositivePaymentAmount(i64),
+    /// Montant de règlement non multiple de 100 centimes (Wave XOF entier FCFA — `RG-01`).
+    #[error(
+        "le montant d'un règlement Wave doit être un entier FCFA (multiple de 100 centimes): {0}"
+    )]
+    NonIntegerFcfaPaymentAmount(i64),
+    /// Clé d'idempotence de paiement invalide (`RG-21`).
+    #[error("clé d'idempotence UUID invalide: {0}")]
+    InvalidPaymentIdempotencyKey(String),
+    /// Statut métier de paiement inconnu (`pending`, `paid`, `dispute`).
+    #[error("statut de paiement invalide: {0}")]
+    InvalidPaymentStatus(String),
+    /// Sous-état interne de paiement inconnu.
+    #[error("sous-état de paiement invalide: {0}")]
+    InvalidPaymentSubStatus(String),
+    /// Issue de résolution de litige inconnue (`pay_supplier` ou `refund_cancel`).
+    #[error("issue de résolution de litige invalide (attendu pay_supplier ou refund_cancel): {0}")]
+    InvalidDisputeResolution(String),
+    /// Référence passerelle Wave invalide.
+    #[error("référence passerelle Wave invalide: {0}")]
+    InvalidPaymentReference(String),
+    /// Motif de litige invalide.
+    #[error("motif de litige invalide: {0}")]
+    InvalidDisputeReason(String),
+    /// Numéro Mobile Money Wave Sénégal invalide (`+2217[05678][0-9]{7}`).
+    #[error("numéro Mobile Money Wave Sénégal invalide (attendu +22170/75/76/77/78xxxxxxx): {0}")]
+    InvalidWavePhoneNumber(String),
+    /// Numéro Mobile Money Wave manquant sur la fiche fournisseur (Amendement 4).
+    #[error(
+        "aucun numéro Mobile Money Wave configuré sur la fiche du fournisseur (suppliers.wave_phone)"
+    )]
+    MissingSupplierWavePhone,
+    /// Combinaison incohérente `(status, sub_status)` sur un paiement.
+    #[error("état de paiement incohérent : status='{status}', sub_status='{sub_status}'")]
+    InconsistentPaymentState {
+        status: PaymentStatus,
+        sub_status: PaymentSubStatus,
+    },
+    /// Transition d'état illégale sur un règlement fournisseur.
+    #[error(
+        "transition de règlement interdite : ({from_status}/{from_sub_status}) -> ({to_status}/{to_sub_status})"
+    )]
+    InvalidPaymentTransition {
+        from_status: PaymentStatus,
+        from_sub_status: PaymentSubStatus,
+        to_status: PaymentStatus,
+        to_sub_status: PaymentSubStatus,
+    },
+    /// Bon de commande non éligible au paiement (`received` requis — `RG-20`).
+    #[error(
+        "le bon de commande au statut '{0}' ne peut pas recevoir de règlement (statut 'received' requis)"
+    )]
+    PurchaseOrderNotPayable(PurchaseOrderStatus),
+    /// Montant demandé dépassant le solde initiable du bon de commande.
+    #[error(
+        "le montant demandé ({requested_centimes} centimes) dépasse le reste payable ({remaining_centimes} centimes sur un total de {order_total_centimes} centimes)"
+    )]
+    PaymentAmountExceedsPurchaseOrder {
+        requested_centimes: i64,
+        remaining_centimes: i64,
+        order_total_centimes: i64,
+    },
+    /// Un litige ouvert bloque toute nouvelle initiation ou le passage à `settled`.
+    #[error("un litige ouvert sur ce bon de commande bloque l'opération jusqu'à arbitrage")]
+    PurchaseOrderHasOpenDispute,
+    /// Un règlement en cours (`initiated`) bloque le passage du BC à `settled`.
+    #[error(
+        "un règlement en attente de confirmation Wave bloque le passage du bon de commande au statut 'settled'"
+    )]
+    PaymentPendingBlocksSettlement,
+    /// Ouverture de litige interdite sur un bon de commande déjà soldé (`RG-14`, Amendement 9).
+    #[error(
+        "impossible d'ouvrir un litige sur un règlement rattaché à un bon de commande déjà soldé ('settled')"
+    )]
+    DisputeForbiddenOnSettledPurchaseOrder,
     /// Motif obligatoire manquant ou trop court.
     #[error("un motif d'au moins {min_len} caractères est obligatoire")]
     ReasonTooShort { min_len: usize },

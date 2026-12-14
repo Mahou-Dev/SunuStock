@@ -32,10 +32,10 @@ use sunustock_infrastructure::{
     Argon2PasswordHasher, ImagePhotoProcessor, JwtTokenService, LocalDiskFileStorage,
     PgAlertRepository, PgAlertRuleRepository, PgAnalyticsRepository, PgAuditLogRepository,
     PgCategoryRepository, PgInventoryRepository, PgNotificationOutboxRepository,
-    PgProductRepository, PgPurchaseOrderRepository, PgPurchasingUnitOfWork, PgRecipientResolver,
-    PgRefreshTokenRepository, PgStockRepository, PgStockUnitOfWork, PgSupplierRepository,
-    PgTransferRepository, PgUserRepository, PgWarehouseAccessRepository, PostgresReadinessProbe,
-    ReceiveMidTxHook, SystemClock,
+    PgPaymentStatusProvider, PgProductRepository, PgPurchaseOrderRepository,
+    PgPurchasingUnitOfWork, PgRecipientResolver, PgRefreshTokenRepository, PgStockRepository,
+    PgStockUnitOfWork, PgSupplierRepository, PgTransferRepository, PgUserRepository,
+    PgWarehouseAccessRepository, PostgresReadinessProbe, ReceiveMidTxHook, SystemClock,
 };
 use sunustock_shared::{
     CreateUserRequest, PurchaseOrderDto, PurchaseOrderHistoryResponse, PurchaseOrderListResponse,
@@ -137,6 +137,7 @@ fn build_purchasing_router(
         auth_rate_limit_burst: 200,
         refresh_ttl_seconds: 604_800,
         secure_cookies: false,
+        ..SecurityHttpConfig::default()
     };
     let router = build_router(AppState::new(
         health,
@@ -1166,9 +1167,48 @@ async fn illegal_transitions_close_remainder_admin_only_and_settle_sod_guard(
         "settle sans paiement paid doit retourner 409: {body}"
     );
 
-    // Avec un PaymentStatusProvider confirmant paid == true, Admin peut solder -> 200 settled
-    let (paid_router, _) =
+    // Amendement P13-8 : même avec un PaymentStatusProvider optimiste, la vérification autoritaire
+    // en transaction sous verrous ADR-0004 bloque `/settle` tant qu'aucun paiement `paid` ne couvre le total.
+    let (optimistic_router, _) =
         build_purchasing_router(&pool, Arc::new(AlwaysPaidPaymentProvider), None)?;
+    let (st, _) = send_json(
+        &optimistic_router,
+        Method::POST,
+        &format!("/api/v1/purchase-orders/{}/settle", po.id),
+        &app.admin_token,
+        Some(json!({ "expected_version": 4 })),
+    )
+    .await?;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // Une fois le règlement confirmé en base (`paid/succeeded`) pour le montant exact du BC,
+    // `PgPaymentStatusProvider` + transaction `/settle` autorisent le passage à `settled`.
+    sqlx::query(
+        r"
+        INSERT INTO supplier_payments (
+            id, purchase_order_id, supplier_id, amount_centimes, status, sub_status,
+            recipient_phone, wave_reference, idempotency_key, initiated_by, settled_at
+        )
+        VALUES (
+            $1, $2, $3, $4, 'paid'::payment_status, 'succeeded'::payment_sub_status,
+            '+221775101001', 'wave_test_settle_t3', $5, $6, now()
+        )
+        ",
+    )
+    .bind(Uuid::now_v7())
+    .bind(po.id)
+    .bind(supplier.id)
+    .bind(po.total_centimes)
+    .bind(Uuid::now_v7())
+    .bind(app.admin_id)
+    .execute(&pool)
+    .await?;
+
+    let (paid_router, _) = build_purchasing_router(
+        &pool,
+        Arc::new(PgPaymentStatusProvider::new(pool.clone())),
+        None,
+    )?;
     let (st, body) = send_json(
         &paid_router,
         Method::POST,
@@ -1177,7 +1217,11 @@ async fn illegal_transitions_close_remainder_admin_only_and_settle_sod_guard(
         Some(json!({ "expected_version": 4 })),
     )
     .await?;
-    assert_eq!(st, StatusCode::OK, "settle avec paid=true échoué: {body}");
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "settle avec paiement confirmé échoué: {body}"
+    );
     let settled: PurchaseOrderDto = serde_json::from_str(&body)?;
     assert_eq!(settled.status, "settled");
     assert!(settled.settled_at.is_some());

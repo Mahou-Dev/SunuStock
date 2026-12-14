@@ -25,6 +25,68 @@ impl ApiError {
         }
     }
 
+    fn simple(status: StatusCode, slug: &str, title: &str, detail: impl Into<String>) -> Self {
+        Self::boxed(
+            status,
+            ProblemDetails::new(
+                format!("https://sunustock.sn/problems/{slug}"),
+                title,
+                status.as_u16(),
+                detail,
+            ),
+        )
+    }
+
+    /// Crée une erreur `400 Bad Request`.
+    #[must_use]
+    pub fn bad_request(detail: impl Into<String>) -> Self {
+        Self::simple(
+            StatusCode::BAD_REQUEST,
+            "bad-request",
+            "Bad Request",
+            detail,
+        )
+    }
+
+    /// Crée une erreur `404 Not Found`.
+    #[must_use]
+    pub fn not_found(detail: impl Into<String>) -> Self {
+        Self::simple(StatusCode::NOT_FOUND, "not-found", "Not Found", detail)
+    }
+
+    /// Crée une erreur `405 Method Not Allowed`.
+    #[must_use]
+    pub fn method_not_allowed() -> Self {
+        Self::simple(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method-not-allowed",
+            "Method Not Allowed",
+            "Méthode HTTP non autorisée pour cette ressource.",
+        )
+    }
+
+    /// Crée une erreur `413 Payload Too Large`.
+    #[must_use]
+    pub fn payload_too_large(detail: impl Into<String>) -> Self {
+        Self::simple(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload-too-large",
+            "Payload Too Large",
+            detail,
+        )
+    }
+
+    /// Crée une erreur `415 Unsupported Media Type`.
+    #[must_use]
+    pub fn unsupported_media_type(detail: impl Into<String>) -> Self {
+        Self::simple(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported-media-type",
+            "Unsupported Media Type",
+            detail,
+        )
+    }
+
     /// Crée une erreur `503 Service Unavailable` avec en-tête `Retry-After`.
     #[must_use]
     pub fn service_overloaded(retry_after_seconds: u32) -> Self {
@@ -88,18 +150,26 @@ impl ApiError {
         )
     }
 
-    /// Crée une erreur `429 Too Many Requests`.
+    /// Crée une erreur `429 Too Many Requests` avec en-tête `Retry-After` garanti (`>= 1`).
     #[must_use]
     pub fn too_many_requests() -> Self {
-        Self::boxed(
-            StatusCode::TOO_MANY_REQUESTS,
-            ProblemDetails::new(
+        Self::too_many_requests_with_retry_after(1)
+    }
+
+    /// Crée une erreur `429 Too Many Requests` avec un délai explicite `Retry-After`.
+    #[must_use]
+    pub fn too_many_requests_with_retry_after(retry_after_seconds: u32) -> Self {
+        let retry = retry_after_seconds.max(1);
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            problem: Box::new(ProblemDetails::new(
                 "https://sunustock.sn/problems/rate-limit-exceeded",
                 "Too Many Requests",
                 StatusCode::TOO_MANY_REQUESTS.as_u16(),
                 "Trop de tentatives depuis cette adresse IP. Veuillez réessayer ultérieurement.",
-            ),
-        )
+            )),
+            retry_after_seconds: Some(retry),
+        }
     }
 }
 
@@ -113,69 +183,61 @@ impl From<AppError> for ApiError {
             AppError::InvalidToken => {
                 Self::unauthorized("Jeton d'authentification invalide ou expiré.")
             }
-            AppError::AccountLocked { locked_until } => Self::boxed(
+            AppError::Unauthorized(msg) => Self::unauthorized(msg),
+            AppError::BadRequest(msg) => {
+                Self::simple(StatusCode::BAD_REQUEST, "bad-request", "Bad Request", msg)
+            }
+            AppError::AccountLocked { locked_until } => Self::simple(
                 StatusCode::LOCKED,
-                ProblemDetails::new(
-                    "https://sunustock.sn/problems/account-locked",
-                    "Locked",
-                    StatusCode::LOCKED.as_u16(),
-                    format!(
-                        "Compte temporairement verrouillé suite à plusieurs tentatives échouées. Réessayez après {}.",
-                        locked_until.to_rfc3339()
-                    ),
+                "account-locked",
+                "Locked",
+                format!(
+                    "Compte temporairement verrouillé suite à plusieurs tentatives échouées. Réessayez après {}.",
+                    locked_until.to_rfc3339()
                 ),
             ),
             AppError::Forbidden => Self::forbidden(),
-            AppError::NotFound { resource } => Self::boxed(
+            AppError::NotFound { resource } => Self::simple(
                 StatusCode::NOT_FOUND,
-                ProblemDetails::new(
-                    "https://sunustock.sn/problems/not-found",
-                    "Not Found",
-                    StatusCode::NOT_FOUND.as_u16(),
-                    format!("Ressource introuvable ({resource})."),
-                ),
+                "not-found",
+                "Not Found",
+                format!("Ressource introuvable ({resource})."),
             ),
-            AppError::Conflict(msg) => Self::boxed(
-                StatusCode::CONFLICT,
-                ProblemDetails::new(
-                    "https://sunustock.sn/problems/conflict",
-                    "Conflict",
-                    StatusCode::CONFLICT.as_u16(),
-                    msg,
-                ),
-            ),
-            AppError::PayloadTooLarge(msg) => Self::boxed(
+            AppError::Conflict(msg) => {
+                Self::simple(StatusCode::CONFLICT, "conflict", "Conflict", msg)
+            }
+            AppError::PayloadTooLarge(msg) => Self::simple(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                ProblemDetails::new(
-                    "https://sunustock.sn/problems/payload-too-large",
-                    "Payload Too Large",
-                    StatusCode::PAYLOAD_TOO_LARGE.as_u16(),
-                    msg,
-                ),
+                "payload-too-large",
+                "Payload Too Large",
+                msg,
             ),
-            AppError::UnsupportedMediaType(msg) => Self::boxed(
+            AppError::UnsupportedMediaType(msg) => Self::simple(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                ProblemDetails::new(
-                    "https://sunustock.sn/problems/unsupported-media-type",
-                    "Unsupported Media Type",
-                    StatusCode::UNSUPPORTED_MEDIA_TYPE.as_u16(),
-                    msg,
-                ),
+                "unsupported-media-type",
+                "Unsupported Media Type",
+                msg,
             ),
             AppError::Validation { field, message } => Self::validation(field, message),
             AppError::ServiceOverloaded {
                 retry_after_seconds,
             } => Self::service_overloaded(retry_after_seconds),
+            AppError::BadGateway(msg) => {
+                Self::simple(StatusCode::BAD_GATEWAY, "bad-gateway", "Bad Gateway", msg)
+            }
+            AppError::GatewayTimeout(msg) => Self::simple(
+                StatusCode::GATEWAY_TIMEOUT,
+                "gateway-timeout",
+                "Gateway Timeout",
+                msg,
+            ),
             AppError::Internal(internal_detail) => {
                 tracing::error!(error = %internal_detail, "Erreur interne API SunuStock");
-                Self::boxed(
+                Self::simple(
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    ProblemDetails::new(
-                        "https://sunustock.sn/problems/internal-error",
-                        "Internal Server Error",
-                        StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                        "Une erreur interne inattendue s'est produite.",
-                    ),
+                    "internal-error",
+                    "Internal Server Error",
+                    "Une erreur interne inattendue s'est produite.",
                 )
             }
         }

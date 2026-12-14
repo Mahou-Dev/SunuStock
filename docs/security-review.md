@@ -118,3 +118,26 @@ Cette évaluation distingue explicitement ce qui est **prouvé dans le code**, c
 
 - **Séparation obligatoire des rôles SQL en production** : exécuter les migrations via un rôle d'administration distinct, puis configurer `DATABASE_URL` de `sunustock-api` avec un rôle applicatif `NOSUPERUSER` membre de `sunustock_app` (documenté dans [`.env.example`](../.env.example)).
 - **Limite face à un compromis `SUPERUSER` PostgreSQL** : un attaquant disposant de privilèges `SUPERUSER` peut désactiver les triggers et réécrire intégralement la table en recalculant toute la chaîne ; la non-répudiation absolue en production nécessite l'ancrage périodique externe (horaire/quotidien) du tuple `(seq, occurred_at, current_hash)` sur un support append-only hors base (S3 Object Lock / WORM ou SIEM externe).
+
+---
+
+## Intégrité des Paiements Fournisseurs & Sécurité Webhooks Wave (P13)
+
+> **Branche** : `feature/supplier-payments` · **Références** : [Paiements fournisseurs Wave](payments.md), [Scénario E2E paiements](scenarios/payments.md) et [Couverture d'audit](audit-coverage.md).
+
+### 1. Contrôles prouvés dans le code et les tests d'intégration
+
+| Menace / Risque | Contrôle implémenté | Preuve automatisée (`crates/api/tests/payments.rs`) |
+| :--- | :--- | :--- |
+| **Falsification ou rejeu de webhook Wave** | Vérification cryptographique de `Wave-Signature` (`HMAC-SHA256(WAVE_WEBHOOK_SECRET, t \|\| raw_body)`) en temps constant (`subtle`), support multi-`v1=` pour rotation sans coupure et fenêtre anti-rejeu (`WAVE_WEBHOOK_TOLERANCE_SECS = 300`) exécutés **avant** tout accès PostgreSQL et **avant** parsing JSON (`401`). | `webhook_security_hardening_multi_v1_mismatch_rate_limit_and_unknown` |
+| **DoS / saturation HTTP sur endpoint webhook public** | Limite stricte de charge utile `64 Kio` (`MAX_WAVE_WEBHOOK_BODY_BYTES = 65 536` → `413`), rate limiter dédié `tower_governor` (`10 req/s`, burst `30` → `429`), parsing JSON borné (`400`). | `webhook_security_hardening_multi_v1_mismatch_rate_limit_and_unknown` |
+| **Altération montant / devise / référence sur callback** | Contrôle strict du montant (`amount_fcfa`), de la devise (`XOF`) et de `wave_reference` sous verrous `ADR-0004` : en cas de discordance, **aucune transition d'état**, réponse `422` neutre, écriture `payment.security_anomaly` dans `audit_log` et alerte critique Admin par outbox. | `webhook_security_hardening_multi_v1_mismatch_rate_limit_and_unknown` |
+| **Détournement du numéro Mobile Money bénéficiaire** | `InitiatePaymentRequest` interdit tout champ inconnu (`#[serde(deny_unknown_fields)]`) : le destinataire provient exclusivement de `suppliers.wave_phone` (E.164 `+221...`). Toute modification de `wave_phone` met à jour `wave_phone_changed_at` + audit ; un paiement initié `< 24 h` après changement pose `recent_phone_change_flagged: true`, audit + alerte Admin. | `wave_phone_change_within_24h_is_audited_flagged_and_alerts_admin`, `shared::payments::tests::initiate_payment_request_rejects_unknown_phone_field` |
+| **Double décaissement / races concurrence** | Clé d'idempotence scopée `UNIQUE (purchase_order_id, idempotency_key)`, bail d'appel `gateway_attempt_locked_until` (retourne `409` tant qu'une tentative est en vol, libéré sur timeout/`5xx`), ordre de verrouillage `ADR-0004` (`purchase_orders` → `supplier_payments`), vérification `/settle` dans sa propre transaction SQL, déduplication persistante `wave_webhook_events`, `pg_try_advisory_xact_lock` sur le worker. | `wiremock_wave_sandbox_retry_500_timeout_zero_double_debit_and_4xx_reject`, `concurrency_in_flight_retry_returns_409_and_storm_has_zero_deadlock`, `early_webhook_before_phase3_finalization_is_never_overwritten`, `worker_reconciles_orphan_under_advisory_lock_and_manual_reconcile_wiremock` |
+| **Fuite de secrets / confusion prod-sandbox** | Masquage `Debug` des clés dans `WaveSandboxConfig`, exclusion des variables secrètes dans les erreurs HTTP RFC 7807, emails outbox et `audit_log` ; refus au démarrage si `WAVE_GATEWAY_MODE=sandbox` sans `WAVE_API_URL` explicite ou si une clé de type `prod`/`live` est configurée hors `APP_ENV=production`. | `wave_phone_change_within_24h_is_audited_flagged_and_alerts_admin`, `infrastructure::payments::gateway::tests::*` |
+| **Escalade de privilèges & cloisonnement dépôts** | `Seller` reçoit `403` sur toutes les routes paiement ; `StockManager` limité à la lecture seule cloisonnée (`user_warehouses` fail-closed) et `403` sur mutations ; litige interdit une fois le BC `settled` (`409`). | `rbac_enforces_stock_manager_fail_closed_and_seller_forbidden`, `full_mock_cycle_initiate_webhook_settle_audit_and_admin_email_outbox` |
+
+### 2. Limites assumées (simulation P13)
+
+- **Simulation sans fonds réels & frais non modélisés** : les deux adaptateurs (`mock` et `sandbox`, avec indicateur explicite `"simulated": true`) n'exécutent aucun décaissement réel et ne modélisent pas les commissions Wave.
+- **Contrat API Wave externe** : les endpoints `POST /v1/payout`, `GET /v1/payout/{id}` et `GET /v1/payouts?client_reference=...` restent marqués `FORMAT À VALIDER` avant souscription d'un contrat marchand Wave Business réel (double validation quatre-yeux et rapprochement bancaire automatisé requis en production).

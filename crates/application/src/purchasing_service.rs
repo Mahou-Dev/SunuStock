@@ -67,6 +67,7 @@ pub fn to_supplier_dto(supplier: &Supplier) -> SupplierDto {
         email: supplier.email.as_ref().map(|e| e.as_str().to_owned()),
         address: supplier.address.clone(),
         wave_phone: supplier.wave_phone.as_ref().map(|p| p.as_str().to_owned()),
+        wave_phone_changed_at: supplier.wave_phone_changed_at,
         payment_terms_days: supplier.payment_terms_days,
         lead_time_days: supplier.lead_time_days,
         is_active: supplier.is_active,
@@ -196,6 +197,7 @@ impl PurchasingService {
             email,
             address,
             wave_phone,
+            wave_phone_changed_at: None,
             payment_terms_days: req.payment_terms_days,
             lead_time_days: req.lead_time_days,
             is_active: true,
@@ -235,6 +237,7 @@ impl PurchasingService {
                 resource: "supplier",
             })?;
         let before = supplier_audit_snapshot(&existing);
+        let previous_wave_phone = existing.wave_phone.clone();
 
         let mut updated = existing;
         if let Some(raw_code) = req.code.as_deref() {
@@ -284,14 +287,22 @@ impl PurchasingService {
             }
         }
         let now = self.clock.now();
+        let wave_phone_changed = updated.wave_phone != previous_wave_phone;
+        if wave_phone_changed {
+            updated.wave_phone_changed_at = Some(now);
+        }
         updated.updated_at = now;
+        let mut after = supplier_audit_snapshot(&updated);
+        if wave_phone_changed && let Some(obj) = after.as_object_mut() {
+            obj.insert("wave_phone_changed".to_owned(), Value::Bool(true));
+        }
         let audit = ctx.build_audit_event(
             Some(principal.user_id),
             AuditAction::SupplierUpdated,
             AuditResourceType::Supplier,
             Some(updated.id.as_uuid()),
             Some(before),
-            Some(supplier_audit_snapshot(&updated)),
+            Some(after),
             now,
         );
         let saved = self.suppliers.update(&updated, &audit).await?;
@@ -840,6 +851,7 @@ fn supplier_audit_snapshot(supplier: &Supplier) -> Value {
         "phone": supplier.phone.as_str(),
         "email": supplier.email.as_ref().map(Email::as_str),
         "wave_phone": supplier.wave_phone.as_ref().map(PhoneNumber::as_str),
+        "wave_phone_changed_at": supplier.wave_phone_changed_at,
         "payment_terms_days": supplier.payment_terms_days,
         "lead_time_days": supplier.lead_time_days,
         "is_active": supplier.is_active,

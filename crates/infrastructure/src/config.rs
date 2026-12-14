@@ -107,6 +107,39 @@ impl TokenSigningMode {
     }
 }
 
+/// Mode d'exécution de la passerelle de règlement fournisseur Wave (`WAVE_GATEWAY_MODE`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WaveGatewayMode {
+    /// Simulation déterministe en mémoire (défaut sûr hors contrat partenaire Wave).
+    #[default]
+    Mock,
+    /// Client HTTP vers un endpoint Wave Sandbox explicitement fourni via `WAVE_API_URL`
+    /// (**FORMAT À VALIDER** sur la documentation officielle / portail partenaire Wave).
+    Sandbox,
+}
+
+impl WaveGatewayMode {
+    fn parse(raw: &str) -> Result<Self, ConfigError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "mock" => Ok(Self::Mock),
+            "sandbox" => Ok(Self::Sandbox),
+            other => Err(ConfigError::InvalidValue {
+                var: "WAVE_GATEWAY_MODE",
+                reason: format!("mode inconnu '{other}' (attendu: mock|sandbox)"),
+            }),
+        }
+    }
+
+    /// Représentation canonique.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mock => "mock",
+            Self::Sandbox => "sandbox",
+        }
+    }
+}
+
 /// Configuration globale de `SunuStock`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AppConfig {
@@ -178,8 +211,28 @@ pub struct AppConfig {
     pub worker_sweep_cron: String,
     /// Durée du lease `processing` avant reprise après crash en secondes (défaut `60`).
     pub worker_processing_lease_secs: i64,
-    /// URL de base de l'API Wave Sandbox.
-    pub wave_base_url: String,
+    /// Mode de la passerelle Wave (`mock` par défaut ; `sandbox` exige `WAVE_API_URL`, Amendement 2).
+    pub wave_gateway_mode: WaveGatewayMode,
+    /// URL explicite de l'API Wave (`WAVE_API_URL`, obligatoire en mode `sandbox`, aucun défaut inventé).
+    pub wave_api_url: Option<String>,
+    /// Clé API Wave (`WAVE_API_KEY`, jamais affichée dans `Debug`, refusée si clé `prod` hors production).
+    pub wave_api_key: Option<String>,
+    /// Secret HMAC-SHA256 de signature webhook (`WAVE_WEBHOOK_SECRET`, jamais affiché dans `Debug`).
+    pub wave_webhook_secret: String,
+    /// Fenêtre anti-rejeu tolérée (secondes) pour l'en-tête `Wave-Signature` (défaut `300`).
+    pub wave_webhook_tolerance_secs: i64,
+    /// Timeout HTTP sortant vers la passerelle Wave en millisecondes (défaut `8000`).
+    pub wave_http_timeout_ms: u64,
+    /// Nombre maximal de retries bornés sur erreurs 5xx/réseau Wave (défaut `2`, max `5`).
+    pub wave_http_max_retries: u32,
+    /// Cadence de rechargement du rate-limiter dédié `/webhooks/wave` (req/s, défaut `10`).
+    pub wave_webhook_rate_limit_per_second: u64,
+    /// Rafale maximale par IP sur `/webhooks/wave` (défaut `30`).
+    pub wave_webhook_rate_limit_burst: u32,
+    /// Cadence de réconciliation des paiements `pending/initiated` par le worker en secondes (défaut `60`).
+    pub worker_payment_reconcile_poll_secs: u64,
+    /// Âge minimal (secondes) d'un paiement `initiated` avant réconciliation worker (défaut `120`).
+    pub worker_payment_reconcile_min_age_secs: i64,
     /// Origines CORS explicitement autorisées (séparées par virgules dans `CORS_ALLOWED_ORIGINS`).
     pub cors_allowed_origins: Vec<String>,
     /// Cadence de rechargement du rate-limiter `/auth/*` (requêtes/seconde).
@@ -196,6 +249,10 @@ pub struct AppConfig {
     pub report_max_xlsx_rows: usize,
     /// Nombre maximal d'exports PDF/XLSX simultanés (`REPORT_MAX_CONCURRENT`, défaut `4`).
     pub report_max_concurrent: usize,
+    /// Active l'exposition de `/swagger-ui` et `/api-docs/openapi.json` (`OPENAPI_ENABLED`, `false` par défaut en production).
+    pub openapi_enabled: bool,
+    /// URL publique optionnelle ajoutée au bloc `servers` `OpenAPI` (`OPENAPI_SERVER_URL`).
+    pub openapi_server_url: Option<String>,
 }
 
 impl fmt::Debug for AppConfig {
@@ -223,6 +280,16 @@ impl fmt::Debug for AppConfig {
                 &self.sms_daily_limit_per_recipient,
             )
             .field("worker_sweep_cron", &self.worker_sweep_cron)
+            .field("wave_gateway_mode", &self.wave_gateway_mode)
+            .field("wave_api_url", &self.wave_api_url)
+            .field("wave_api_key", &"[REDACTED]")
+            .field("wave_webhook_secret", &"[REDACTED]")
+            .field(
+                "wave_webhook_tolerance_secs",
+                &self.wave_webhook_tolerance_secs,
+            )
+            .field("openapi_enabled", &self.openapi_enabled)
+            .field("openapi_server_url", &self.openapi_server_url)
             .finish_non_exhaustive()
     }
 }
@@ -242,65 +309,28 @@ impl AppConfig {
             None => AppEnv::Development,
         };
 
-        let host_raw = get_opt(vars, "APP_HOST").unwrap_or("0.0.0.0");
-        let app_host: IpAddr = host_raw.parse().map_err(|_| ConfigError::InvalidValue {
-            var: "APP_HOST",
-            reason: format!("adresse IP invalide '{host_raw}'"),
-        })?;
-
-        let app_port = parse_or_default::<u16>(vars, "APP_PORT", 8080)?;
-        if app_port == 0 {
-            return Err(ConfigError::InvalidValue {
-                var: "APP_PORT",
-                reason: "le port ne peut pas être 0".to_owned(),
-            });
-        }
-
-        let database_url = get_required(vars, "DATABASE_URL")?;
-        if !database_url.starts_with("postgres://") && !database_url.starts_with("postgresql://") {
-            return Err(ConfigError::InvalidValue {
-                var: "DATABASE_URL",
-                reason: "doit commencer par postgres:// ou postgresql://".to_owned(),
-            });
-        }
-
-        let database_max_connections =
-            parse_or_default::<u32>(vars, "DATABASE_MAX_CONNECTIONS", 10)?;
-        if database_max_connections == 0 {
-            return Err(ConfigError::InvalidValue {
-                var: "DATABASE_MAX_CONNECTIONS",
-                reason: "doit être >= 1".to_owned(),
-            });
-        }
-
+        let (app_host, app_port, database_url, database_max_connections) =
+            parse_core_network_and_db_settings(vars)?;
         let (jwt_secret, jwt_active_kid, jwt_previous_keys, token_signing_mode) =
             parse_jwt_settings(vars)?;
         let (tls_cert_path, tls_key_path) = parse_tls_paths(vars)?;
-
         let jwt_access_ttl_seconds = parse_or_default::<u64>(vars, "JWT_ACCESS_TTL_SECONDS", 900)?;
         let jwt_refresh_ttl_seconds =
             parse_or_default::<u64>(vars, "JWT_REFRESH_TTL_SECONDS", 604_800)?;
-
         let rust_log = get_opt(vars, "RUST_LOG")
             .unwrap_or("info,sunustock_api=debug,sunustock_worker=debug")
             .to_owned();
-
         let log_format = match get_opt(vars, "LOG_FORMAT") {
             Some(v) => LogFormat::parse(v)?,
             None => LogFormat::Json,
         };
-
         let notif = parse_notification_and_worker_settings(vars)?;
-
-        let wave_base_url = get_opt(vars, "WAVE_BASE_URL")
-            .unwrap_or("https://sandbox.wave.com")
-            .to_owned();
-
+        let wave = parse_wave_settings(vars, app_env)?;
         let (cors_allowed_origins, auth_rate_limit_per_second, auth_rate_limit_burst) =
             parse_http_security_settings(vars)?;
-
         let media_root = PathBuf::from(get_opt(vars, "MEDIA_ROOT").unwrap_or("./storage/media"));
         let report_cfg = parse_report_settings(vars)?;
+        let (openapi_enabled, openapi_server_url) = parse_openapi_settings(vars, app_env)?;
 
         Ok(Self {
             app_env,
@@ -337,7 +367,17 @@ impl AppConfig {
             worker_dispatch_poll_ms: notif.worker_dispatch_poll_ms,
             worker_sweep_cron: notif.worker_sweep_cron,
             worker_processing_lease_secs: notif.worker_processing_lease_secs,
-            wave_base_url,
+            wave_gateway_mode: wave.gateway_mode,
+            wave_api_url: wave.api_url,
+            wave_api_key: wave.api_key,
+            wave_webhook_secret: wave.webhook_secret,
+            wave_webhook_tolerance_secs: wave.webhook_tolerance_secs,
+            wave_http_timeout_ms: wave.http_timeout_ms,
+            wave_http_max_retries: wave.http_max_retries,
+            wave_webhook_rate_limit_per_second: wave.webhook_rate_limit_per_second,
+            wave_webhook_rate_limit_burst: wave.webhook_rate_limit_burst,
+            worker_payment_reconcile_poll_secs: wave.worker_payment_reconcile_poll_secs,
+            worker_payment_reconcile_min_age_secs: wave.worker_payment_reconcile_min_age_secs,
             cors_allowed_origins,
             auth_rate_limit_per_second,
             auth_rate_limit_burst,
@@ -346,6 +386,8 @@ impl AppConfig {
             report_max_pdf_rows: report_cfg.max_pdf_rows,
             report_max_xlsx_rows: report_cfg.max_xlsx_rows,
             report_max_concurrent: report_cfg.max_concurrent,
+            openapi_enabled,
+            openapi_server_url,
         })
     }
 
@@ -363,6 +405,246 @@ impl AppConfig {
     pub const fn socket_addr(&self) -> SocketAddr {
         SocketAddr::new(self.app_host, self.app_port)
     }
+}
+
+fn parse_core_network_and_db_settings(
+    vars: &HashMap<String, String>,
+) -> Result<(IpAddr, u16, String, u32), ConfigError> {
+    let host_raw = get_opt(vars, "APP_HOST").unwrap_or("0.0.0.0");
+    let app_host: IpAddr = host_raw.parse().map_err(|_| ConfigError::InvalidValue {
+        var: "APP_HOST",
+        reason: format!("adresse IP invalide '{host_raw}'"),
+    })?;
+    let app_port = parse_or_default::<u16>(vars, "APP_PORT", 8080)?;
+    if app_port == 0 {
+        return Err(ConfigError::InvalidValue {
+            var: "APP_PORT",
+            reason: "le port ne peut pas être 0".to_owned(),
+        });
+    }
+    let database_url = get_required(vars, "DATABASE_URL")?;
+    if !database_url.starts_with("postgres://") && !database_url.starts_with("postgresql://") {
+        return Err(ConfigError::InvalidValue {
+            var: "DATABASE_URL",
+            reason: "doit commencer par postgres:// ou postgresql://".to_owned(),
+        });
+    }
+    let database_max_connections = parse_or_default::<u32>(vars, "DATABASE_MAX_CONNECTIONS", 10)?;
+    if database_max_connections == 0 {
+        return Err(ConfigError::InvalidValue {
+            var: "DATABASE_MAX_CONNECTIONS",
+            reason: "doit être >= 1".to_owned(),
+        });
+    }
+    Ok((app_host, app_port, database_url, database_max_connections))
+}
+
+struct WaveSettings {
+    gateway_mode: WaveGatewayMode,
+    api_url: Option<String>,
+    api_key: Option<String>,
+    webhook_secret: String,
+    webhook_tolerance_secs: i64,
+    http_timeout_ms: u64,
+    http_max_retries: u32,
+    webhook_rate_limit_per_second: u64,
+    webhook_rate_limit_burst: u32,
+    worker_payment_reconcile_poll_secs: u64,
+    worker_payment_reconcile_min_age_secs: i64,
+}
+
+fn looks_like_production_wave_secret(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    lower.contains("wave_prod")
+        || lower.contains("wave_live")
+        || lower.contains("_prod_")
+        || lower.contains("_live_")
+        || lower.contains("sk_live")
+        || lower.contains("pk_live")
+        || lower.contains("whsec_live")
+        || lower.contains("whsec_prod")
+        || lower.starts_with("prod_")
+        || lower.starts_with("prod-")
+        || lower.starts_with("live_")
+        || lower.starts_with("live-")
+        || lower.ends_with("_prod")
+        || lower.ends_with("_live")
+}
+
+fn looks_like_placeholder_secret(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    lower.contains("placeholder") || lower.contains("change_me") || lower.contains("changeme")
+}
+
+fn parse_wave_settings(
+    vars: &HashMap<String, String>,
+    app_env: AppEnv,
+) -> Result<WaveSettings, ConfigError> {
+    let gateway_mode = match get_opt(vars, "WAVE_GATEWAY_MODE") {
+        Some(v) => WaveGatewayMode::parse(v)?,
+        None => WaveGatewayMode::Mock,
+    };
+    let (api_url, api_key, webhook_secret) = parse_wave_credentials(vars, app_env, gateway_mode)?;
+    let limits = parse_wave_runtime_limits(vars)?;
+
+    Ok(WaveSettings {
+        gateway_mode,
+        api_url,
+        api_key,
+        webhook_secret,
+        webhook_tolerance_secs: limits.webhook_tolerance_secs,
+        http_timeout_ms: limits.http_timeout_ms,
+        http_max_retries: limits.http_max_retries,
+        webhook_rate_limit_per_second: limits.webhook_rate_limit_per_second,
+        webhook_rate_limit_burst: limits.webhook_rate_limit_burst,
+        worker_payment_reconcile_poll_secs: limits.worker_payment_reconcile_poll_secs,
+        worker_payment_reconcile_min_age_secs: limits.worker_payment_reconcile_min_age_secs,
+    })
+}
+
+fn parse_wave_credentials(
+    vars: &HashMap<String, String>,
+    app_env: AppEnv,
+    gateway_mode: WaveGatewayMode,
+) -> Result<(Option<String>, Option<String>, String), ConfigError> {
+    let api_url = get_opt(vars, "WAVE_API_URL").map(ToOwned::to_owned);
+    let api_key = get_opt(vars, "WAVE_API_KEY").map(ToOwned::to_owned);
+    let webhook_secret_opt = get_opt(vars, "WAVE_WEBHOOK_SECRET").map(ToOwned::to_owned);
+
+    if app_env != AppEnv::Production {
+        if api_key
+            .as_deref()
+            .is_some_and(looks_like_production_wave_secret)
+        {
+            return Err(ConfigError::InvalidValue {
+                var: "WAVE_API_KEY",
+                reason:
+                    "une clé Wave de type production est interdite lorsque APP_ENV != production"
+                        .to_owned(),
+            });
+        }
+        if webhook_secret_opt
+            .as_deref()
+            .is_some_and(looks_like_production_wave_secret)
+        {
+            return Err(ConfigError::InvalidValue {
+                var: "WAVE_WEBHOOK_SECRET",
+                reason: "un secret webhook Wave de type production est interdit lorsque APP_ENV != production"
+                    .to_owned(),
+            });
+        }
+    }
+
+    let webhook_secret = match gateway_mode {
+        WaveGatewayMode::Sandbox => {
+            let url = api_url
+                .as_deref()
+                .ok_or(ConfigError::MissingVar("WAVE_API_URL"))?;
+            let allow_local_http = app_env != AppEnv::Production
+                && (url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost"));
+            if !url.starts_with("https://") && !allow_local_http {
+                return Err(ConfigError::InvalidValue {
+                    var: "WAVE_API_URL",
+                    reason: "doit utiliser https:// (http://127.0.0.1 ou localhost autorisé uniquement hors production)"
+                        .to_owned(),
+                });
+            }
+            let key = api_key
+                .as_deref()
+                .ok_or(ConfigError::MissingVar("WAVE_API_KEY"))?;
+            let secret =
+                webhook_secret_opt.ok_or(ConfigError::MissingVar("WAVE_WEBHOOK_SECRET"))?;
+            if secret.len() < 16 {
+                return Err(ConfigError::InvalidValue {
+                    var: "WAVE_WEBHOOK_SECRET",
+                    reason: "doit contenir au moins 16 caractères en mode sandbox".to_owned(),
+                });
+            }
+            if app_env == AppEnv::Production
+                && (looks_like_placeholder_secret(key) || looks_like_placeholder_secret(&secret))
+            {
+                return Err(ConfigError::InvalidValue {
+                    var: "WAVE_API_KEY",
+                    reason: "les clés placeholder sont interdites en production".to_owned(),
+                });
+            }
+            secret
+        }
+        WaveGatewayMode::Mock => webhook_secret_opt
+            .unwrap_or_else(|| "wave_dev_mock_webhook_hmac_secret_32chars_min".to_owned()),
+    };
+    Ok((api_url, api_key, webhook_secret))
+}
+
+struct WaveRuntimeLimits {
+    webhook_tolerance_secs: i64,
+    http_timeout_ms: u64,
+    http_max_retries: u32,
+    webhook_rate_limit_per_second: u64,
+    webhook_rate_limit_burst: u32,
+    worker_payment_reconcile_poll_secs: u64,
+    worker_payment_reconcile_min_age_secs: i64,
+}
+
+fn parse_wave_runtime_limits(
+    vars: &HashMap<String, String>,
+) -> Result<WaveRuntimeLimits, ConfigError> {
+    let webhook_tolerance_secs = parse_or_default::<i64>(vars, "WAVE_WEBHOOK_TOLERANCE_SECS", 300)?;
+    if webhook_tolerance_secs < 1 {
+        return Err(ConfigError::InvalidValue {
+            var: "WAVE_WEBHOOK_TOLERANCE_SECS",
+            reason: "doit être >= 1 seconde".to_owned(),
+        });
+    }
+    let http_timeout_ms = parse_or_default::<u64>(vars, "WAVE_HTTP_TIMEOUT_MS", 8_000)?;
+    if http_timeout_ms < 100 {
+        return Err(ConfigError::InvalidValue {
+            var: "WAVE_HTTP_TIMEOUT_MS",
+            reason: "doit être >= 100 ms".to_owned(),
+        });
+    }
+    let http_max_retries = parse_or_default::<u32>(vars, "WAVE_HTTP_MAX_RETRIES", 2)?;
+    if http_max_retries > 5 {
+        return Err(ConfigError::InvalidValue {
+            var: "WAVE_HTTP_MAX_RETRIES",
+            reason: "plafonné à 5 retries maximum".to_owned(),
+        });
+    }
+    let webhook_rate_limit_per_second =
+        parse_or_default::<u64>(vars, "WAVE_WEBHOOK_RATE_LIMIT_PER_SECOND", 10)?;
+    let webhook_rate_limit_burst =
+        parse_or_default::<u32>(vars, "WAVE_WEBHOOK_RATE_LIMIT_BURST", 30)?;
+    if webhook_rate_limit_per_second == 0 || webhook_rate_limit_burst == 0 {
+        return Err(ConfigError::InvalidValue {
+            var: "WAVE_WEBHOOK_RATE_LIMIT_BURST",
+            reason: "le débit et la rafale webhook doivent être >= 1".to_owned(),
+        });
+    }
+    let worker_payment_reconcile_poll_secs =
+        parse_or_default::<u64>(vars, "WORKER_PAYMENT_RECONCILE_POLL_SECS", 60)?;
+    if worker_payment_reconcile_poll_secs == 0 {
+        return Err(ConfigError::InvalidValue {
+            var: "WORKER_PAYMENT_RECONCILE_POLL_SECS",
+            reason: "doit être >= 1 seconde".to_owned(),
+        });
+    }
+    let worker_payment_reconcile_min_age_secs =
+        parse_or_default::<i64>(vars, "WORKER_PAYMENT_RECONCILE_MIN_AGE_SECS", 120)?;
+    if worker_payment_reconcile_min_age_secs < 0 {
+        return Err(ConfigError::InvalidValue {
+            var: "WORKER_PAYMENT_RECONCILE_MIN_AGE_SECS",
+            reason: "doit être >= 0 seconde".to_owned(),
+        });
+    }
+    Ok(WaveRuntimeLimits {
+        webhook_tolerance_secs,
+        http_timeout_ms,
+        http_max_retries,
+        webhook_rate_limit_per_second,
+        webhook_rate_limit_burst,
+        worker_payment_reconcile_poll_secs,
+        worker_payment_reconcile_min_age_secs,
+    })
 }
 
 struct ReportSettings {
@@ -647,6 +929,45 @@ where
     }
 }
 
+fn parse_openapi_settings(
+    vars: &HashMap<String, String>,
+    app_env: AppEnv,
+) -> Result<(bool, Option<String>), ConfigError> {
+    let default_enabled = app_env != AppEnv::Production;
+    let enabled = match get_opt(vars, "OPENAPI_ENABLED") {
+        Some(raw) => match raw.to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "oui" => true,
+            "false" | "0" | "no" | "non" => false,
+            _ => {
+                return Err(ConfigError::InvalidValue {
+                    var: "OPENAPI_ENABLED",
+                    reason: format!("booléen invalide '{raw}' (attendu : true/false ou 1/0)"),
+                });
+            }
+        },
+        None => default_enabled,
+    };
+
+    let server_url = match get_opt(vars, "OPENAPI_SERVER_URL") {
+        Some(raw) => {
+            if (!raw.starts_with("http://") && !raw.starts_with("https://"))
+                || raw.chars().any(char::is_whitespace)
+            {
+                return Err(ConfigError::InvalidValue {
+                    var: "OPENAPI_SERVER_URL",
+                    reason: format!(
+                        "URL serveur OpenAPI invalide '{raw}' (doit commencer par http:// ou https:// sans espace)"
+                    ),
+                });
+            }
+            Some(raw.to_owned())
+        }
+        None => None,
+    };
+
+    Ok((enabled, server_url))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -832,5 +1153,107 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn wave_config_defaults_to_mock_requires_explicit_url_in_sandbox_and_rejects_prod_key()
+    -> Result<(), ConfigError> {
+        // 1. Défaut sûr : mock, aucune URL sandbox inventée
+        let cfg = AppConfig::from_map(&valid_vars())?;
+        assert_eq!(cfg.wave_gateway_mode, WaveGatewayMode::Mock);
+        assert!(cfg.wave_api_url.is_none());
+
+        // 2. Mode sandbox sans WAVE_API_URL -> refus explicite
+        let mut sbx_missing = valid_vars();
+        sbx_missing.insert("WAVE_GATEWAY_MODE".to_owned(), "sandbox".to_owned());
+        assert_eq!(
+            AppConfig::from_map(&sbx_missing),
+            Err(ConfigError::MissingVar("WAVE_API_URL"))
+        );
+
+        // 3. Clé de type "prod" hors production -> refus au démarrage (Amendement 2)
+        let mut prod_key_dev = valid_vars();
+        prod_key_dev.insert(
+            "WAVE_API_KEY".to_owned(),
+            "wave_sn_prod_secret_key_do_not_use_in_dev".to_owned(),
+        );
+        assert!(matches!(
+            AppConfig::from_map(&prod_key_dev),
+            Err(ConfigError::InvalidValue {
+                var: "WAVE_API_KEY",
+                ..
+            })
+        ));
+
+        // 4. Mode sandbox complet avec URL explicite -> OK et secrets rédigés dans Debug
+        let mut sbx_ok = valid_vars();
+        sbx_ok.insert("WAVE_GATEWAY_MODE".to_owned(), "sandbox".to_owned());
+        sbx_ok.insert("WAVE_API_URL".to_owned(), "https://api.wave.com".to_owned());
+        sbx_ok.insert(
+            "WAVE_API_KEY".to_owned(),
+            "wave_sandbox_test_key_123456".to_owned(),
+        );
+        sbx_ok.insert(
+            "WAVE_WEBHOOK_SECRET".to_owned(),
+            "wave_webhook_hmac_test_secret_123456".to_owned(),
+        );
+        let sbx_cfg = AppConfig::from_map(&sbx_ok)?;
+        assert_eq!(sbx_cfg.wave_gateway_mode, WaveGatewayMode::Sandbox);
+        assert_eq!(
+            sbx_cfg.wave_api_url.as_deref(),
+            Some("https://api.wave.com")
+        );
+        let dbg = format!("{sbx_cfg:?}");
+        assert!(!dbg.contains("wave_sandbox_test_key_123456"));
+        assert!(!dbg.contains("wave_webhook_hmac_test_secret_123456"));
+        Ok(())
+    }
+
+    #[test]
+    fn openapi_settings_default_by_env_and_validate_server_url() -> Result<(), ConfigError> {
+        let dev_cfg = AppConfig::from_map(&valid_vars())?;
+        assert!(dev_cfg.openapi_enabled);
+        assert!(dev_cfg.openapi_server_url.is_none());
+
+        let mut prod_vars = valid_vars();
+        prod_vars.insert("APP_ENV".to_owned(), "production".to_owned());
+        let prod_cfg = AppConfig::from_map(&prod_vars)?;
+        assert!(!prod_cfg.openapi_enabled);
+
+        prod_vars.insert("OPENAPI_ENABLED".to_owned(), "true".to_owned());
+        prod_vars.insert(
+            "OPENAPI_SERVER_URL".to_owned(),
+            "https://demo-api.exemple.sn".to_owned(),
+        );
+        let demo_cfg = AppConfig::from_map(&prod_vars)?;
+        assert!(demo_cfg.openapi_enabled);
+        assert_eq!(
+            demo_cfg.openapi_server_url.as_deref(),
+            Some("https://demo-api.exemple.sn")
+        );
+
+        let mut bad_bool = valid_vars();
+        bad_bool.insert("OPENAPI_ENABLED".to_owned(), "maybe".to_owned());
+        assert!(matches!(
+            AppConfig::from_map(&bad_bool),
+            Err(ConfigError::InvalidValue {
+                var: "OPENAPI_ENABLED",
+                ..
+            })
+        ));
+
+        let mut bad_url = valid_vars();
+        bad_url.insert(
+            "OPENAPI_SERVER_URL".to_owned(),
+            "ftp://invalid.sn".to_owned(),
+        );
+        assert!(matches!(
+            AppConfig::from_map(&bad_url),
+            Err(ConfigError::InvalidValue {
+                var: "OPENAPI_SERVER_URL",
+                ..
+            })
+        ));
+        Ok(())
     }
 }

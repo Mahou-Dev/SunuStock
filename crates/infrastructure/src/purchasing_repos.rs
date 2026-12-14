@@ -54,6 +54,7 @@ struct SupplierDbRow {
     email: Option<String>,
     address: Option<String>,
     wave_phone: Option<String>,
+    wave_phone_changed_at: Option<DateTime<Utc>>,
     payment_terms_days: i16,
     lead_time_days: i16,
     is_active: bool,
@@ -96,6 +97,7 @@ impl TryFrom<SupplierDbRow> for Supplier {
             email,
             address: row.address,
             wave_phone,
+            wave_phone_changed_at: row.wave_phone_changed_at,
             payment_terms_days: row.payment_terms_days,
             lead_time_days: row.lead_time_days,
             is_active: row.is_active,
@@ -146,6 +148,7 @@ impl SupplierRepository for PgSupplierRepository {
                     email::TEXT AS email,
                     address,
                     wave_phone,
+                    wave_phone_changed_at,
                     payment_terms_days,
                     lead_time_days,
                     is_active,
@@ -200,6 +203,7 @@ impl SupplierRepository for PgSupplierRepository {
                     email::TEXT AS email,
                     address,
                     wave_phone,
+                    wave_phone_changed_at,
                     payment_terms_days,
                     lead_time_days,
                     is_active,
@@ -279,12 +283,12 @@ impl SupplierRepository for PgSupplierRepository {
                 r#"
                 INSERT INTO suppliers (
                     id, code, name, contact_name, phone, email, address,
-                    wave_phone, payment_terms_days, lead_time_days, is_active, created_at, updated_at, deleted_at
+                    wave_phone, wave_phone_changed_at, payment_terms_days, lead_time_days, is_active, created_at, updated_at, deleted_at
                 )
-                VALUES ($1, $2, $3, $4, $5, $6::TEXT::CITEXT, $7, $8, $9, $10, $11, $12, $13, $14)
+                VALUES ($1, $2, $3, $4, $5, $6::TEXT::CITEXT, $7, $8, $9, $10, $11, $12, $13, $14, $15)
                 RETURNING
                     id, code, name, contact_name, phone, email::TEXT AS email,
-                    address, wave_phone, payment_terms_days, lead_time_days, is_active,
+                    address, wave_phone, wave_phone_changed_at, payment_terms_days, lead_time_days, is_active,
                     created_at, updated_at, deleted_at
                 "#,
                 supplier.id.as_uuid(),
@@ -295,6 +299,7 @@ impl SupplierRepository for PgSupplierRepository {
                 email_str.as_deref(),
                 supplier.address.as_deref(),
                 wave_str.as_deref(),
+                supplier.wave_phone_changed_at,
                 supplier.payment_terms_days,
                 supplier.lead_time_days,
                 supplier.is_active,
@@ -336,14 +341,15 @@ impl SupplierRepository for PgSupplierRepository {
                     email = $6::TEXT::CITEXT,
                     address = $7,
                     wave_phone = $8,
-                    payment_terms_days = $9,
-                    lead_time_days = $10,
-                    is_active = $11,
-                    deleted_at = $12
+                    wave_phone_changed_at = $9,
+                    payment_terms_days = $10,
+                    lead_time_days = $11,
+                    is_active = $12,
+                    deleted_at = $13
                 WHERE id = $1
                 RETURNING
                     id, code, name, contact_name, phone, email::TEXT AS email,
-                    address, wave_phone, payment_terms_days, lead_time_days, is_active,
+                    address, wave_phone, wave_phone_changed_at, payment_terms_days, lead_time_days, is_active,
                     created_at, updated_at, deleted_at
                 "#,
                 supplier.id.as_uuid(),
@@ -354,6 +360,7 @@ impl SupplierRepository for PgSupplierRepository {
                 email_str.as_deref(),
                 supplier.address.as_deref(),
                 wave_str.as_deref(),
+                supplier.wave_phone_changed_at,
                 supplier.payment_terms_days,
                 supplier.lead_time_days,
                 supplier.is_active,
@@ -1194,6 +1201,15 @@ impl PurchasingUnitOfWork for PgPurchasingUnitOfWork {
                 .ensure_transition(PurchaseOrderStatus::Settled)
                 .map_err(|err| AppError::Conflict(err.to_string()))?;
             ensure_matching_version(&header.order_number, cmd.expected_version, header.version)?;
+
+            // Amendement 8 : vérification autoritaire du statut payé à l'intérieur de la transaction
+            // sous verrous ADR-0004 (`purchase_orders` déjà verrouillé -> `supplier_payments ORDER BY id ASC`)
+            crate::payments::verify_po_settled_payments_in_tx(
+                &mut tx,
+                cmd.id,
+                header.total_centimes,
+            )
+            .await?;
 
             let next_version = header.version + 1;
             sqlx::query!(

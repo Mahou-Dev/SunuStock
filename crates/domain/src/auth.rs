@@ -308,7 +308,9 @@ impl Permission {
 ///
 /// - `Admin` : toutes les permissions.
 /// - `StockManager` : opérations catalogue, approvisionnement, stock, ventes, alertes, analytique
-///   et lecture des paiements ; **jamais** paiements Wave sortants, gestion utilisateurs, dépôts ni audit global.
+///   et lecture des paiements (cloisonnée fail-closed aux dépôts `user_warehouses` sur
+///   `purchase_orders.warehouse_id`, cf. `docs/permissions-matrix.md` §6) ; **jamais** paiements
+///   Wave sortants, gestion utilisateurs, dépôts ni audit global.
 /// - `Seller` : consultation catalogue/stock de son dépôt, ventes comptoir (+ remise <= 10 %),
 ///   avertissements caisse, propre récapitulatif de caisse et propre session.
 #[must_use]
@@ -650,7 +652,7 @@ mod tests {
 
     #[test]
     fn rbac_matrix_matches_every_cell_of_permissions_matrix_doc() {
-        // Matrice attendue (Permission, Admin, StockManager, Seller) — 29 × 3 = 87 cellules vérifiées
+        // Matrice attendue (Permission, Admin, StockManager, Seller) — 30 × 3 = 90 cellules vérifiées
         let expected: [(Permission, bool, bool, bool); 30] = [
             // EP-01 Catalogue
             (Permission::CatalogRead, true, true, true),
@@ -715,6 +717,17 @@ mod tests {
         assert_eq!(Role::Seller.permissions().len(), 7);
         assert_eq!(Role::StockManager.permissions().len(), 25);
         assert_eq!(Role::Admin.permissions().len(), 30);
+
+        // Vérification explicite EP-06 (PY5 / Amendement 12) :
+        // - Admin lit et pilote les paiements ;
+        // - StockManager lit uniquement (cloisonné fail-closed en couche application) et ne gère jamais ;
+        // - Seller n'a aucun accès aux paiements.
+        assert!(Role::Admin.has_permission(Permission::SupplierPaymentRead));
+        assert!(Role::Admin.has_permission(Permission::SupplierPaymentManage));
+        assert!(Role::StockManager.has_permission(Permission::SupplierPaymentRead));
+        assert!(!Role::StockManager.has_permission(Permission::SupplierPaymentManage));
+        assert!(!Role::Seller.has_permission(Permission::SupplierPaymentRead));
+        assert!(!Role::Seller.has_permission(Permission::SupplierPaymentManage));
     }
 
     #[test]

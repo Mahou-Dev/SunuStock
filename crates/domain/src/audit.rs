@@ -141,6 +141,8 @@ pub enum AuditResourceType {
     Product,
     Supplier,
     PurchaseOrder,
+    SupplierPayment,
+    Webhook,
     Sale,
     StockLevel,
     Transfer,
@@ -164,6 +166,8 @@ impl AuditResourceType {
             Self::Product => "product",
             Self::Supplier => "supplier",
             Self::PurchaseOrder => "purchase_order",
+            Self::SupplierPayment => "supplier_payment",
+            Self::Webhook => "webhook",
             Self::Sale => "sale",
             Self::StockLevel => "stock_level",
             Self::Transfer => "transfer",
@@ -187,6 +191,8 @@ impl AuditResourceType {
             Self::Product,
             Self::Supplier,
             Self::PurchaseOrder,
+            Self::SupplierPayment,
+            Self::Webhook,
             Self::Sale,
             Self::StockLevel,
             Self::Transfer,
@@ -218,6 +224,8 @@ impl FromStr for AuditResourceType {
             "product" => Ok(Self::Product),
             "supplier" => Ok(Self::Supplier),
             "purchase_order" => Ok(Self::PurchaseOrder),
+            "supplier_payment" => Ok(Self::SupplierPayment),
+            "webhook" => Ok(Self::Webhook),
             "sale" => Ok(Self::Sale),
             "stock_level" => Ok(Self::StockLevel),
             "transfer" => Ok(Self::Transfer),
@@ -316,6 +324,15 @@ pub enum AuditAction {
     ReportStockMovementsXlsxExported,
     ReportPurchaseOrdersXlsxExported,
     ReportAnalyticsXlsxExported,
+    // --- Paiements fournisseurs Wave (P13) ---
+    PaymentInitiated,
+    PaymentConfirmed,
+    PaymentFailed,
+    PaymentDisputed,
+    PaymentDisputeResolved,
+    PaymentReconciled,
+    PaymentWebhookReceived,
+    PaymentSecurityAnomaly,
     // --- Système / Initialisation ---
     SystemSeedInitialized,
 }
@@ -395,6 +412,14 @@ impl AuditAction {
             Self::ReportStockMovementsXlsxExported => "report.stock_movements.export_xlsx",
             Self::ReportPurchaseOrdersXlsxExported => "report.purchase_orders.export_xlsx",
             Self::ReportAnalyticsXlsxExported => "report.analytics.export_xlsx",
+            Self::PaymentInitiated => "payment.initiated",
+            Self::PaymentConfirmed => "payment.confirmed",
+            Self::PaymentFailed => "payment.failed",
+            Self::PaymentDisputed => "payment.disputed",
+            Self::PaymentDisputeResolved => "payment.dispute_resolved",
+            Self::PaymentReconciled => "payment.reconciled",
+            Self::PaymentWebhookReceived => "payment.webhook_received",
+            Self::PaymentSecurityAnomaly => "payment.security_anomaly",
             Self::SystemSeedInitialized => "system.seed_initialized",
         }
     }
@@ -410,7 +435,9 @@ impl AuditAction {
             | Self::AuthRefreshInvalid
             | Self::AuthRefreshExpired
             | Self::AuthRefreshReuseDetected
-            | Self::AuthPasswordChangeFailed => AuditOutcome::Failure,
+            | Self::AuthPasswordChangeFailed
+            | Self::PaymentFailed
+            | Self::PaymentSecurityAnomaly => AuditOutcome::Failure,
             _ => AuditOutcome::Success,
         }
     }
@@ -489,6 +516,14 @@ impl AuditAction {
             Self::ReportStockMovementsXlsxExported,
             Self::ReportPurchaseOrdersXlsxExported,
             Self::ReportAnalyticsXlsxExported,
+            Self::PaymentInitiated,
+            Self::PaymentConfirmed,
+            Self::PaymentFailed,
+            Self::PaymentDisputed,
+            Self::PaymentDisputeResolved,
+            Self::PaymentReconciled,
+            Self::PaymentWebhookReceived,
+            Self::PaymentSecurityAnomaly,
             Self::SystemSeedInitialized,
         ]
     }
@@ -577,6 +612,14 @@ impl FromStr for AuditAction {
             "report.stock_movements.export_xlsx" => Ok(Self::ReportStockMovementsXlsxExported),
             "report.purchase_orders.export_xlsx" => Ok(Self::ReportPurchaseOrdersXlsxExported),
             "report.analytics.export_xlsx" => Ok(Self::ReportAnalyticsXlsxExported),
+            "payment.initiated" => Ok(Self::PaymentInitiated),
+            "payment.confirmed" => Ok(Self::PaymentConfirmed),
+            "payment.failed" => Ok(Self::PaymentFailed),
+            "payment.disputed" => Ok(Self::PaymentDisputed),
+            "payment.dispute_resolved" => Ok(Self::PaymentDisputeResolved),
+            "payment.reconciled" => Ok(Self::PaymentReconciled),
+            "payment.webhook_received" => Ok(Self::PaymentWebhookReceived),
+            "payment.security_anomaly" => Ok(Self::PaymentSecurityAnomaly),
             "system.seed_initialized" => Ok(Self::SystemSeedInitialized),
             other => Err(DomainError::InvalidAuditAction(other.to_owned())),
         }

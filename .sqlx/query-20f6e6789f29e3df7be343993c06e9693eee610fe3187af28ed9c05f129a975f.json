@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO notification_outbox (\n                id, alert_id, channel, recipient, payload, status,\n                attempts, max_attempts, next_retry_at, idempotency_key,\n                digest_alert_ids, created_at, updated_at\n            )\n            VALUES (\n                $1, NULL, 'email'::notification_channel, $2, $3, 'pending'::outbox_status,\n                0, $4, $5, $6, '{}'::UUID[], $5, $5\n            )\n            ON CONFLICT (idempotency_key) WHERE idempotency_key IS NOT NULL\n            DO NOTHING\n            RETURNING id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Jsonb",
+        "Int2",
+        "Timestamptz",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "20f6e6789f29e3df7be343993c06e9693eee610fe3187af28ed9c05f129a975f"
+}
