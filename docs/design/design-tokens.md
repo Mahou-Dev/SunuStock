@@ -60,7 +60,8 @@
 
 ## 2. Vérification mathématique des contrastes WCAG 2.1 AA
 
-Seuils requis : **≥ 4,50:1** pour le texte normal (`AA`), **≥ 3,00:1** pour les composants d'interface / bordures de champs (`WCAG 1.4.11`).
+Seuils requis : **≥ 4,50:1** pour le texte normal (`AA`), **≥ 3,00:1** pour les composants d'interface / bordures de champs (`WCAG 1.4.11`).  
+Cette table est **vérifiée automatiquement en script CI** (`python3 scripts/check-design-tokens-contrast.py`) qui lit les variables hexadécimales directement depuis le fichier `tokens.css` et échoue si l'une des **48 paires** passe sous le seuil.
 
 | Paire testée (Avant-plan / Arrière-plan) | Thème | Ratio mesuré | Seuil | Verdict |
 | :--- | :---: | :---: | :---: | :---: |
@@ -98,12 +99,22 @@ Seuils requis : **≥ 4,50:1** pour le texte normal (`AA`), **≥ 3,00:1** pour 
 
 ## 3. Typographie & chiffres tabulaires
 
-Les polices sont **auto-hébergées en local** (sous `frontend/app/assets/fonts/` en `.woff2`, zéro appel Google Fonts externe, fonctionnement intact hors-ligne et en intranet) avec `font-display: swap` et sous-ensembles `latin` + `latin-ext` (support natif des accents français `é, è, ê, à, ç, œ, « »` et caractères sénégalais étendus).
+Les polices sont **auto-hébergées en local** en **4 fichiers WOFF2 variables strictement** (sous `docs/design/prototype/fonts/` puis `frontend/app/assets/fonts/`, zéro appel Google Fonts externe, total **`104 676` octets = `102,22 Kio`**) avec `font-display: swap` et sous-ensembles `latin` + `latin-ext` (support natif des accents français `é, è, ê, à, ç, œ, « »`).
 
-| Usage | Famille | Licence | Poids embarqués | Propriétés clés |
-| :--- | :--- | :--- | :--- | :--- |
-| **Interface (`--font-sans`)** | **Plus Jakarta Sans** | SIL OFL 1.1 | `400`, `500`, `600`, `700` | Humaniste géométrique lisible en petite taille sur mobile |
-| **Montants, SKU, EAN-13 (`--font-mono`)** | **JetBrains Mono** | SIL OFL 1.1 | `400`, `500`, `600` | `font-variant-numeric: tabular-nums` pour aligner parfaitement les colonnes en FCFA |
+| Fichier WOFF2 variable (SIL OFL 1.1) | Sous-ensemble | Axe variable | Taille exacte | Préchargement (`preload`) |
+| :--- | :---: | :---: | :---: | :---: |
+| `plus-jakarta-sans-latin-wght-normal.woff2` | `latin` | `wght 200..800` | **27 348 o (`26,71 Kio`)** | **Oui (seule police critique)** |
+| `plus-jakarta-sans-latin-ext-wght-normal.woff2` | `latin-ext` | `wght 200..800` | 21 728 o (`21,22 Kio`) | Non (`unicode-range` navigateur) |
+| `jetbrains-mono-latin-wght-normal.woff2` | `latin` | `wght 100..800` | 40 404 o (`39,46 Kio`) | Non (`unicode-range` / usage) |
+| `jetbrains-mono-latin-ext-wght-normal.woff2` | `latin-ext` | `wght 100..800` | 15 196 o (`14,84 Kio`) | Non (`unicode-range` / usage) |
+| **Total (4 fichiers)** | **`latin` + `latin-ext`** | **2 polices variables** | **`104 676 o` (`102,22 Kio`)** | **1 seule requête critique (`26,7 Kio`)** |
+
+### Vérification réelle des chiffres tabulaires (`tnum`) dans les binaires WOFF2
+- Inspection OpenType (`table GSUB` décompressée de `plus-jakarta-sans-latin-wght-normal.woff2`) : tags présents = `["calt","ccmp","dnom","frac","liga","locl","numr","pnum","tnum"]`.
+- **Conclusion vérifiée** : **Plus Jakarta Sans** supporte nativement **`tnum` (`font-variant-numeric: tabular-nums`)** dans les tableaux, badges et cartes KPI. **JetBrains Mono** (à largeur fixe native) reste dédiée aux références techniques (`SKU`, codes-barres `EAN-13`, lots), aux badges clavier (`Ctrl+K`) et aux colonnes d'écritures financières denses de type grand-livre / caisse comptoir.
+
+### Signature typographique « Grand-Livre FCFA »
+Sur les montants phares (`KpiCard`, total caisse comptoir), les chiffres en `tabular-nums` serrés (`-0.025em`) sont suivis d'un élément `<span class="currency-unit">FCFA</span>` (`0.56em`, `font-weight: 600`, `letter-spacing: 0.08em`, couleur `--text-secondary`) et soulignés sur la carte KPI principale par un filet ocre de `24 px × 2 px`.
 
 ### Échelle typographique
 
