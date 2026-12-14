@@ -70,6 +70,10 @@ pub struct SecurityHttpConfig {
     pub refresh_ttl_seconds: u64,
     /// Active l'attribut `Secure` sur le cookie `HttpOnly` (vrai en production).
     pub secure_cookies: bool,
+    /// Active `/swagger-ui` et `/api-docs/openapi.json` (`true` en dev/test, `false` par défaut en prod).
+    pub openapi_enabled: bool,
+    /// URL serveur optionnelle ajoutée à la section `servers` d'`OpenAPI`.
+    pub openapi_server_url: Option<String>,
 }
 
 impl SecurityHttpConfig {
@@ -82,6 +86,8 @@ impl SecurityHttpConfig {
             auth_rate_limit_burst: config.auth_rate_limit_burst,
             refresh_ttl_seconds: config.jwt_refresh_ttl_seconds,
             secure_cookies: config.app_env == AppEnv::Production || config.tls_cert_path.is_some(),
+            openapi_enabled: config.openapi_enabled,
+            openapi_server_url: config.openapi_server_url.clone(),
         }
     }
 }
@@ -94,6 +100,8 @@ impl Default for SecurityHttpConfig {
             auth_rate_limit_burst: 10,
             refresh_ttl_seconds: 604_800,
             secure_cookies: false,
+            openapi_enabled: true,
+            openapi_server_url: None,
         }
     }
 }
@@ -342,37 +350,45 @@ pub fn build_router(state: AppState) -> Router {
     let request_id_header = HeaderName::from_static("x-request-id");
     let cors_layer = build_cors_layer(&state.security.cors_allowed_origins);
 
-    let (api_router, _routes) = routes::build_api_routes(
+    let (mut api_router, _routes) = routes::build_api_routes(
         state.security.auth_rate_limit_per_second,
         state.security.auth_rate_limit_burst,
         state.webhook_rate_limit_per_second,
         state.webhook_rate_limit_burst,
     );
 
-    with_problem_fallbacks(api_router.merge(
-        SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", build_openapi_spec(None)),
-    ))
-    .with_state(state)
-    .layer(SetResponseHeaderLayer::overriding(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    ))
-    .layer(SetResponseHeaderLayer::overriding(
-        header::X_FRAME_OPTIONS,
-        HeaderValue::from_static("DENY"),
-    ))
-    .layer(SetResponseHeaderLayer::overriding(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    ))
-    .layer(SetResponseHeaderLayer::overriding(
-        HeaderName::from_static("permissions-policy"),
-        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
-    ))
-    .layer(PropagateRequestIdLayer::new(request_id_header.clone()))
-    .layer(SetRequestIdLayer::new(request_id_header, MakeRequestUuid))
-    .layer(TraceLayer::new_for_http())
-    .layer(cors_layer)
+    if state.security.openapi_enabled {
+        let swagger_ui = SwaggerUi::new("/swagger-ui")
+            .url(
+                "/api-docs/openapi.json",
+                build_openapi_spec(state.security.openapi_server_url.as_deref()),
+            )
+            .config(utoipa_swagger_ui::Config::default().persist_authorization(true));
+        api_router = api_router.merge(swagger_ui);
+    }
+
+    with_problem_fallbacks(api_router)
+        .with_state(state)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("permissions-policy"),
+            HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+        ))
+        .layer(PropagateRequestIdLayer::new(request_id_header.clone()))
+        .layer(SetRequestIdLayer::new(request_id_header, MakeRequestUuid))
+        .layer(TraceLayer::new_for_http())
+        .layer(cors_layer)
 }
 
 /// Sonde de vivacité (`GET /health`).
