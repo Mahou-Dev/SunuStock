@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SunuStock — Caisse comptoir</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23134E4A'/%3E%3Crect x='11' y='13' width='10' height='10' rx='1.5' fill='%23D97706'/%3E%3C/svg%3E" />
+  <link rel="preload" as="font" type="font/woff2" href="./fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin />
+  <link rel="stylesheet" href="./tokens.css" />
+  <link rel="stylesheet" href="./prototype.css" />
+  <script>
+    (function () {
+      var t = new URLSearchParams(window.location.search).get("theme");
+      if (t === "dark" || t === "light") {
+        document.documentElement.setAttribute("data-theme", t);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="app-shell" id="pos-shell">
+    <aside class="sidebar" aria-label="Navigation principale">
+      <div>
+        <div class="sidebar-header">
+          <svg class="logo-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#134E4A" />
+            <path d="M9 21V13L16 8L23 13V21" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="13" y="15" width="6" height="6" rx="1" fill="#D97706" />
+          </svg>
+          <span class="sidebar-label sidebar-brand-name">SunuStock</span>
+        </div>
+        <nav class="sidebar-nav">
+          <a href="./pos.html" class="nav-item active" aria-current="page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2" /><path d="M6 20h12M12 18v2" /></svg>
+            <span class="sidebar-label">Caisse comptoir</span>
+          </a>
+          <a href="./dashboard.html" class="nav-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>
+            <span class="sidebar-label">Activité du jour</span>
+          </a>
+          <a href="#catalogue" class="nav-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /></svg>
+            <span class="sidebar-label">Catalogue dépôt</span>
+          </a>
+          <a href="#alertes" class="nav-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /></svg>
+            <span class="sidebar-label">Alertes dépôt</span>
+          </a>
+        </nav>
+      </div>
+      <div class="sidebar-footer">
+        <a href="./login.html" class="nav-item nav-item-sm">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
+          <span class="sidebar-label">Déconnexion</span>
+        </a>
+      </div>
+    </aside>
+
+    <div class="shell-main pos-shell-main" id="pos-shell-main">
+      <header class="topbar">
+        <div class="topbar-brand-mobile">
+          <svg class="logo-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#134E4A" />
+            <path d="M9 21V13L16 8L23 13V21" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="13" y="15" width="6" height="6" rx="1" fill="#D97706" />
+          </svg>
+          <span class="topbar-brand-text">Caisse</span>
+        </div>
+
+        <div class="topbar-actions">
+          <select class="warehouse-select" id="warehouse-select" name="warehouse" aria-label="Dépôt affecté">
+            <option value="esc">Boutique Escale</option>
+          </select>
+
+          <button type="button" class="btn-icon" id="theme-toggle" aria-label="Mode clair actif — passer en mode sombre" aria-pressed="false">
+            <span class="theme-icon-light" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
+            </span>
+            <span class="theme-icon-dark" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+            </span>
+          </button>
+
+          <span class="user-chip" title="Awa Diallo — Caisse">AD<span class="user-role-suffix"> · Awa D.</span></span>
+        </div>
+      </header>
+
+      <main class="content-wrap">
+        <div class="pos-tabs-mobile" role="tablist" aria-label="Basculer entre rayons et ticket">
+          <button type="button" class="pos-tab-btn active" id="tab-cat" role="tab" aria-selected="true">Articles</button>
+          <button type="button" class="pos-tab-btn tnum" id="tab-cart" role="tab" aria-selected="false">Ticket (3) · 14 311</button>
+        </div>
+
+        <div class="pos-workspace">
+          <!-- Colonne gauche : recherche unique, catégories tactiles >= 48px, grille sans carte superflue -->
+          <section class="pos-catalog-col" id="panel-cat" aria-label="Rayons et recherche produits">
+            <h1 class="sr-only">Caisse comptoir · Boutique Escale</h1>
+
+            <div class="pos-search-bar">
+              <svg class="pos-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+              <input
+                class="input pos-search-input"
+                id="pos-search"
+                type="search"
+                placeholder="Chercher un article ou code-barres..."
+                aria-label="Chercher un article ou scanner un code-barres"
+              />
+            </div>
+
+            <div class="cat-strip-wrap">
+              <div class="cat-strip" role="group" aria-label="Catégories produits">
+                <button type="button" class="cat-btn active" data-cat="all">Tous</button>
+                <button type="button" class="cat-btn" data-cat="gros">Gros œuvre</button>
+                <button type="button" class="cat-btn" data-cat="quinc">Quincaillerie</button>
+                <button type="button" class="cat-btn" data-cat="peint">Peintures</button>
+                <button type="button" class="cat-btn" data-cat="plomb">Plomberie</button>
+              </div>
+            </div>
+
+            <div class="pos-feedback-toast" id="pos-feedback" role="status" aria-live="polite" hidden></div>
+
+            <div class="pos-catalog-grid" id="catalog-grid">
+              <button type="button" class="sku-tile in-cart" data-id="cim" data-cat="gros" data-name="Ciment 32,5 R 50 kg" data-price="4650" data-unit="sac" data-search="ciment 32.5 r 50 kg gros oeuvre 4006381333931">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Ciment 32,5 R 50 kg</span>
+                  <span class="sku-qty-pill tnum" data-pill="cim">× 2</span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>4 650</span><span class="currency-unit">FCFA</span></span>
+                  <span class="sku-stock-muted tnum">42 sacs</span>
+                </div>
+              </button>
+
+              <button type="button" class="sku-tile in-cart" data-id="fer" data-cat="gros" data-name="Fer à béton HA 12 mm" data-price="5275" data-unit="barre" data-search="fer a beton ha 12 mm barre gros oeuvre">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Fer à béton HA 12 mm (12 m)</span>
+                  <span class="sku-qty-pill tnum" data-pill="fer">× 1</span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>5 275</span><span class="currency-unit">FCFA</span></span>
+                  <span class="status-badge status-warning tnum">6 restants</span>
+                </div>
+              </button>
+
+              <button type="button" class="sku-tile" data-id="pnt" data-cat="peint" data-name="Peinture Vinylique Mat 15 L" data-price="24850" data-unit="seau" data-search="peinture vinylique mat 15l seau">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Peinture Vinylique Mat 15 L</span>
+                  <span class="sku-qty-pill tnum" data-pill="pnt" hidden></span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>24 850</span><span class="currency-unit">FCFA</span></span>
+                  <span class="status-badge status-warning tnum">3 restants</span>
+                </div>
+              </button>
+
+              <button type="button" class="sku-tile" data-id="dis" data-cat="quinc" data-name="Disque à tronçonner 230 mm" data-price="1850" data-unit="u" data-search="disque a tronconner meuler 230 mm quincaillerie">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Disque à tronçonner 230 mm</span>
+                  <span class="sku-qty-pill tnum" data-pill="dis" hidden></span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>1 850</span><span class="currency-unit">FCFA</span></span>
+                  <span class="sku-stock-muted tnum">19 en stock</span>
+                </div>
+              </button>
+
+              <button type="button" class="sku-tile" data-id="col" data-cat="plomb" data-name="Colle PVC 500 ml" data-price="3400" data-unit="boîte" data-search="colle pvc 500 ml plomberie lot 26-a">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Colle PVC 500 ml</span>
+                  <span class="sku-qty-pill tnum" data-pill="col" hidden></span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>3 400</span><span class="currency-unit">FCFA</span></span>
+                  <span class="status-badge status-warning">Expire dans 5 j</span>
+                </div>
+              </button>
+
+              <button type="button" class="sku-tile" data-id="bro" data-cat="gros" data-name="Brouette renforcée roue pleine" data-price="32500" data-unit="u" data-search="brouette renforcee roue pleine chantier gros oeuvre">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Brouette renforcée roue pleine</span>
+                  <span class="sku-qty-pill tnum" data-pill="bro" hidden></span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>32 500</span><span class="currency-unit">FCFA</span></span>
+                  <span class="sku-stock-muted tnum">7 en stock</span>
+                </div>
+              </button>
+
+              <button type="button" class="sku-tile" data-id="cad" data-cat="quinc" data-name="Cadenas laiton 50 mm" data-price="4150" data-unit="u" data-search="cadenas laiton 50 mm quincaillerie serrurerie">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Cadenas laiton 50 mm</span>
+                  <span class="sku-qty-pill tnum" data-pill="cad" hidden></span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>4 150</span><span class="currency-unit">FCFA</span></span>
+                  <span class="sku-stock-muted tnum">24 en stock</span>
+                </div>
+              </button>
+
+              <button type="button" class="sku-tile" data-id="tuy" data-cat="plomb" data-name="Tuyau PVC évacuation 100 mm" data-price="3850" data-unit="barre" data-search="tuyau pvc evacuation 100 mm plomberie" disabled>
+                <div class="sku-tile-head">
+                  <span class="sku-name">Tuyau PVC évacuation 100 mm</span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>3 850</span><span class="currency-unit">FCFA</span></span>
+                  <span class="status-badge status-danger">Rupture</span>
+                </div>
+              </button>
+            </div>
+          </section>
+
+          <!-- Colonne droite : Variante A retenue — Ticket pur à filets + steppers >= 48px + CTA unique -->
+          <section class="surface-panel pos-cart-col" id="panel-cart" aria-label="Ticket en cours">
+            <div class="cart-head">
+              <h2 class="cart-title">Ticket en cours</h2>
+              <button type="button" class="btn-quiet" id="btn-clear-cart">Vider</button>
+            </div>
+
+            <ul class="cart-items" id="cart-items"></ul>
+
+            <div class="cart-empty" id="cart-empty" hidden>
+              Ticket vide — touchez un article pour démarrer la vente.
+            </div>
+
+            <div class="cart-foot">
+              <div class="cart-discount-row" id="discount-row">
+                <span>Remise sur fer à béton (-5 %)</span>
+                <span class="tnum">-264 FCFA</span>
+              </div>
+              <div class="cart-total-row">
+                <span class="cart-total-label">Total à encaisser</span>
+                <div class="ledger-amount cart-total-value">
+                  <span id="cart-total">14 311</span>
+                  <span class="currency-unit">FCFA</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-accent btn-xl btn-block tnum" id="btn-open-checkout">
+                Encaisser 14 311 FCFA
+              </button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <!-- Barre basse collante dans la zone du pouce à 360 px -->
+    <div class="pos-mobile-dock" id="mobile-dock">
+      <div class="dock-summary">
+        <span class="dock-count tnum" id="dock-count">3 articles au ticket</span>
+        <div class="ledger-amount dock-amount">
+          <span id="dock-total">14 311</span>
+          <span class="currency-unit">FCFA</span>
+        </div>
+      </div>
+      <button type="button" class="btn btn-accent btn-lg tnum" id="dock-checkout-btn">Encaisser →</button>
+    </div>
+
+    <nav class="bottom-tabs" aria-label="Navigation mobile">
+      <a href="./dashboard.html" class="bottom-tab">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>
+        <span>Accueil</span>
+      </a>
+      <a href="./pos.html" class="bottom-tab active" aria-current="page">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2" /><path d="M6 20h12M12 18v2" /></svg>
+        <span>Comptoir</span>
+      </a>
+      <a href="#catalogue" class="bottom-tab">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /></svg>
+        <span>Catalogue</span>
+      </a>
+      <a href="#alertes" class="bottom-tab">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /></svg>
+        <span>Alertes</span>
+      </a>
+    </nav>
+  </div>
+
+  <!-- Feuille dédiée d'encaissement + écran de confirmation inspiré de Square & Wave -->
+  <div class="checkout-backdrop" id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title" hidden>
+    <div class="checkout-sheet">
+      <div id="step-pay">
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="checkout-title">Encaissement</h2>
+          <button type="button" class="btn-icon" id="btn-close-sheet" aria-label="Fermer l'encaissement">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        <div class="sheet-amount-box">
+          <div class="sheet-amount-label">Montant à régler</div>
+          <div class="ledger-amount sheet-amount-value">
+            <span id="sheet-total">14 311</span>
+            <span class="currency-unit">FCFA</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Moyen de paiement</span>
+          <div class="pay-grid" role="group" aria-label="Choisir le moyen de paiement">
+            <button type="button" class="pay-option selected" data-pay="Espèces">Espèces</button>
+            <button type="button" class="pay-option" data-pay="Wave">Wave</button>
+            <button type="button" class="pay-option" data-pay="Orange Money">Orange Money</button>
+            <button type="button" class="pay-option" data-pay="Carte">Carte</button>
+          </div>
+        </div>
+
+        <div class="tender-box" id="cash-box">
+          <span class="field-label">Somme remise par le client</span>
+          <div class="tender-presets">
+            <button type="button" class="tender-chip tnum" data-tender="exact">Exact</button>
+            <button type="button" class="tender-chip selected tnum" data-tender="15000">15 000</button>
+            <button type="button" class="tender-chip tnum" data-tender="20000">20 000</button>
+          </div>
+          <div class="change-row tnum">
+            <span>Monnaie à rendre</span>
+            <span id="change-due">689 FCFA</span>
+          </div>
+        </div>
+
+        <div class="tender-box" id="mobile-pay-box" hidden>
+          <label class="field-label" for="client-phone">Numéro client (<span id="momo-provider">Wave</span>)</label>
+          <input class="input tnum" id="client-phone" type="tel" inputmode="tel" placeholder="+221 77 412 88 90" />
+        </div>
+
+        <button type="button" class="btn btn-accent btn-xl btn-block tnum" id="btn-confirm-pay">
+          Confirmer 14 311 FCFA
+        </button>
+      </div>
+
+      <div id="step-confirm" class="confirm-box" hidden>
+        <div class="confirm-icon" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+        </div>
+        <div>
+          <h2 class="confirm-title">Encaissement validé</h2>
+          <div class="ledger-amount sheet-amount-value">
+            <span id="confirm-total">14 311</span>
+            <span class="currency-unit">FCFA</span>
+          </div>
+        </div>
+        <div class="confirm-details tnum">
+          <div class="confirm-detail-line">
+            <span>Moyen de paiement</span>
+            <strong id="confirm-method">Espèces</strong>
+          </div>
+          <div class="confirm-detail-line" id="confirm-change-line">
+            <span>Monnaie rendue</span>
+            <strong id="confirm-change">689 FCFA</strong>
+          </div>
+          <div class="confirm-detail-line">
+            <span>Point de vente</span>
+            <strong>Boutique Escale · Ticket n° 1085</strong>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-xl btn-block" id="btn-new-sale">
+          Nouvelle vente
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var toggle = document.getElementById("theme-toggle");
+      function syncThemeBtn() {
+        var isDark = document.documentElement.getAttribute("data-theme") === "dark";
+        toggle.setAttribute("aria-pressed", isDark ? "true" : "false");
+        toggle.setAttribute("aria-label", isDark ? "Mode sombre actif — passer en mode clair" : "Mode clair actif — passer en mode sombre");
+      }
+      syncThemeBtn();
+      toggle.addEventListener("click", function () {
+        var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        syncThemeBtn();
+      });
+
+      var cart = [
+        { id: "cim", name: "Ciment 32,5 R 50 kg", price: 4650, unit: "sac", qty: 2, discountPct: 0 },
+        { id: "fer", name: "Fer à béton HA 12 mm (12 m)", price: 5275, unit: "barre", qty: 1, discountPct: 5 }
+      ];
+      var selectedPay = "Espèces";
+      var cashTendered = 15000;
+      var exactMode = false;
+
+      function fmt(n) {
+        return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+      }
+
+      function lineTotal(item) {
+        var raw = item.price * item.qty;
+        return item.discountPct ? Math.round(raw * (1 - item.discountPct / 100)) : raw;
+      }
+
+      function computeTotals() {
+        var total = 0;
+        var count = 0;
+        var discount = 0;
+        cart.forEach(function (it) {
+          var raw = it.price * it.qty;
+          var net = lineTotal(it);
+          total += net;
+          discount += (raw - net);
+          count += it.qty;
+        });
+        return { total: total, count: count, discount: discount };
+      }
+
+      var cartList = document.getElementById("cart-items");
+      var cartEmpty = document.getElementById("cart-empty");
+      var discountRow = document.getElementById("discount-row");
+      var cartTotalEl = document.getElementById("cart-total");
+      var openBtn = document.getElementById("btn-open-checkout");
+      var dockCount = document.getElementById("dock-count");
+      var dockTotal = document.getElementById("dock-total");
+      var dockBtn = document.getElementById("dock-checkout-btn");
+      var tabCart = document.getElementById("tab-cart");
+
+      function renderCart() {
+        cartList.innerHTML = "";
+        var sums = computeTotals();
+        cartEmpty.hidden = cart.length > 0;
+        discountRow.hidden = sums.discount === 0;
+        if (sums.discount > 0) {
+          discountRow.innerHTML = "<span>Remise appliquée</span><span class='tnum'>-" + fmt(sums.discount) + " FCFA</span>";
+        }
+        cartTotalEl.textContent = fmt(sums.total);
+        openBtn.textContent = "Encaisser " + fmt(sums.total) + " FCFA";
+        openBtn.disabled = cart.length === 0;
+        dockBtn.disabled = cart.length === 0;
+        dockTotal.textContent = fmt(sums.total);
+        dockCount.textContent = sums.count + (sums.count > 1 ? " articles au ticket" : " article au ticket");
+        tabCart.textContent = "Ticket (" + sums.count + ") · " + fmt(sums.total);
+
+        document.querySelectorAll(".sku-tile").forEach(function (tile) {
+          var id = tile.getAttribute("data-id");
+          var item = cart.find(function (c) { return c.id === id; });
+          var pill = tile.querySelector("[data-pill]");
+          tile.classList.toggle("in-cart", !!item);
+          if (pill) {
+            pill.hidden = !item;
+            if (item) pill.textContent = "× " + item.qty;
+          }
+        });
+
+        cart.forEach(function (item) {
+          var li = document.createElement("li");
+          li.className = "cart-line";
+          var sub = fmt(item.price) + " FCFA / " + item.unit + (item.discountPct ? " · -" + item.discountPct + " %" : "");
+          li.innerHTML =
+            "<div class='cart-line-top'>" +
+              "<div><div class='cart-line-name'>" + item.name + "</div><div class='cart-line-unit tnum'>" + sub + "</div></div>" +
+              "<strong class='cart-line-total tnum'>" + fmt(lineTotal(item)) + " FCFA</strong>" +
+            "</div>" +
+            "<div class='cart-line-controls'>" +
+              "<div class='stepper'>" +
+                "<button type='button' class='stepper-btn' data-dec='" + item.id + "' aria-label='Retirer 1 " + item.name + "'>−</button>" +
+                "<span class='stepper-qty tnum'>" + item.qty + "</span>" +
+                "<button type='button' class='stepper-btn' data-inc='" + item.id + "' aria-label='Ajouter 1 " + item.name + "'>+</button>" +
+              "</div>" +
+              "<button type='button' class='cart-remove-btn' data-rem='" + item.id + "' aria-label='Supprimer " + item.name + "'>" +
+                "<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/></svg>" +
+              "</button>" +
+            "</div>";
+          cartList.appendChild(li);
+        });
+        syncCheckoutAmounts();
+      }
+
+      function syncCheckoutAmounts() {
+        var total = computeTotals().total;
+        document.getElementById("sheet-total").textContent = fmt(total);
+        document.getElementById("confirm-total").textContent = fmt(total);
+        document.getElementById("btn-confirm-pay").textContent = "Confirmer " + fmt(total) + " FCFA";
+        var paid = exactMode ? total : cashTendered;
+        var change = Math.max(0, paid - total);
+        document.getElementById("change-due").textContent = fmt(change) + " FCFA";
+        document.getElementById("confirm-change").textContent = fmt(change) + " FCFA";
+      }
+
+      cartList.addEventListener("click", function (e) {
+        var dec = e.target.closest("[data-dec]");
+        var inc = e.target.closest("[data-inc]");
+        var rem = e.target.closest("[data-rem]");
+        if (dec) {
+          var it = cart.find(function (c) { return c.id === dec.getAttribute("data-dec"); });
+          if (it) {
+            it.qty -= 1;
+            if (it.qty <= 0) cart = cart.filter(function (c) { return c.id !== it.id; });
+            renderCart();
+          }
+        } else if (inc) {
+          var it2 = cart.find(function (c) { return c.id === inc.getAttribute("data-inc"); });
+          if (it2) { it2.qty += 1; renderCart(); }
+        } else if (rem) {
+          var id = rem.getAttribute("data-rem");
+          cart = cart.filter(function (c) { return c.id !== id; });
+          renderCart();
+        }
+      });
+
+      var feedback = document.getElementById("pos-feedback");
+      document.getElementById("catalog-grid").addEventListener("click", function (e) {
+        var tile = e.target.closest(".sku-tile");
+        if (!tile || tile.disabled) return;
+        var id = tile.getAttribute("data-id");
+        var existing = cart.find(function (c) { return c.id === id; });
+        if (existing) {
+          existing.qty += 1;
+        } else {
+          cart.push({
+            id: id,
+            name: tile.getAttribute("data-name"),
+            price: parseInt(tile.getAttribute("data-price"), 10),
+            unit: tile.getAttribute("data-unit"),
+            qty: 1,
+            discountPct: 0
+          });
+        }
+        renderCart();
+        feedback.textContent = "Ajouté : " + tile.getAttribute("data-name");
+        feedback.hidden = false;
+      });
+
+      document.getElementById("btn-clear-cart").addEventListener("click", function () {
+        cart = [];
+        renderCart();
+      });
+
+      var activeCat = "all";
+      var posSearch = document.getElementById("pos-search");
+      function filterCatalog() {
+        var q = posSearch.value.trim().toLowerCase();
+        document.querySelectorAll(".sku-tile").forEach(function (tile) {
+          var okCat = activeCat === "all" || tile.getAttribute("data-cat") === activeCat;
+          var okQ = !q || tile.getAttribute("data-search").indexOf(q) !== -1;
+          tile.hidden = !(okCat && okQ);
+        });
+      }
+      document.querySelectorAll(".cat-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeCat = btn.getAttribute("data-cat");
+          document.querySelectorAll(".cat-btn").forEach(function (b) { b.classList.toggle("active", b === btn); });
+          filterCatalog();
+        });
+      });
+      posSearch.addEventListener("input", filterCatalog);
+
+      var posShell = document.getElementById("pos-shell");
+      var posShellMain = document.getElementById("pos-shell-main");
+      var mobileDock = document.getElementById("mobile-dock");
+      var tabCat = document.getElementById("tab-cat");
+      var panelCat = document.getElementById("panel-cat");
+      var panelCart = document.getElementById("panel-cart");
+      function showMobileTab(view) {
+        var isCart = view === "cart";
+        tabCat.classList.toggle("active", !isCart);
+        tabCart.classList.toggle("active", isCart);
+        tabCat.setAttribute("aria-selected", !isCart ? "true" : "false");
+        tabCart.setAttribute("aria-selected", isCart ? "true" : "false");
+        panelCat.classList.toggle("hide-mobile", isCart);
+        panelCart.classList.toggle("show-mobile", isCart);
+        posShell.classList.toggle("cart-tab-active", isCart);
+        posShellMain.classList.toggle("cart-active", isCart);
+        mobileDock.hidden = isCart;
+      }
+      tabCat.addEventListener("click", function () { showMobileTab("cat"); });
+      tabCart.addEventListener("click", function () { showMobileTab("cart"); });
+
+      var modal = document.getElementById("checkout-modal");
+      var stepPay = document.getElementById("step-pay");
+      var stepConfirm = document.getElementById("step-confirm");
+      var cashBox = document.getElementById("cash-box");
+      var momoBox = document.getElementById("mobile-pay-box");
+
+      function openCheckoutModal() {
+        if (cart.length === 0) return;
+        stepPay.hidden = false;
+        stepConfirm.hidden = true;
+        modal.hidden = false;
+      }
+      openBtn.addEventListener("click", openCheckoutModal);
+      dockBtn.addEventListener("click", openCheckoutModal);
+      document.getElementById("btn-close-sheet").addEventListener("click", function () {
+        modal.hidden = true;
+      });
+
+      document.querySelectorAll(".pay-option").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          selectedPay = btn.getAttribute("data-pay");
+          document.querySelectorAll(".pay-option").forEach(function (b) { b.classList.toggle("selected", b === btn); });
+          var isCash = selectedPay === "Espèces";
+          var isMomo = selectedPay === "Wave" || selectedPay === "Orange Money";
+          cashBox.hidden = !isCash;
+          momoBox.hidden = !isMomo;
+          if (isMomo) document.getElementById("momo-provider").textContent = selectedPay;
+        });
+      });
+
+      document.querySelectorAll(".tender-chip").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          document.querySelectorAll(".tender-chip").forEach(function (b) { b.classList.toggle("selected", b === btn); });
+          var val = btn.getAttribute("data-tender");
+          if (val === "exact") {
+            exactMode = true;
+          } else {
+            exactMode = false;
+            cashTendered = parseInt(val, 10);
+          }
+          syncCheckoutAmounts();
+        });
+      });
+
+      function showConfirmation() {
+        document.getElementById("confirm-method").textContent = selectedPay;
+        document.getElementById("confirm-change-line").hidden = selectedPay !== "Espèces";
+        stepPay.hidden = true;
+        stepConfirm.hidden = false;
+      }
+      document.getElementById("btn-confirm-pay").addEventListener("click", showConfirmation);
+
+      document.getElementById("btn-new-sale").addEventListener("click", function () {
+        cart = [];
+        modal.hidden = true;
+        renderCart();
+        showMobileTab("cat");
+      });
+
+      renderCart();
+      var demo = new URLSearchParams(window.location.search).get("demo");
+      if (demo === "checkout") {
+        openCheckoutModal();
+      } else if (demo === "confirm") {
+        openCheckoutModal();
+        showConfirmation();
+      } else if (demo === "cart") {
+        showMobileTab("cart");
+      }
+    })();
+  </script>
+</body>
+</html>

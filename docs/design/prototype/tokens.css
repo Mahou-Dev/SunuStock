@@ -1,0 +1,241 @@
+/* ==========================================================================
+   SunuStock — Tokens CSS Casamance (Clair / Sombre / Densité / Polices)
+   Source unique de vérité : prototype HTML/CSS -> frontend/ui Tailwind @theme
+   Contrastes vérifiés WCAG 2.1 AA par scripts/check-design-tokens-contrast.py
+   ========================================================================== */
+
+/* 1. Polices variables auto-hébergées (SIL OFL 1.1) — 4 fichiers WOFF2 max */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("./fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("./fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("./fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("./fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+/* 2. Thème clair par défaut (« Papier Latérite & Mangrove ») */
+:root {
+  color-scheme: light;
+
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Fonds & surfaces */
+  --bg-canvas: #F7F5F0;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EFECE4;
+  --bg-muted: #E5E0D5;
+  --bg-brand: #134E4A;
+
+  /* Textes */
+  --text-primary: #17211E;
+  --text-secondary: #475550;
+  --text-muted: #596862;
+  --ink-white: #FFFFFF;
+
+  /* Bordures */
+  --border-subtle: #DDD7CA;
+  --border-strong: #8A8275;
+
+  /* Primaire — Vert Mangrove (#134E4A aligné PDF P12) */
+  --color-primary: #134E4A;
+  --color-primary-hover: #0F3F3C;
+  --color-primary-ink: #FFFFFF;
+  --color-primary-text: #134E4A;
+  --color-primary-soft: #E6F4F1;
+  --color-primary-soft-text: #0F4541;
+  --focus-ring: #134E4A;
+
+  /* Accent — Ocre Latérite (#D97706 / #B45309 aligné PDF P12) */
+  --color-accent: #D97706;
+  --color-accent-ink: #17211E;
+  --color-accent-solid: #B45309;
+  --color-accent-solid-hover: #92400E;
+  --color-accent-solid-ink: #FFFFFF;
+  --color-accent-text: #9A4207;
+  --color-accent-soft: #FEF3DC;
+
+  /* Sémantiques (réservées aux états réels uniquement) */
+  --color-success: #166534;
+  --color-success-ink: #FFFFFF;
+  --color-success-soft: #E8F7EE;
+  --color-success-text: #14532D;
+
+  --color-warning: #B45309;
+  --color-warning-soft: #FDF2DC;
+  --color-warning-text: #8C4105;
+
+  --color-danger: #B91C1C;
+  --color-danger-ink: #FFFFFF;
+  --color-danger-soft: #FDECEC;
+  --color-danger-text: #991B1B;
+
+  --color-info: #0E5A6F;
+  --color-info-ink: #FFFFFF;
+  --color-info-soft: #E6F3F7;
+  --color-info-text: #0C4A5B;
+
+  /* Échelle typographique contrastée */
+  --text-hero: 2.375rem;
+  --text-total: 2.125rem;
+  --text-display: 1.875rem;
+  --text-h1: 1.5rem;
+  --text-kpi: 1.375rem;
+  --text-h2: 1.0625rem;
+  --text-h3: 0.9375rem;
+  --text-body: 0.875rem;
+  --text-sm: 0.8125rem;
+  --text-xs: 0.75rem;
+
+  /* Espacements grille 4px */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Densité Confort par défaut */
+  --density-row-py: 10px;
+  --density-card-p: 20px;
+  --density-control-h: 40px;
+  --density-gap: 16px;
+
+  /* Rayons */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* Élévation unique maîtrisée */
+  --shadow-sm: 0 1px 2px rgba(23, 33, 30, 0.05);
+  --shadow-md: 0 6px 18px -4px rgba(23, 33, 30, 0.09), 0 1px 3px rgba(23, 33, 30, 0.05);
+  --shadow-lg: 0 18px 36px -10px rgba(23, 33, 30, 0.16);
+
+  /* Mouvements */
+  --duration-fast: 100ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* 3. Thème sombre (« Nuit Mangrove » — vert mangrove conservé sans néon) */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-canvas: #0D1513;
+  --bg-surface: #131E1B;
+  --bg-subtle: #1A2824;
+  --bg-muted: #233530;
+  --bg-brand: #0F3A36;
+
+  --text-primary: #F2F0EA;
+  --text-secondary: #BCC7C2;
+  --text-muted: #93A69F;
+
+  --border-subtle: #263933;
+  --border-strong: #5F7B72;
+  --border-strong-subtle: #6B887E;
+
+  /* Mangrove soutenue et fidèle en mode sombre (texte blanc > 5.7:1) */
+  --color-primary: #14635B;
+  --color-primary-hover: #18756C;
+  --color-primary-ink: #FFFFFF;
+  --color-primary-text: #65D4C7;
+  --color-primary-soft: #133632;
+  --color-primary-soft-text: #8EE9DE;
+  --focus-ring: #65D4C7;
+
+  /* Ocre Latérite lisible en mode sombre */
+  --color-accent: #F09B24;
+  --color-accent-ink: #1C1206;
+  --color-accent-solid: #F09B24;
+  --color-accent-solid-hover: #F5AA3E;
+  --color-accent-solid-ink: #1C1206;
+  --color-accent-text: #F7B548;
+  --color-accent-soft: #32240E;
+
+  --color-success: #4ADE80;
+  --color-success-ink: #082112;
+  --color-success-soft: #132F1F;
+  --color-success-text: #6EE79E;
+
+  --color-warning: #F59E0B;
+  --color-warning-soft: #33250C;
+  --color-warning-text: #FBC455;
+
+  --color-danger: #C81E1E;
+  --color-danger-ink: #FFFFFF;
+  --color-danger-soft: #3A171A;
+  --color-danger-text: #FCA5A5;
+
+  --color-info: #4FC3DC;
+  --color-info-ink: #072029;
+  --color-info-soft: #122D36;
+  --color-info-text: #67D1E8;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 6px 18px -4px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 18px 36px -8px rgba(0, 0, 0, 0.54);
+}
+
+/* 4. Mode densité Compact sur bureau */
+[data-density="compact"] {
+  --density-row-py: 6px;
+  --density-card-p: 14px;
+  --density-control-h: 36px;
+  --density-gap: 12px;
+}
+
+@media (max-width: 767px) {
+  :root,
+  [data-density="compact"] {
+    --density-control-h: 44px;
+  }
+}
+
+/* 5. Respect strict de prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

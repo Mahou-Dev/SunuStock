@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SunuStock — Connexion</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23134E4A'/%3E%3Crect x='11' y='13' width='10' height='10' rx='1.5' fill='%23D97706'/%3E%3C/svg%3E" />
+  <link rel="preload" as="font" type="font/woff2" href="./fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin />
+  <link rel="stylesheet" href="./tokens.css" />
+  <link rel="stylesheet" href="./prototype.css" />
+  <script>
+    (function () {
+      var t = new URLSearchParams(window.location.search).get("theme");
+      if (t === "dark" || t === "light") {
+        document.documentElement.setAttribute("data-theme", t);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <main class="login-layout">
+    <section class="login-brand casamance-pattern-bg" aria-label="Présentation SunuStock">
+      <div class="login-brand-top">
+        <div class="brand-mark">
+          <svg class="logo-mark" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#0F3F3C" stroke="#65D4C7" stroke-width="1.2" />
+            <path d="M9 21V13L16 8L23 13V21" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="13" y="15" width="6" height="6" rx="1" fill="#D97706" />
+          </svg>
+          <span>SunuStock</span>
+        </div>
+        <span class="brand-city">Ziguinchor · Casamance</span>
+      </div>
+
+      <div class="login-brand-copy">
+        <span class="brand-rule" aria-hidden="true"></span>
+        <h1 class="login-brand-title">Tenez votre caisse et vos stocks sans perdre une vente.</h1>
+        <p class="login-brand-lead">
+          Pensé pour les quincailleries, dépôts de matériaux et boutiques de Casamance : simple au comptoir, précis en réserve.
+        </p>
+        <ul class="login-brand-list">
+          <li>
+            <svg class="login-brand-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+            <span>Encaissez vite au comptoir, au code-barres ou au toucher</span>
+          </li>
+          <li>
+            <svg class="login-brand-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+            <span>Soyez prévenu avant une rupture ou qu'un produit ne périme</span>
+          </li>
+          <li>
+            <svg class="login-brand-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+            <span>Suivez vos dépôts, vos paiements Wave et chaque entrée de marchandise</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="login-brand-foot">
+        Outil quotidien de gestion de boutique et de dépôt.
+      </div>
+    </section>
+
+    <section class="login-main" aria-label="Espace de connexion">
+      <div class="login-topbar">
+        <button type="button" class="theme-pill" id="theme-toggle" aria-label="Changer de thème clair ou sombre" aria-pressed="false">
+          <span class="theme-icon-light" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
+          </span>
+          <span class="theme-icon-dark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+          </span>
+          <span class="theme-label-light">Mode clair</span>
+          <span class="theme-label-dark">Mode sombre</span>
+        </button>
+      </div>
+
+      <div class="login-stage">
+        <div class="card-elevated login-card">
+          <div>
+            <h2 class="login-card-title">Connexion</h2>
+            <p class="login-card-sub">Accédez à votre boutique ou votre entrepôt.</p>
+          </div>
+
+          <div class="alert-banner alert-banner-danger" id="login-alert" role="alert" hidden>
+            <svg class="alert-banner-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" />
+            </svg>
+            <span id="login-alert-text">Saisissez votre adresse email et votre mot de passe.</span>
+          </div>
+
+          <form class="login-form" id="login-form" novalidate>
+            <div class="field">
+              <label class="field-label" for="email">Adresse email</label>
+              <input
+                class="input"
+                id="email"
+                name="email"
+                type="email"
+                autocomplete="email"
+                inputmode="email"
+                placeholder="aminata.diatta@quincaillerie-zig.sn"
+              />
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="password">Mot de passe</label>
+              <div class="pwd-wrap">
+                <input
+                  class="input input-with-addon"
+                  id="password"
+                  name="password"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="Entrez votre mot de passe"
+                />
+                <button
+                  type="button"
+                  class="pwd-toggle-btn"
+                  id="pwd-toggle"
+                  aria-label="Afficher le mot de passe"
+                  aria-pressed="false"
+                >
+                  <svg id="eye-show" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <svg id="eye-hide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" x2="22" y1="2" y2="22" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-lg btn-block">
+              Se connecter
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 5l7 7-7 7" />
+              </svg>
+            </button>
+          </form>
+
+          <p class="login-help">
+            Mot de passe oublié ou accès bloqué ? Adressez-vous au gérant de votre boutique.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var toggle = document.getElementById("theme-toggle");
+      function syncThemeBtn() {
+        var isDark = document.documentElement.getAttribute("data-theme") === "dark";
+        toggle.setAttribute("aria-pressed", isDark ? "true" : "false");
+        toggle.setAttribute("aria-label", isDark ? "Mode sombre actif — passer en mode clair" : "Mode clair actif — passer en mode sombre");
+      }
+      syncThemeBtn();
+      toggle.addEventListener("click", function () {
+        var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        syncThemeBtn();
+      });
+
+      var pwdInput = document.getElementById("password");
+      var pwdBtn = document.getElementById("pwd-toggle");
+      var eyeShow = document.getElementById("eye-show");
+      var eyeHide = document.getElementById("eye-hide");
+      pwdBtn.addEventListener("click", function () {
+        var showing = pwdInput.type === "text";
+        pwdInput.type = showing ? "password" : "text";
+        eyeShow.hidden = !showing;
+        eyeHide.hidden = showing;
+        pwdBtn.setAttribute("aria-pressed", showing ? "false" : "true");
+        pwdBtn.setAttribute("aria-label", showing ? "Afficher le mot de passe" : "Masquer le mot de passe");
+      });
+
+      var form = document.getElementById("login-form");
+      var alertBox = document.getElementById("login-alert");
+      var alertText = document.getElementById("login-alert-text");
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var mail = document.getElementById("email").value.trim();
+        var pwd = pwdInput.value;
+        if (!mail || !pwd) {
+          alertText.textContent = "Saisissez votre adresse email et votre mot de passe pour continuer.";
+          alertBox.hidden = false;
+          return;
+        }
+        window.location.href = "./dashboard.html";
+      });
+    })();
+  </script>
+</body>
+</html>
