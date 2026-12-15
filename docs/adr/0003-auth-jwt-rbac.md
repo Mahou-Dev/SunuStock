@@ -32,7 +32,7 @@ SunuStock manipule des données financières sensibles (CUMP, chiffre d'affaires
    - **Verrouillage** : 5 échecs consécutifs verrouillent le compte **15 minutes** (`423 Locked`).
    - **Anti-énumération** : pour un email inconnu ou un compte désactivé, un hash Argon2id factice (`verify_dummy`) est vérifié afin d'égaliser le temps de réponse, et la réponse `401 Unauthorized` RFC 7807 est strictement identique.
    - **Rate-limiting** : middleware `tower_governor` par IP sur `/api/v1/auth/*` retournant `429 Too Many Requests` (RFC 7807 + `Retry-After`).
-   - **CORS strict & en-têtes** : `CORS_ALLOWED_ORIGINS` (zéro wildcard `*`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` sur `/api/v1/auth/*`.
+   - **CORS strict & en-têtes** : `CORS_ALLOWED_ORIGINS` (zéro wildcard `*`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`, `Content-Security-Policy` stricte (`ADR-0007`), `Cache-Control: no-store` sur `/api/v1/auth/*`.
 
 ## Alternatives écartées
 
@@ -57,3 +57,4 @@ SunuStock manipule des données financières sensibles (CUMP, chiffre d'affaires
 - **1 lecture PK `users(id)` par requête protégée** → *Mitigation* : index primaire UUID en mémoire partagée PostgreSQL (< 1 ms), totalement négligeable à l'échelle d'un commerce.
 - **Coexistence cookie `HttpOnly` + champ JSON pour `refresh_token`** → *Mitigation* : discipline côté frontend Leptos (ne jamais persister le refresh token en JS/`localStorage`) et option de désactivation du champ JSON en production stricte.
 - **Rotation concurrente multi-onglets** → *Mitigation double* : côté serveur, sérialisation par `pg_advisory_xact_lock` + fenêtre de grâce configurable `AUTH_REFRESH_GRACE_SECONDS` (`10..=30 s`) sans révocation intempestive ; côté frontend Leptos, coordination inter-onglets via `navigator.locks` / `BroadcastChannel`.
+- **File hors ligne PWA (`P17`, IndexedDB) sur poste partagé** → *Invariant* : la future file d'attente hors ligne sera **strictement liée à l'utilisateur connecté** (`user_id`) et **purgée ou isolée de manière étanche à la déconnexion**, afin qu'aucune opération en attente d'un utilisateur ne puisse être inspectée ni rejouée sous la session d'un autre opérateur.

@@ -240,6 +240,16 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let config = AppConfig::from_env()?;
     init_tracing(&config);
 
+    if let Some(dist_dir) = &config.frontend_dist_dir
+        && (!dist_dir.is_dir() || !dist_dir.join("index.html").is_file())
+    {
+        return Err(format!(
+            "FRONTEND_DIST_DIR invalide ({}) : le dossier doit exister et contenir index.html",
+            dist_dir.display()
+        )
+        .into());
+    }
+
     let pool = create_pool_lazy(&config)?;
     let auth_service = build_auth_service(&pool, &config)?;
     let catalog_service = build_catalog_service(&pool, &config);
