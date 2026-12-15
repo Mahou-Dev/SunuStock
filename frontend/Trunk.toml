@@ -1,0 +1,25 @@
+[build]
+target = "app/index.html"
+dist = "dist"
+public_url = "/"
+filehash = true
+minify = "on_release"
+no_sri = false
+
+[tools]
+# Épinglé sur 0.2.130 pour correspondre strictement à frontend/Cargo.lock (Trunk 0.22.2 propose 0.2.128 par défaut)
+wasm_bindgen = "0.2.130"
+wasm_opt = "version_131"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 3000
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/api/v1/"
+rewrite = "/api/v1/"
+
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = ["../scripts/externalize-trunk-boot.py"]

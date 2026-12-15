@@ -1,0 +1,49 @@
+@import "../../../docs/design/prototype/tokens.css";
+@import "tailwindcss";
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-muted: var(--bg-muted);
+  --color-brand: var(--bg-brand);
+
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-ink: var(--color-primary-ink);
+  --color-primary-soft: var(--color-primary-soft);
+
+  --color-accent: var(--color-accent-solid);
+  --color-accent-hover: var(--color-accent-solid-hover);
+  --color-accent-ink: var(--color-accent-solid-ink);
+
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-danger: var(--color-danger);
+  --color-info: var(--color-info);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/* Styles minimaux du harnais technique Lot A (le design system complet arrive au Lot B) */
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+}
+
+.lot-a-shell {
+  max-width: 680px;
+  margin: var(--space-8) auto;
+  padding: var(--space-6);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}

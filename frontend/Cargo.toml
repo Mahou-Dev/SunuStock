@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = [
+    "ui",
+    "app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+authors = ["SunuStock Team"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Mahou-Dev/SunuStock"
+
+[workspace.dependencies]
+sunustock-ui = { version = "0.1.0", path = "ui" }
+sunustock-shared = { version = "0.1.0", path = "../crates/shared", default-features = false }
+
+# Leptos CSR & runtime WASM
+leptos = { version = "0.8.23", features = ["csr"] }
+wasm-bindgen = "=0.2.130"
+console_error_panic_hook = "0.1.7"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+module_name_repetitions = "allow"
+# `#[leptos::component]` génère `-> impl IntoView` sans propager `#[must_use]`
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
