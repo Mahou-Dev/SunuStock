@@ -1,7 +1,7 @@
 # Analyse des références imposées — SunuStock
 
 - **Règle absolue :** les captures de `docs/design/references/` servent exclusivement à analyser des **principes d'ergonomie, de hiérarchie et de lisibilité**. Aucun composant, illustration, logo ou couleur de marque tiers n'est copié ni embarqué dans SunuStock.
-- **Corpus analysé (31 captures réelles) :** **Polaris** (`10`), **Stripe** (`8`), **Square POS** (`7`) et **Wave** (`6` captures issues des fiches publiques Google Play SN, App Store SN et `wave.com/fr/` + `wave.com/fr/business/`). Catalogue détaillé dans [INDEX.md](./references/INDEX.md) et arbitrages actés dans [README.md](./references/README.md).
+- **Corpus analysé (31 captures réelles) :** **Polaris** (`10`), **Stripe** (`8`), **Square POS** (`7`) et **Wave** (`6` captures **promotionnelles** issues des fiches publiques Google Play SN, App Store SN et `wave.com/fr/` + `wave.com/fr/business/`, en attente de captures réelles de l'application mobile ajoutées par l'utilisateur). Catalogue détaillé dans [INDEX.md](./references/INDEX.md) et arbitrages `(à valider)` dans [README.md](./references/README.md).
 
 ---
 
@@ -23,7 +23,7 @@
 ### (c) Preuve visuelle dans le prototype mis à jour
 - **Chiffre dominant unique + sous-métriques sans sous-cartes** (`stripe/04`) : dans [dashboard-light-1440.png](./prototype/screenshots/dashboard-light-1440.png) et [dashboard-light-360.png](./prototype/screenshots/dashboard-light-360.png), `Ventes du jour` (`1 284 750 FCFA`) domine en `38 px`, suivi sous filet `1 px` des sous-métriques `Valeur du stock disponible` et `Marge estimée sur 30 jours` (`22 px`) sans boîtes séparées.
 - **Courbe sans dégradé avec comparaison pointillée et axe à droite** (`stripe/01`, `05`) : dans [dashboard-light-1440.png](./prototype/screenshots/dashboard-light-1440.png) et [dashboard-dark-1440.png](./prototype/screenshots/dashboard-dark-1440.png), la courbe sur `7 jours` supprime `#caFill`, compare en pointillés gris neutre (`Sem. préc. · 1,12 M`) face au trait plein (`Cette sem. · 1,28 M`), place les graduations (`1,5 M / 1,0 M / 500 k / 0`) à droite et énonce la conclusion dans son titre.
-- **Tableau dense à onglets soulignés et barre d'actions de sélection** (`stripe/02`, `03`, `06`) : le panneau `Derniers mouvements` propose `Tout (8) | Ventes | Réceptions | Ajustements` soulignés, un champ filtre intégré, 8 lignes denses avec alignement à droite et menu `•••`.
+- **Tableau sobre à onglets soulignés et alignement strict** (`stripe/02`, `06`) : le panneau `Derniers mouvements` propose `Tout (5) | Ventes | Réceptions | Ajustements` soulignés (alignés sur `GET /api/v1/stock/movements`), 5 lignes denses avec alignement à droite et lien `Voir tout` vers l'historique complet (les fonctions non encore exposées par l'API — recherche texte sur mouvements, sélection multiple, détail unitaire — ont été retirées du tableau d'accueil).
 
 ---
 
@@ -46,7 +46,7 @@
 ### (c) Preuve visuelle dans le prototype mis à jour
 - **En-tête de tableau en casse phrase et alignement numérique** (`polaris/01`, `02`) : dans [dashboard-light-1440.png](./prototype/screenshots/dashboard-light-1440.png), les colonnes `Produit / Dépôt / Opération / Quantité / Montant / Heure` abandonnent les majuscules forcées, mettent la colonne `Produit` en valeur et alignent quantités et montants à droite.
 - **Sémantique stock limitée au besoin réel** (`polaris/01`) : les articles en stock sain sur [pos-light-1440.png](./prototype/screenshots/pos-light-1440.png) restent neutres (`42 sacs`, `19 en stock`), ne colorant que `6 restants`, `Expire dans 5 j` et `Rupture`.
-- **Sélection multiple et état vide filtré** (`polaris/03`, `06`) : cases de sélection avec `.bulk-bar` et vue `.empty-filtered` (`Aucun mouvement trouvé` + `Tout afficher`) vérifiées fonctionnelles dans Chrome sur [dashboard.html](./prototype/dashboard.html).
+- **État vide filtré et lisibilité par rôle** (`polaris/06`) : vue `.empty-filtered` (`Aucun mouvement trouvé` + `Tout afficher`) lorsque aucun mouvement récent ne correspond à l'onglet sélectionné sur [dashboard.html](./prototype/dashboard.html) ; la recherche intégrée et la sélection multiple restent réservées aux pages disposant d'endpoints API complets (ex. Catalogue `GET /api/v1/products?q=`).
 - **Sous-métriques dans un seul conteneur à séparateur vertical** (`polaris/08`) : `Valeur du stock disponible` et `Marge estimée sur 30 jours` partagent la même bande basse divisée par un trait vertical `1 px`.
 
 ---
@@ -73,14 +73,14 @@
 
 ---
 
-## 4. Application Wave (`docs/design/references/wave/` — 6 captures)
+## 4. Application Wave (`docs/design/references/wave/` — 6 captures promotionnelles)
 
-> **Corpus observé :** 6 captures publiques collectées dans `docs/design/references/wave/` (`01-personal-home-balance-qr.png` à `06-appstore-four-flows-overview.png`). Note factuelle : les fiches publiques des stores et de `wave.com` n'affichent pas l'écran post-validation de confirmation réussie ; le comportement de l'écran final confirmé est donc extrapolé à partir de la sobriété, de l'échelle typographique et du rapport au vide observés sur `wave/01` à `wave/04`.
+> **Corpus observé :** 6 captures **promotionnelles** issues des fiches publiques des magasins d'applications (Google Play / App Store) et du site public `wave.com` (`01-personal-home-balance-qr.png` à `06-appstore-four-flows-overview.png`). Aucune capture publique disponible ne montre l'écran réel post-validation d'un transfert ou paiement ; l'écran de confirmation de `pos.html` s'appuie donc aujourd'hui sur la sobriété générale observée sur `wave/01` à `wave/04`. **Révision prévue :** dès que l'utilisateur ajoutera ses propres captures de l'application mobile Wave (dont la confirmation d'envoi) dans `docs/design/references/wave/`, l'écran de confirmation de `pos.html` sera révisé si l'écart le justifie.
 
 ### (a) Ce que je retiens et où je l'applique
 1. **Un montant clé dominant dans un grand espace respirant** (`wave/01-personal-home-balance-qr.png`, `wave/03-business-app-portal-sales.png`) : le solde (`150.500F` / `160.000F`) est immédiatement lisible en 1 seconde sans bordures superflues autour. → *Application :* total à encaisser sur `pos.html` et chiffre dominant du jour sur `dashboard.html`.
 2. **Listes d'opérations épurées sans sous-boîtes ni pastilles** (`wave/01`, `wave/03` — liste `Vendu à Cheick · Jan 04 · Abibata | 5.000F`) : fond continu, deux lignes claires à gauche (quoi + quand/qui), somme alignée à droite, zéro encadrement par ligne et zéro badge multicolore. → *Application :* suppression des sous-cartes `.priority-item` dans `dashboard.html` et `pos.html`, listes mobiles `360 px` propres à filets fins.
-3. **Écran d'encaissement minimal centré sur l'action et le pouce** (`wave/02-personal-send-money-keypad.png`, `wave/04-checkout-mobile-cart-pay.png`) : panier simple à filet fin, choix clair du mode de paiement par lignes nettes (`wave/04`), puis gros bouton pleine largeur positionné juste au-dessus du clavier / de l'arc du pouce (`wave/02`, `Envoyer`). → *Application :* barre basse au pouce `360 px`, feuille d'encaissement et bouton unique `Encaisser 14 240 FCFA` de `pos.html`.
+3. **Écran d'encaissement minimal centré sur l'action et le pouce** (`wave/02-personal-send-money-keypad.png`, `wave/04-checkout-mobile-cart-pay.png`) : panier simple à filet fin, choix clair du mode de paiement par lignes nettes (`wave/04`), puis gros bouton pleine largeur positionné juste au-dessus du clavier / de l'arc du pouce (`wave/02`, `Envoyer`). → *Application :* barre basse au pouce `360 px`, feuille d'encaissement et bouton unique `Encaisser 14 311 FCFA` de `pos.html`.
 4. **Français direct du quotidien commercial** (`wave/02`, `wave/03` : `Envoyer de l'argent`, `Vendu à…`, `Panier d'achat`) : aucun terme technique. → *Application :* microcopie de `login.html`, `dashboard.html` et `pos.html`.
 
 ### (b) Ce que je refuse et pourquoi
@@ -95,9 +95,9 @@
 
 ---
 
-## 5. Synthèse des arbitrages actés dans `docs/design/references/README.md`
+## 5. Synthèse des arbitrages `(à valider)` dans `docs/design/references/README.md`
 
-- **Polaris :** *Retient* en-têtes sobres sans majuscules, alignement tabulaire à droite, bande métriques à filets `1 px`, recherche intégrée, distinction vide/filtré ; *Refuse* badges fluo, photos systématiques, jargon e-commerce et visuels ludiques.
-- **Stripe :** *Retient* chiffre dominant net, courbe sans gradient avec axe Y à droite et pointillés comparatifs, tableaux denses à onglets soulignés et tiroir clé-valeur ; *Refuse* jargon anglophone, filtres/colonnes pléthoriques et bleu `#635BFF`.
-- **Square POS :** *Retient* caisse 2 colonnes immédiate sans préambule, CTA portant le montant, volet paiement fort contraste, steppers `>= 48 px` et ticket structuré ; *Refuse* photos sur chaque tuile, remises/frais/pourboires et bleu `#006AFF`.
-- **Wave :** *Retient* échelle franche du montant clé, listes sans boîtes ni badges, encaissement en 1 question avec gros CTA au pouce et français direct ; *Refuse* cyan/violet/pingouin et séparateur par point (`150.500F`) au profit du format `RG-01` (`150 500 FCFA`).
+- **Polaris *(à valider)* :** *Retient* en-têtes sobres sans majuscules, alignement tabulaire à droite, bande métriques à filets `1 px`, recherche intégrée là où l'API la supporte, distinction vide/filtré ; *Refuse* badges fluo, photos systématiques, jargon e-commerce et visuels ludiques.
+- **Stripe *(à valider)* :** *Retient* chiffre dominant net, courbe sans gradient avec axe Y à droite et pointillés comparatifs, tableaux denses à onglets soulignés et tiroir clé-valeur ; *Refuse* jargon anglophone, filtres/colonnes pléthoriques et bleu `#635BFF`.
+- **Square POS *(à valider)* :** *Retient* caisse 2 colonnes immédiate sans préambule, CTA portant le montant, volet paiement fort contraste, steppers `>= 48 px` et ticket structuré ; *Refuse* photos sur chaque tuile, remises/frais/pourboires et bleu `#006AFF`.
+- **Wave *(à valider — captures promotionnelles)* :** *Retient* échelle franche du montant clé, listes sans boîtes ni badges, encaissement en 1 question avec gros CTA au pouce et français direct ; *Refuse* cyan/violet/pingouin et séparateur par point (`150.500F`) au profit du format `RG-01` (`150 500 FCFA`).

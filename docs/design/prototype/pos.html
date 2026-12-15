@@ -18,7 +18,7 @@
   </script>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="pos-shell">
     <aside class="sidebar" aria-label="Navigation principale">
       <div>
         <div class="sidebar-header">
@@ -56,7 +56,7 @@
       </div>
     </aside>
 
-    <div class="shell-main pos-shell-main">
+    <div class="shell-main pos-shell-main" id="pos-shell-main">
       <header class="topbar">
         <div class="topbar-brand-mobile">
           <svg class="logo-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
@@ -107,20 +107,22 @@
               />
             </div>
 
-            <div class="cat-strip" role="group" aria-label="Catégories produits">
-              <button type="button" class="cat-btn active" data-cat="all">Tous</button>
-              <button type="button" class="cat-btn" data-cat="gros">Gros œuvre</button>
-              <button type="button" class="cat-btn" data-cat="quinc">Quincaillerie</button>
-              <button type="button" class="cat-btn" data-cat="peint">Peintures</button>
-              <button type="button" class="cat-btn" data-cat="plomb">Plomberie</button>
+            <div class="cat-strip-wrap">
+              <div class="cat-strip" role="group" aria-label="Catégories produits">
+                <button type="button" class="cat-btn active" data-cat="all">Tous</button>
+                <button type="button" class="cat-btn" data-cat="gros">Gros œuvre</button>
+                <button type="button" class="cat-btn" data-cat="quinc">Quincaillerie</button>
+                <button type="button" class="cat-btn" data-cat="peint">Peintures</button>
+                <button type="button" class="cat-btn" data-cat="plomb">Plomberie</button>
+              </div>
             </div>
 
             <div class="pos-feedback-toast" id="pos-feedback" role="status" aria-live="polite" hidden></div>
 
             <div class="pos-catalog-grid" id="catalog-grid">
-              <button type="button" class="sku-tile in-cart" data-id="cim" data-cat="gros" data-name="Ciment Sococim 32.5R 50 kg" data-price="4650" data-unit="sac" data-search="ciment sococim 32.5r 50 kg gros oeuvre 4006381333931">
+              <button type="button" class="sku-tile in-cart" data-id="cim" data-cat="gros" data-name="Ciment 32,5 R 50 kg" data-price="4650" data-unit="sac" data-search="ciment 32.5 r 50 kg gros oeuvre 4006381333931">
                 <div class="sku-tile-head">
-                  <span class="sku-name">Ciment Sococim 32.5R 50 kg</span>
+                  <span class="sku-name">Ciment 32,5 R 50 kg</span>
                   <span class="sku-qty-pill tnum" data-pill="cim">× 2</span>
                 </div>
                 <div class="sku-tile-foot">
@@ -162,9 +164,9 @@
                 </div>
               </button>
 
-              <button type="button" class="sku-tile" data-id="col" data-cat="plomb" data-name="Colle PVC Tangit 500 ml" data-price="3400" data-unit="boîte" data-search="colle pvc tangit 500 ml plomberie lot 26-a">
+              <button type="button" class="sku-tile" data-id="col" data-cat="plomb" data-name="Colle PVC 500 ml" data-price="3400" data-unit="boîte" data-search="colle pvc 500 ml plomberie lot 26-a">
                 <div class="sku-tile-head">
-                  <span class="sku-name">Colle PVC Tangit 500 ml</span>
+                  <span class="sku-name">Colle PVC 500 ml</span>
                   <span class="sku-qty-pill tnum" data-pill="col" hidden></span>
                 </div>
                 <div class="sku-tile-foot">
@@ -373,7 +375,7 @@
       });
 
       var cart = [
-        { id: "cim", name: "Ciment Sococim 32.5R 50 kg", price: 4650, unit: "sac", qty: 2, discountPct: 0 },
+        { id: "cim", name: "Ciment 32,5 R 50 kg", price: 4650, unit: "sac", qty: 2, discountPct: 0 },
         { id: "fer", name: "Fer à béton HA 12 mm (12 m)", price: 5275, unit: "barre", qty: 1, discountPct: 5 }
       ];
       var selectedPay = "Espèces";
@@ -543,6 +545,9 @@
       });
       posSearch.addEventListener("input", filterCatalog);
 
+      var posShell = document.getElementById("pos-shell");
+      var posShellMain = document.getElementById("pos-shell-main");
+      var mobileDock = document.getElementById("mobile-dock");
       var tabCat = document.getElementById("tab-cat");
       var panelCat = document.getElementById("panel-cat");
       var panelCart = document.getElementById("panel-cart");
@@ -554,6 +559,9 @@
         tabCart.setAttribute("aria-selected", isCart ? "true" : "false");
         panelCat.classList.toggle("hide-mobile", isCart);
         panelCart.classList.toggle("show-mobile", isCart);
+        posShell.classList.toggle("cart-tab-active", isCart);
+        posShellMain.classList.toggle("cart-active", isCart);
+        mobileDock.hidden = isCart;
       }
       tabCat.addEventListener("click", function () { showMobileTab("cat"); });
       tabCart.addEventListener("click", function () { showMobileTab("cart"); });

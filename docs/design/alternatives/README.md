@@ -6,16 +6,20 @@ Avant de figer le raffinement du prototype (`docs/design/prototype/`), **deux ar
 
 ## 1. Haut du tableau de bord (indicateurs clés)
 
-### Variantes comparées
-- **Variante A (retenue) — « Chiffre dominant Grand-Livre + Rail urgences »** ([dashboard.html](../prototype/dashboard.html), captures [dashboard-kpi-a-1440.png](./screenshots/dashboard-kpi-a-1440.png) & [dashboard-kpi-a-360.png](./screenshots/dashboard-kpi-a-360.png)) :
-  - Un seul bloc continu posé sur la surface : à gauche, un unique chiffre dominant (`Ventes du jour : 1 284 750 FCFA`, `38 px`) surplombant deux sous-indicateurs secondaires compacts (`Valeur du stock`, `Marge 30 j`, `22 px`) séparés par un filet `1 px`.
-  - À droite sur bureau, et **immédiatement sous le CA du jour sur mobile `360 px`** grâce à l'ordre CSS Grid, le rail `À traiter maintenant` (3 urgences actionnables sans sous-boîtes).
+### Trois variantes explorées
+- **Variante A (proposition initiale) — « Chiffre dominant Grand-Livre + Rail urgences »** ([dashboard.html](../prototype/dashboard.html), captures [dashboard-kpi-a-1440.png](./screenshots/dashboard-kpi-a-1440.png) & [dashboard-kpi-a-360.png](./screenshots/dashboard-kpi-a-360.png)) :
+  - Un seul bloc continu posé sur la surface : à gauche, un unique chiffre dominant (`Ventes du jour : 1 284 750 FCFA`, `38 px`) surplombant deux sous-indicateurs compacts (`Valeur du stock`, `Marge 30 j`, `22 px`) séparés par un filet `1 px`.
+  - À droite sur bureau, et immédiatement sous le CA du jour sur mobile `360 px`, le rail `À traiter maintenant` (3 urgences actionnables sans sous-boîtes).
 - **Variante B (écartée, archivée) — « Onglets-métriques pilotes du graphique »** ([dashboard-kpi-variant-b.html](./dashboard-kpi-variant-b.html), captures [dashboard-kpi-b-1440.png](./screenshots/dashboard-kpi-b-1440.png) & [dashboard-kpi-b-360.png](./screenshots/dashboard-kpi-b-360.png)) :
-  - Bandeau de 3 onglets horizontaux cliquables (`Ventes du jour`, `Stock disponible`, `Marge estimée`) soudés au-dessus du graphique principal (chaque clic change la courbe) ; le bloc `À traiter maintenant` passe sous le panneau graphique.
+  - Bandeau de 3 onglets horizontaux cliquables (`Ventes du jour`, `Stock disponible`, `Marge estimée`) soudés au-dessus du graphique principal ; le bloc `À traiter maintenant` passe sous le panneau graphique.
+- **Variante C (contestation sérieuse — à arbitrer face à A) — « Urgences en héros + CA secondaire »** ([dashboard-kpi-variant-c.html](./dashboard-kpi-variant-c.html), captures [dashboard-kpi-c-1440.png](./screenshots/dashboard-kpi-c-1440.png) & [dashboard-kpi-c-360.png](./screenshots/dashboard-kpi-c-360.png)) :
+  - Inverse la hiérarchie de A : **`3 actions prioritaires`** (`38 px`) et la liste actionnable complète occupent la zone héros (haut mobile + colonne principale desktop `1,45fr`), tandis que `Ventes du jour` (`22 px`), `Stock disponible` et `Marge 30 j` passent dans une bande secondaire subordonnée à droite.
 
-### Comparatif sur les 8 critères + fidélité Stripe & Polaris
+### Comparatifs disponibles
+- **Variante A vs Variante C (comparatif complet d'une page, décision ouverte) :** voir [`dashboard-variant-c-vs-a.md`](./dashboard-variant-c-vs-a.md).
+- **Rappel comparatif initial (Variante A vs Variante B écartée) :**
 
-| Critère | Variante A (retenue) | Variante B (archivée) |
+| Critère | Variante A | Variante B (archivée) |
 | :--- | :---: | :---: |
 | **1. Hiérarchie** | **4,5/5** — Un seul chiffre crève l'écran (`38 px`) et les urgences restent au niveau 1 à côté. | **2,5/5** — Sur `dashboard-kpi-b-1440.png`, les 3 onglets mettent `1 284 750`, `48 612 300` et `8 942 600` au même corps (`24 px`), et les urgences descendent tout en bas. |
 | **2. Rythme & espacement** | **4,5/5** — Surface unifiée, zéro carte flottante supplémentaire, grille CSS responsive ordonnée. | **3/5** — Sur `dashboard-kpi-b-360.png`, les 3 gros onglets empilés mangent ~420 px de hauteur avant le graphique. |
@@ -27,7 +31,7 @@ Avant de figer le raffinement du prototype (`docs/design/prototype/`), **deux ar
 | **8. Identité** | **4,5/5** — Typo Grand-Livre FCFA affirmée, sans effet gabarit KPI symétrique. | **3/5** — Rappelle davantage une rangée classique de 3 boîtes de métriques alignées. |
 | **Fidélité Stripe & Polaris** | Reprend l'unique grand chiffre dominant (`stripe/04`) + les sous-métriques séparées par filets (`polaris/08`), sans copier de grille de cartes. | Reprend les onglets de courbe (`stripe/01`), mais échoue pour un outil stock où l'urgence prime sur la comparaison analytique multi-séries. |
 
-- **Décision :** **Variante A retenue.** Sur un outil de boutique et dépôt à Ziguinchor, savoir immédiatement quoi commander ou sortir du rayon prime sur la bascule interactive entre 3 courbes de synthèse (`P1`).
+- **Statut :** Variante B définitivement écartée ; **arbitrage final ouvert entre Variante A et Variante C** (voir [dashboard-variant-c-vs-a.md](./dashboard-variant-c-vs-a.md)).
 
 ---
 

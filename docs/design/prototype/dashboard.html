@@ -75,11 +75,11 @@
           <span class="topbar-brand-text">SunuStock</span>
         </div>
 
-        <button type="button" class="cmd-trigger" aria-label="Recherche rapide produit ou bon de commande">
+        <button type="button" class="cmd-trigger" aria-label="Recherche rapide d'article">
           <span class="cmd-trigger-left">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
             <span class="cmd-label-short">Rechercher...</span>
-            <span class="cmd-label-long">Rechercher un article, un bon...</span>
+            <span class="cmd-label-long">Rechercher un article...</span>
           </span>
           <span class="kbd">Ctrl+K</span>
         </button>
@@ -141,7 +141,7 @@
                 <span>48 612 300</span>
                 <span class="currency-unit">FCFA</span>
               </div>
-              <span class="submetric-meta">142 articles en rayon · 2 dépôts</span>
+              <span class="submetric-meta tnum">2 dépôts · 1 rupture, 3 stocks bas</span>
             </div>
             <div class="submetric">
               <span class="submetric-label">Marge estimée sur 30 jours</span>
@@ -162,29 +162,29 @@
               <li class="urgency-row">
                 <div class="urgency-main">
                   <div class="urgency-top">
-                    <span class="urgency-name">Ciment Sococim 32.5R 50 kg</span>
+                    <span class="urgency-name">Ciment 32,5 R 50 kg</span>
                     <span class="status-badge status-danger">Rupture</span>
                   </div>
-                  <span class="urgency-sub">Dépôt Boucotte · 40 sacs attendus mardi</span>
+                  <span class="urgency-sub">Dépôt Boucotte · Stock nul (seuil 15 sacs)</span>
                 </div>
                 <button type="button" class="urgency-cta">Suivre</button>
               </li>
               <li class="urgency-row">
                 <div class="urgency-main">
                   <div class="urgency-top">
-                    <span class="urgency-name">Colle PVC Tangit 500 ml</span>
+                    <span class="urgency-name">Colle PVC 500 ml</span>
                     <span class="status-badge status-danger">Expire dans 5 j</span>
                   </div>
-                  <span class="urgency-sub">Boutique Escale · Lot 26-A (14 boîtes)</span>
+                  <span class="urgency-sub">Boutique Escale · Lot 26-A (exp. 19 déc.)</span>
                 </div>
                 <button type="button" class="urgency-cta">Voir lot</button>
               </li>
               <li class="urgency-row">
                 <div class="urgency-main">
                   <div class="urgency-top">
-                    <span class="urgency-name">Livraison Sococim n° 0042</span>
+                    <span class="urgency-name">Bon BC-2026-0042 · Cimenterie Sud</span>
                   </div>
-                  <span class="urgency-sub tnum">Prête au pointage · 2 438 500 FCFA</span>
+                  <span class="urgency-sub tnum">Validé · 2 438 500 FCFA</span>
                 </div>
                 <button type="button" class="urgency-cta">Réceptionner</button>
               </li>
@@ -244,136 +244,82 @@
           </svg>
         </section>
 
-        <!-- Tableau Polaris/Stripe pleine largeur : 8 lignes denses, onglets, recherche, sélection, état vide filtré -->
+        <!-- Tableau Polaris/Stripe pleine largeur : 5 derniers mouvements API, onglets movement_type et lien Voir tout -->
         <section class="surface-panel" id="catalogue" aria-label="Derniers mouvements de stock">
           <div class="table-toolbar">
-            <div class="tab-strip" role="tablist" aria-label="Filtrer par type d'opération">
-              <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-filter="all">Tout (8)</button>
-              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="vente">Ventes</button>
-              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="reception">Réceptions</button>
-              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="ajustement">Ajustements</button>
+            <div class="table-head-group">
+              <h2 class="table-section-title">Derniers mouvements</h2>
+              <div class="tab-strip" role="tablist" aria-label="Filtrer par type d'opération">
+                <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-filter="all">Tout (5)</button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="vente">Ventes</button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="reception">Réceptions</button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-filter="ajustement">Ajustements</button>
+              </div>
             </div>
-            <div class="table-search-box">
-              <input
-                class="input table-search-input"
-                id="mov-search"
-                type="search"
-                placeholder="Filtrer un article ou un dépôt..."
-                aria-label="Filtrer les derniers mouvements"
-              />
-            </div>
-          </div>
-
-          <div class="bulk-bar" id="bulk-bar" hidden>
-            <span id="bulk-count">1 ligne sélectionnée</span>
-            <button type="button" class="btn-quiet" id="bulk-clear">Désélectionner</button>
+            <a href="#mouvements" class="btn-quiet table-see-all">Voir tout →</a>
           </div>
 
           <div class="table-wrap" id="desktop-table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th scope="col" class="col-check">
-                    <input type="checkbox" class="row-checkbox" id="select-all-rows" aria-label="Tout sélectionner" />
-                  </th>
                   <th scope="col">Produit</th>
                   <th scope="col">Dépôt</th>
                   <th scope="col">Opération</th>
                   <th scope="col" class="num-col">Quantité</th>
                   <th scope="col" class="num-col">Montant</th>
                   <th scope="col" class="num-col">Heure</th>
-                  <th scope="col" class="num-col"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody id="mov-tbody">
-                <tr data-type="vente" data-search="ciment sococim 32.5r boutique escale vente">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Ciment Sococim" /></td>
-                  <td><span class="prod-main">Ciment Sococim 32.5R 50 kg</span><span class="prod-sub">Ticket n° 1084 · Awa Diallo</span></td>
+                <tr data-type="vente">
+                  <td><span class="prod-main">Ciment 32,5 R 50 kg</span><span class="prod-sub">Ticket VNT-2026-1084</span></td>
                   <td>Boutique Escale</td>
                   <td>Vente comptoir</td>
                   <td class="num-col tnum">-12 sacs</td>
                   <td class="num-col tnum">55 800 FCFA</td>
                   <td class="num-col tnum">14:42</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Ciment Sococim">•••</button></td>
                 </tr>
-                <tr data-type="reception" data-search="fer a beton ha 12mm depot boucotte reception">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Fer à béton HA 12 mm" /></td>
-                  <td><span class="prod-main">Fer à béton HA 12 mm (12 m)</span><span class="prod-sub">Bon n° 0041 · Ousmane Sonko</span></td>
+                <tr data-type="reception">
+                  <td><span class="prod-main">Fer à béton HA 12 mm (12 m)</span><span class="prod-sub">Bon BC-2026-0041</span></td>
                   <td>Dépôt Boucotte</td>
                   <td>Réception fournisseur</td>
                   <td class="num-col tnum">+50 u</td>
                   <td class="num-col tnum">263 750 FCFA</td>
                   <td class="num-col tnum">13:18</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Fer à béton">•••</button></td>
                 </tr>
-                <tr data-type="vente" data-search="peinture vinylique mat 15l boutique escale vente">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Peinture Vinylique Mat" /></td>
-                  <td><span class="prod-main">Peinture Vinylique Mat 15 L</span><span class="prod-sub">Ticket n° 1083 · Awa Diallo</span></td>
+                <tr data-type="vente">
+                  <td><span class="prod-main">Peinture Vinylique Mat 15 L</span><span class="prod-sub">Ticket VNT-2026-1083</span></td>
                   <td>Boutique Escale</td>
                   <td>Vente comptoir</td>
                   <td class="num-col tnum">-3 seaux</td>
                   <td class="num-col tnum">74 550 FCFA</td>
                   <td class="num-col tnum">12:55</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Peinture">•••</button></td>
                 </tr>
-                <tr data-type="vente" data-search="fil electrique rigide 2.5 depot boucotte vente">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Fil électrique" /></td>
-                  <td><span class="prod-main">Couronne câble électrique 2,5 mm²</span><span class="prod-sub">Ticket n° 1082 · Ibrahima Sané</span></td>
+                <tr data-type="vente">
+                  <td><span class="prod-main">Couronne câble électrique 2,5 mm²</span><span class="prod-sub">Ticket VNT-2026-1082</span></td>
                   <td>Dépôt Boucotte</td>
                   <td>Vente comptoir</td>
                   <td class="num-col tnum">-6 rlx</td>
                   <td class="num-col tnum">118 200 FCFA</td>
                   <td class="num-col tnum">11:37</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Câble électrique">•••</button></td>
                 </tr>
-                <tr data-type="ajustement" data-search="carreau grès cerame tilene casse ajustement">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Carreau grès" /></td>
+                <tr data-type="ajustement">
                   <td><span class="prod-main">Carreau grès 60×60 beige</span><span class="prod-sub">Casse manutention · Dépôt Boucotte</span></td>
                   <td>Dépôt Boucotte</td>
                   <td>Ajustement stock</td>
                   <td class="num-col tnum">-2 ctn</td>
                   <td class="num-col tnum">19 400 FCFA</td>
                   <td class="num-col tnum">10:49</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Carreau">•••</button></td>
-                </tr>
-                <tr data-type="vente" data-search="disque meuler 230mm boutique escale vente">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Disque à tronçonner" /></td>
-                  <td><span class="prod-main">Disque à tronçonner 230 mm</span><span class="prod-sub">Ticket n° 1081 · Awa Diallo</span></td>
-                  <td>Boutique Escale</td>
-                  <td>Vente comptoir</td>
-                  <td class="num-col tnum">-14 u</td>
-                  <td class="num-col tnum">25 900 FCFA</td>
-                  <td class="num-col tnum">10:15</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Disque">•••</button></td>
-                </tr>
-                <tr data-type="reception" data-search="brouette renforcee roue pleine reception depot boucotte">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Brouette renforcée" /></td>
-                  <td><span class="prod-main">Brouette renforcée roue pleine</span><span class="prod-sub">Bon n° 0040 · Ousmane Sonko</span></td>
-                  <td>Dépôt Boucotte</td>
-                  <td>Réception fournisseur</td>
-                  <td class="num-col tnum">+10 u</td>
-                  <td class="num-col tnum">245 000 FCFA</td>
-                  <td class="num-col tnum">09:20</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Brouette">•••</button></td>
-                </tr>
-                <tr data-type="vente" data-search="cadenas laiton 50mm boutique escale vente">
-                  <td><input type="checkbox" class="row-checkbox mov-check" aria-label="Sélectionner Cadenas laiton" /></td>
-                  <td><span class="prod-main">Cadenas laiton 50 mm</span><span class="prod-sub">Ticket n° 1080 · Awa Diallo</span></td>
-                  <td>Boutique Escale</td>
-                  <td>Vente comptoir</td>
-                  <td class="num-col tnum">-4 u</td>
-                  <td class="num-col tnum">16 600 FCFA</td>
-                  <td class="num-col tnum">08:48</td>
-                  <td class="num-col"><button type="button" class="row-action-btn" aria-label="Détails Cadenas">•••</button></td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           <div class="mobile-list" id="mobile-mov-list">
-            <div class="mobile-list-row" data-type="vente" data-search="ciment sococim 32.5r boutique escale vente">
+            <div class="mobile-list-row" data-type="vente">
               <div class="mobile-list-left">
-                <span class="prod-main">Ciment Sococim 32.5R 50 kg</span>
+                <span class="prod-main">Ciment 32,5 R 50 kg</span>
                 <span class="prod-sub">Vente · Boutique Escale · 14:42</span>
               </div>
               <div class="mobile-list-right tnum">
@@ -381,7 +327,7 @@
                 <span class="prod-sub">-12 sacs</span>
               </div>
             </div>
-            <div class="mobile-list-row" data-type="reception" data-search="fer a beton ha 12mm depot boucotte reception">
+            <div class="mobile-list-row" data-type="reception">
               <div class="mobile-list-left">
                 <span class="prod-main">Fer à béton HA 12 mm (12 m)</span>
                 <span class="prod-sub">Réception · Dépôt Boucotte · 13:18</span>
@@ -391,7 +337,7 @@
                 <span class="prod-sub">+50 u</span>
               </div>
             </div>
-            <div class="mobile-list-row" data-type="vente" data-search="peinture vinylique mat 15l boutique escale vente">
+            <div class="mobile-list-row" data-type="vente">
               <div class="mobile-list-left">
                 <span class="prod-main">Peinture Vinylique Mat 15 L</span>
                 <span class="prod-sub">Vente · Boutique Escale · 12:55</span>
@@ -401,7 +347,7 @@
                 <span class="prod-sub">-3 seaux</span>
               </div>
             </div>
-            <div class="mobile-list-row" data-type="vente" data-search="fil electrique rigide 2.5 depot boucotte vente">
+            <div class="mobile-list-row" data-type="vente">
               <div class="mobile-list-left">
                 <span class="prod-main">Couronne câble électrique 2,5 mm²</span>
                 <span class="prod-sub">Vente · Dépôt Boucotte · 11:37</span>
@@ -411,7 +357,7 @@
                 <span class="prod-sub">-6 rlx</span>
               </div>
             </div>
-            <div class="mobile-list-row" data-type="ajustement" data-search="carreau grès cerame tilene casse ajustement">
+            <div class="mobile-list-row" data-type="ajustement">
               <div class="mobile-list-left">
                 <span class="prod-main">Carreau grès 60×60 beige</span>
                 <span class="prod-sub">Ajustement · Dépôt Boucotte · 10:49</span>
@@ -426,13 +372,8 @@
           <div class="empty-filtered" id="empty-mov" hidden>
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
             <h3 class="empty-filtered-title">Aucun mouvement trouvé</h3>
-            <p class="empty-filtered-sub">Modifiez le filtre d'opération ou la recherche pour afficher l'historique.</p>
+            <p class="empty-filtered-sub">Modifiez le filtre d'opération pour afficher l'historique récent.</p>
             <button type="button" class="btn btn-secondary" id="reset-mov-filter">Tout afficher</button>
-          </div>
-
-          <div class="table-foot-note">
-            <span>Règlements fournisseurs Wave à jour (aucun litige en attente).</span>
-            <a href="#stock" class="btn-quiet">Voir tout l'historique</a>
           </div>
         </section>
       </main>
@@ -474,7 +415,6 @@
       });
 
       var currentFilter = "all";
-      var searchInput = document.getElementById("mov-search");
       var tabs = document.querySelectorAll(".tab-btn[data-filter]");
       var tbodyRows = document.querySelectorAll("#mov-tbody tr");
       var mobileRows = document.querySelectorAll("#mobile-mov-list .mobile-list-row");
@@ -482,19 +422,15 @@
       var desktopWrap = document.getElementById("desktop-table-wrap");
 
       function applyFilters() {
-        var q = searchInput.value.trim().toLowerCase();
         var visibleCount = 0;
         tbodyRows.forEach(function (tr) {
-          var okType = currentFilter === "all" || tr.getAttribute("data-type") === currentFilter;
-          var okSearch = !q || tr.getAttribute("data-search").indexOf(q) !== -1;
-          var show = okType && okSearch;
+          var show = currentFilter === "all" || tr.getAttribute("data-type") === currentFilter;
           tr.hidden = !show;
           if (show) visibleCount++;
         });
         mobileRows.forEach(function (row) {
-          var okType = currentFilter === "all" || row.getAttribute("data-type") === currentFilter;
-          var okSearch = !q || row.getAttribute("data-search").indexOf(q) !== -1;
-          row.hidden = !(okType && okSearch);
+          var show = currentFilter === "all" || row.getAttribute("data-type") === currentFilter;
+          row.hidden = !show;
         });
         emptyBox.hidden = visibleCount > 0;
         desktopWrap.classList.toggle("is-empty", visibleCount === 0);
@@ -512,52 +448,14 @@
         });
       });
 
-      searchInput.addEventListener("input", applyFilters);
       document.getElementById("reset-mov-filter").addEventListener("click", function () {
         currentFilter = "all";
-        searchInput.value = "";
         tabs.forEach(function (b) {
           var isAll = b.getAttribute("data-filter") === "all";
           b.classList.toggle("active", isAll);
           b.setAttribute("aria-selected", isAll ? "true" : "false");
         });
         applyFilters();
-      });
-
-      var checks = document.querySelectorAll(".mov-check");
-      var selectAll = document.getElementById("select-all-rows");
-      var bulkBar = document.getElementById("bulk-bar");
-      var bulkCount = document.getElementById("bulk-count");
-
-      function syncSelection() {
-        var n = 0;
-        checks.forEach(function (cb) {
-          var tr = cb.closest("tr");
-          if (cb.checked) {
-            n++;
-            tr.classList.add("row-selected");
-          } else {
-            tr.classList.remove("row-selected");
-          }
-        });
-        bulkBar.hidden = n === 0;
-        bulkCount.textContent = n + (n > 1 ? " lignes sélectionnées" : " ligne sélectionnée");
-        selectAll.checked = n > 0 && n === checks.length;
-        selectAll.indeterminate = n > 0 && n < checks.length;
-      }
-
-      checks.forEach(function (cb) {
-        cb.addEventListener("change", syncSelection);
-      });
-      selectAll.addEventListener("change", function () {
-        checks.forEach(function (cb) {
-          if (!cb.closest("tr").hidden) cb.checked = selectAll.checked;
-        });
-        syncSelection();
-      });
-      document.getElementById("bulk-clear").addEventListener("click", function () {
-        checks.forEach(function (cb) { cb.checked = false; });
-        syncSelection();
       });
     })();
   </script>
