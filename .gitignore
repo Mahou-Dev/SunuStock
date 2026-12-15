@@ -37,3 +37,8 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Étude privée de références visuelles (seuls INDEX.md et README.md sont versionnés)
+docs/design/references/*
+!docs/design/references/INDEX.md
+!docs/design/references/README.md
