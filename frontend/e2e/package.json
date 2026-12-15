@@ -1,0 +1,10 @@
+{
+  "name": "sunustock-frontend-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "8.23.1",
+    "playwright-core": "1.66.0"
+  }
+}

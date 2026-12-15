@@ -257,12 +257,12 @@ pub fn App() -> impl IntoView {
         <main
             class="lot-a-shell"
             data-app-mounted="true"
-            attr:data-session-state=move || session_state.get().as_data_attr()
-            attr:data-user-email=move || match session_state.get() {
+            data-session-state=move || session_state.get().as_data_attr()
+            data-user-email=move || match session_state.get() {
                 SessionState::Authenticated(u) => Some(u.email),
                 SessionState::Bootstrapping | SessionState::Unauthenticated(_) => None,
             }
-            attr:data-dakar-time=current_dakar_timestamp()
+            data-dakar-time=current_dakar_timestamp()
         >
             <header class="lot-a-header">
                 <div>
