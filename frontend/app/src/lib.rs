@@ -1,5 +1,7 @@
 //! Point d'entrée de l'application Leptos CSR `SunuStock` (socle Lot A).
 
+pub mod api;
+
 use leptos::prelude::*;
 use sunustock_shared::HealthResponse;
 use sunustock_ui::UI_CRATE_VERSION;

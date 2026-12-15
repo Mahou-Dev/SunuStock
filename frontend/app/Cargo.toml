@@ -9,9 +9,16 @@ repository.workspace = true
 
 [dependencies]
 console_error_panic_hook.workspace = true
+gloo-net.workspace = true
+js-sys.workspace = true
 leptos.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sunustock-shared.workspace = true
 sunustock-ui.workspace = true
+thiserror.workspace = true
+wasm-bindgen.workspace = true
+web-sys.workspace = true
 
 [lints]
 workspace = true
