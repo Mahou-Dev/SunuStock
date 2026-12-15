@@ -545,6 +545,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gloo-timers"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4460540da666acdb5722b2a62ac47d18f627fcfc0c728d04dc7226b3f6d40a7"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "js-sys",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "gloo-utils"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1452,7 +1464,9 @@ name = "sunustock-app"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
+ "futures-channel",
  "gloo-net 0.8.0",
+ "gloo-timers",
  "js-sys",
  "leptos",
  "serde",
@@ -1461,6 +1475,7 @@ dependencies = [
  "sunustock-ui",
  "thiserror 2.0.21",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

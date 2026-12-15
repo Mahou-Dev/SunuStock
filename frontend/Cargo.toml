@@ -20,14 +20,20 @@ sunustock-shared = { version = "0.1.0", path = "../crates/shared", default-featu
 # Leptos CSR, HTTP WASM & interop navigateur minimal
 leptos = { version = "0.8.23", features = ["csr"] }
 gloo-net = { version = "0.8.0", default-features = false, features = ["http", "json"] }
+gloo-timers = { version = "0.4.1", default-features = false, features = ["futures"] }
+futures-channel = "0.3"
 js-sys = "0.3"
 wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", default-features = false, features = [
     "AbortController",
     "AbortSignal",
+    "BroadcastChannel",
     "Crypto",
     "Document",
     "Element",
+    "MessageEvent",
+    "Navigator",
     "RequestCredentials",
     "Storage",
     "Window",

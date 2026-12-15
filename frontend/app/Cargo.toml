@@ -9,15 +9,20 @@ repository.workspace = true
 
 [dependencies]
 console_error_panic_hook.workspace = true
-gloo-net.workspace = true
-js-sys.workspace = true
+futures-channel.workspace = true
 leptos.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sunustock-shared.workspace = true
 sunustock-ui.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-net.workspace = true
+gloo-timers.workspace = true
+js-sys.workspace = true
 wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
 web-sys.workspace = true
 
 [lints]

@@ -40,9 +40,11 @@ pub trait AuthBridge {
     /// Retourne le jeton d'accès courant en RAM (`None` si déconnecté).
     fn current_access_token(&self) -> Option<String>;
 
-    /// Tente un renouvellement unique via le cookie `HttpOnly` (coordonné inter-onglets).
+    /// Tente un renouvellement unique via le cookie `HttpOnly` (coordonné inter-onglets),
+    /// en excluant un éventuel jeton déjà rejeté en `401`.
     fn refresh_access_token(
         &self,
+        rejected_token: Option<String>,
     ) -> Pin<Box<dyn Future<Output = Result<String, ApiClientError>> + '_>>;
 
     /// Notifie la perte de session définitive après échec de renouvellement ou second `401`.
@@ -290,7 +292,7 @@ impl ApiClient {
                 let Some(ref bridge) = self.auth else {
                     return Err(ApiClientError::Unauthorized(reason));
                 };
-                match bridge.refresh_access_token().await {
+                match bridge.refresh_access_token(initial_token.clone()).await {
                     Ok(fresh_token) => {
                         let replay = self
                             .send_once(
