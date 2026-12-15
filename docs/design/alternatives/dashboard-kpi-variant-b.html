@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SunuStock — Tableau de bord (Variante B non retenue)</title>
+  <link rel="stylesheet" href="../prototype/tokens.css" />
+  <link rel="stylesheet" href="../prototype/prototype.css" />
+  <link rel="stylesheet" href="./alternatives.css" />
+</head>
+<body>
+  <div class="alt-banner">
+    <span><strong>Exploration Étape 3 — Variante B (non retenue) :</strong> Onglets-métriques pilotes du graphique (Stripe 01 + Polaris 09)</span>
+    <a href="../prototype/dashboard.html" class="btn-quiet">Voir Variante A retenue</a>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navigation principale">
+      <div>
+        <div class="sidebar-header">
+          <svg class="logo-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#134E4A" />
+            <path d="M9 21V13L16 8L23 13V21" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="13" y="15" width="6" height="6" rx="1" fill="#D97706" />
+          </svg>
+          <span class="sidebar-label sidebar-brand-name">SunuStock</span>
+        </div>
+        <nav class="sidebar-nav">
+          <a href="#" class="nav-item active" aria-current="page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>
+            <span class="sidebar-label">Activité du jour</span>
+          </a>
+          <a href="../prototype/pos.html" class="nav-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2" /><path d="M6 20h12M12 18v2" /></svg>
+            <span class="sidebar-label">Caisse comptoir</span>
+          </a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="shell-main">
+      <header class="topbar">
+        <div class="topbar-brand-mobile">
+          <svg class="logo-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#134E4A" />
+            <path d="M9 21V13L16 8L23 13V21" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="13" y="15" width="6" height="6" rx="1" fill="#D97706" />
+          </svg>
+          <span class="topbar-brand-text">SunuStock</span>
+        </div>
+        <div class="topbar-actions">
+          <select class="warehouse-select" aria-label="Dépôt">
+            <option>Tous dépôts (2)</option>
+          </select>
+          <span class="user-chip">MD<span class="user-role-suffix"> · Gérant</span></span>
+        </div>
+      </header>
+
+      <main class="content-wrap">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Activité du jour</h1>
+            <p class="page-sub">Lundi 14 déc. · Ziguinchor</p>
+          </div>
+          <div class="header-actions">
+            <a href="../prototype/pos.html" class="btn btn-accent btn-primary-action">Ouvrir la caisse</a>
+          </div>
+        </div>
+
+        <!-- Variante B : 3 onglets-métriques soudés en haut du panneau graphique -->
+        <section class="surface-panel" aria-label="Indicateurs interactifs">
+          <div class="metric-tabs-bar" role="tablist">
+            <button type="button" class="metric-tab active" role="tab" aria-selected="true" data-series="sales">
+              <span class="metric-tab-head"><span>Ventes du jour</span><span class="delta-positive tnum">+14,2 %</span></span>
+              <div class="ledger-amount metric-tab-val"><span>1 284 750</span><span class="currency-unit">FCFA</span></div>
+              <span class="metric-tab-meta">19 encaissements comptoir</span>
+            </button>
+
+            <button type="button" class="metric-tab" role="tab" aria-selected="false" data-series="stock">
+              <span class="metric-tab-head"><span>Stock disponible</span><span>142 art.</span></span>
+              <div class="ledger-amount metric-tab-val"><span>48 612 300</span><span class="currency-unit">FCFA</span></div>
+              <span class="metric-tab-meta">Boutique Escale &amp; Boucotte</span>
+            </button>
+
+            <button type="button" class="metric-tab" role="tab" aria-selected="false" data-series="margin">
+              <span class="metric-tab-head"><span>Marge estimée 30 j</span><span class="tnum">18,6 %</span></span>
+              <div class="ledger-amount metric-tab-val"><span>8 942 600</span><span class="currency-unit">FCFA</span></div>
+              <span class="metric-tab-meta">Cumul net sur ventes réglées</span>
+            </button>
+          </div>
+
+          <div class="panel-section">
+            <div class="panel-header-row">
+              <h2 class="panel-title" id="varb-chart-title">Les ventes gagnent +14 % cette semaine — pic samedi à 1 412 800 FCFA</h2>
+              <span class="panel-meta">8 – 14 déc.</span>
+            </div>
+            <svg class="chart-svg" viewBox="0 0 760 156" role="img" aria-label="Courbe associée à l'onglet actif">
+              <line class="chart-grid-line" x1="20" y1="26" x2="540" y2="26" />
+              <line class="chart-grid-line" x1="20" y1="60" x2="540" y2="60" />
+              <line class="chart-grid-line" x1="20" y1="94" x2="540" y2="94" />
+              <line class="chart-grid-line" x1="20" y1="128" x2="540" y2="128" />
+              <text class="chart-axis-text" x="756" y="30" text-anchor="end">1,5 M</text>
+              <text class="chart-axis-text" x="756" y="64" text-anchor="end">1,0 M</text>
+              <text class="chart-axis-text" x="756" y="98" text-anchor="end">500 k</text>
+              <text class="chart-axis-text" x="756" y="132" text-anchor="end">0</text>
+              <polyline class="chart-line-prev" points="30,90 112,82 194,86 276,74 358,78 440,62 524,68" />
+              <polyline class="chart-line-curr" id="varb-line" points="30,80 112,72 194,76 276,56 358,52 440,32 524,41" />
+              <text class="chart-direct-label chart-label-curr" x="536" y="45">Cette sem. · 1,28 M</text>
+              <text class="chart-direct-label chart-label-prev" x="536" y="72">Sem. préc. · 1,12 M</text>
+            </svg>
+          </div>
+        </section>
+
+        <!-- Inconvénient de la Variante B : les urgences se retrouvent repoussées sous le graphique -->
+        <section class="surface-panel panel-section" aria-label="Actions urgentes">
+          <div class="rail-head">
+            <h2 class="rail-title">À traiter maintenant</h2>
+            <span class="rail-count">3 actions</span>
+          </div>
+          <ul class="urgency-list">
+            <li class="urgency-row">
+              <div class="urgency-main">
+                <div class="urgency-top">
+                  <span class="urgency-name">Ciment Sococim 32.5R 50 kg</span>
+                  <span class="status-badge status-danger">Rupture</span>
+                </div>
+                <span class="urgency-sub">Dépôt Boucotte · 40 sacs attendus mardi</span>
+              </div>
+              <button type="button" class="urgency-cta">Suivre</button>
+            </li>
+            <li class="urgency-row">
+              <div class="urgency-main">
+                <div class="urgency-top">
+                  <span class="urgency-name">Colle PVC Tangit 500 ml</span>
+                  <span class="status-badge status-danger">Expire dans 5 j</span>
+                </div>
+                <span class="urgency-sub">Boutique Escale · Lot 26-A (14 boîtes)</span>
+              </div>
+              <button type="button" class="urgency-cta">Voir lot</button>
+            </li>
+          </ul>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var tabs = document.querySelectorAll(".metric-tab");
+      var line = document.getElementById("varb-line");
+      var title = document.getElementById("varb-chart-title");
+      var configs = {
+        sales: {
+          pts: "30,80 112,72 194,76 276,56 358,52 440,32 524,41",
+          t: "Les ventes gagnent +14 % cette semaine — pic samedi à 1 412 800 FCFA"
+        },
+        stock: {
+          pts: "30,52 112,54 194,56 276,60 358,50 440,52 524,46",
+          t: "La valeur disponible reste stable à 48,6 M FCFA après réceptions"
+        },
+        margin: {
+          pts: "30,74 112,70 194,68 276,62 358,60 440,52 524,48",
+          t: "La marge brute moyenne atteint 18,6 % sur les 30 derniers jours"
+        }
+      };
+      tabs.forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          var key = tab.getAttribute("data-series");
+          tabs.forEach(function (t) {
+            var act = t === tab;
+            t.classList.toggle("active", act);
+            t.setAttribute("aria-selected", act ? "true" : "false");
+          });
+          line.setAttribute("points", configs[key].pts);
+          title.textContent = configs[key].t;
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

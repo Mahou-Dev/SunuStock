@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SunuStock — Caisse comptoir (Variante B non retenue)</title>
+  <link rel="stylesheet" href="../prototype/tokens.css" />
+  <link rel="stylesheet" href="../prototype/prototype.css" />
+  <link rel="stylesheet" href="./alternatives.css" />
+</head>
+<body>
+  <div class="alt-banner">
+    <span><strong>Exploration Étape 3 — Variante B (non retenue) :</strong> Panier tout-en-un avec paiement permanent en pied</span>
+    <a href="../prototype/pos.html" class="btn-quiet">Voir Variante A retenue</a>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navigation">
+      <div>
+        <div class="sidebar-header">
+          <svg class="logo-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#134E4A" />
+            <path d="M9 21V13L16 8L23 13V21" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="13" y="15" width="6" height="6" rx="1" fill="#D97706" />
+          </svg>
+          <span class="sidebar-label sidebar-brand-name">SunuStock</span>
+        </div>
+        <nav class="sidebar-nav">
+          <a href="#" class="nav-item active" aria-current="page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2" /></svg>
+            <span class="sidebar-label">Caisse comptoir</span>
+          </a>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="shell-main pos-shell-main">
+      <header class="topbar">
+        <div class="topbar-brand-mobile">
+          <svg class="logo-mark" width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#134E4A" />
+            <path d="M9 21V13L16 8L23 13V21" stroke="#F7F5F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="13" y="15" width="6" height="6" rx="1" fill="#D97706" />
+          </svg>
+          <span class="topbar-brand-text">Caisse</span>
+        </div>
+        <div class="topbar-actions">
+          <select class="warehouse-select" aria-label="Dépôt affecté">
+            <option>Boutique Escale</option>
+          </select>
+          <span class="user-chip">AD<span class="user-role-suffix"> · Awa D.</span></span>
+        </div>
+      </header>
+
+      <main class="content-wrap">
+        <div class="pos-tabs-mobile" role="tablist">
+          <button type="button" class="pos-tab-btn" id="b-tab-cat">Articles</button>
+          <button type="button" class="pos-tab-btn active" id="b-tab-cart">Ticket (3) · 14 311</button>
+        </div>
+
+        <div class="pos-workspace">
+          <section class="pos-catalog-col hide-mobile" id="b-panel-cat" aria-label="Catalogue rapide">
+            <div class="pos-search-bar">
+              <input class="input pos-search-input" type="search" placeholder="Chercher un produit ou scanner un code-barres..." aria-label="Rechercher produit" />
+            </div>
+            <div class="pos-catalog-grid">
+              <button type="button" class="sku-tile in-cart">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Ciment Sococim 32.5R 50 kg</span>
+                  <span class="sku-qty-pill tnum">× 2</span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>4 650</span><span class="currency-unit">FCFA</span></span>
+                  <span class="sku-stock-muted">42 sacs</span>
+                </div>
+              </button>
+              <button type="button" class="sku-tile in-cart">
+                <div class="sku-tile-head">
+                  <span class="sku-name">Fer à béton HA 12 mm (12 m)</span>
+                  <span class="sku-qty-pill tnum">× 1</span>
+                </div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>5 275</span><span class="currency-unit">FCFA</span></span>
+                  <span class="status-badge status-warning">6 restants</span>
+                </div>
+              </button>
+              <button type="button" class="sku-tile">
+                <div class="sku-tile-head"><span class="sku-name">Peinture Vinylique Mat 15 L</span></div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>24 850</span><span class="currency-unit">FCFA</span></span>
+                  <span class="status-badge status-warning">3 restants</span>
+                </div>
+              </button>
+              <button type="button" class="sku-tile">
+                <div class="sku-tile-head"><span class="sku-name">Disque à tronçonner 230 mm</span></div>
+                <div class="sku-tile-foot">
+                  <span class="ledger-amount sku-price"><span>1 850</span><span class="currency-unit">FCFA</span></span>
+                  <span class="sku-stock-muted">19 en stock</span>
+                </div>
+              </button>
+            </div>
+          </section>
+
+          <!-- Variante B : Lignes + Modes de paiement + Reçu espèces + Total empilés dans le même panneau -->
+          <section class="surface-panel pos-cart-col show-mobile" id="b-panel-cart" aria-label="Panier tout-en-un">
+            <div class="cart-head">
+              <h2 class="cart-title">Ticket en cours (tout-en-un)</h2>
+              <button type="button" class="btn-quiet">Vider</button>
+            </div>
+            <ul class="cart-items">
+              <li class="cart-line">
+                <div class="cart-line-top">
+                  <div><div class="cart-line-name">Ciment Sococim 32.5R 50 kg</div><div class="cart-line-unit tnum">4 650 FCFA / sac</div></div>
+                  <strong class="cart-line-total tnum">9 300 FCFA</strong>
+                </div>
+                <div class="cart-line-controls">
+                  <div class="stepper">
+                    <button type="button" class="stepper-btn">−</button>
+                    <span class="stepper-qty tnum">2</span>
+                    <button type="button" class="stepper-btn">+</button>
+                  </div>
+                </div>
+              </li>
+              <li class="cart-line">
+                <div class="cart-line-top">
+                  <div><div class="cart-line-name">Fer à béton HA 12 mm</div><div class="cart-line-unit tnum">5 275 FCFA / barre · -5 %</div></div>
+                  <strong class="cart-line-total tnum">5 011 FCFA</strong>
+                </div>
+                <div class="cart-line-controls">
+                  <div class="stepper">
+                    <button type="button" class="stepper-btn">−</button>
+                    <span class="stepper-qty tnum">1</span>
+                    <button type="button" class="stepper-btn">+</button>
+                  </div>
+                </div>
+              </li>
+            </ul>
+
+            <div class="allinone-pay-block">
+              <span class="allinone-label">Mode de règlement</span>
+              <div class="allinone-methods">
+                <button type="button" class="allinone-chip selected">Espèces</button>
+                <button type="button" class="allinone-chip">Wave</button>
+                <button type="button" class="allinone-chip">Orange Money</button>
+                <button type="button" class="allinone-chip">Carte</button>
+              </div>
+              <div class="allinone-tender-row">
+                <label for="b-cash">Espèces remises</label>
+                <input class="input allinone-input tnum" id="b-cash" type="text" value="15 000" />
+              </div>
+              <div class="allinone-tender-row tnum">
+                <span>Monnaie à rendre</span>
+                <strong>689 FCFA</strong>
+              </div>
+            </div>
+
+            <div class="cart-foot">
+              <div class="cart-total-row">
+                <span class="cart-total-label">Total à encaisser</span>
+                <div class="ledger-amount cart-total-value">
+                  <span>14 311</span>
+                  <span class="currency-unit">FCFA</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-accent btn-lg btn-block tnum">
+                Encaisser 14 311 FCFA
+              </button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
