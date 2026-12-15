@@ -1,5 +1,6 @@
 /* ==========================================================================
    SunuStock — Tokens CSS Casamance (Clair / Sombre / Densité / Polices)
+   Source unique de vérité : prototype HTML/CSS -> frontend/ui Tailwind @theme
    Contrastes vérifiés WCAG 2.1 AA par scripts/check-design-tokens-contrast.py
    ========================================================================== */
 
@@ -52,6 +53,7 @@
   --bg-surface: #FFFFFF;
   --bg-subtle: #EFECE4;
   --bg-muted: #E5E0D5;
+  --bg-brand: #134E4A;
 
   /* Textes */
   --text-primary: #17211E;
@@ -72,15 +74,16 @@
   --color-primary-soft-text: #0F4541;
   --focus-ring: #134E4A;
 
-  /* Accent — Ocre Latérite (#D97706 aligné PDF P12) */
+  /* Accent — Ocre Latérite (#D97706 / #B45309 aligné PDF P12) */
   --color-accent: #D97706;
   --color-accent-ink: #17211E;
   --color-accent-solid: #B45309;
+  --color-accent-solid-hover: #92400E;
   --color-accent-solid-ink: #FFFFFF;
   --color-accent-text: #9A4207;
   --color-accent-soft: #FEF3DC;
 
-  /* Sémantiques */
+  /* Sémantiques (réservées aux états réels uniquement) */
   --color-success: #166534;
   --color-success-ink: #FFFFFF;
   --color-success-soft: #E8F7EE;
@@ -100,15 +103,17 @@
   --color-info-soft: #E6F3F7;
   --color-info-text: #0C4A5B;
 
-  /* Échelle typographique */
+  /* Échelle typographique contrastée */
+  --text-hero: 2.375rem;
+  --text-total: 2.125rem;
   --text-display: 1.875rem;
   --text-h1: 1.5rem;
-  --text-h2: 1.125rem;
+  --text-kpi: 1.375rem;
+  --text-h2: 1.0625rem;
   --text-h3: 0.9375rem;
   --text-body: 0.875rem;
   --text-sm: 0.8125rem;
   --text-xs: 0.75rem;
-  --text-kpi: 1.625rem;
 
   /* Espacements grille 4px */
   --space-1: 4px;
@@ -123,7 +128,7 @@
   --space-16: 64px;
 
   /* Densité Confort par défaut */
-  --density-row-py: 12px;
+  --density-row-py: 10px;
   --density-card-p: 20px;
   --density-control-h: 40px;
   --density-gap: 16px;
@@ -136,19 +141,19 @@
   --radius-xl: 16px;
   --radius-full: 9999px;
 
-  /* Élévations subtiles */
+  /* Élévation unique maîtrisée */
   --shadow-sm: 0 1px 2px rgba(23, 33, 30, 0.05);
-  --shadow-md: 0 4px 12px -2px rgba(23, 33, 30, 0.08), 0 1px 3px rgba(23, 33, 30, 0.04);
-  --shadow-lg: 0 16px 32px -8px rgba(23, 33, 30, 0.14);
+  --shadow-md: 0 6px 18px -4px rgba(23, 33, 30, 0.09), 0 1px 3px rgba(23, 33, 30, 0.05);
+  --shadow-lg: 0 18px 36px -10px rgba(23, 33, 30, 0.16);
 
   /* Mouvements */
   --duration-fast: 100ms;
   --duration-base: 180ms;
-  --duration-slow: 260ms;
+  --duration-slow: 240ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* 3. Thème sombre (« Nuit Mangrove ») */
+/* 3. Thème sombre (« Nuit Mangrove » — vert mangrove conservé sans néon) */
 [data-theme="dark"] {
   color-scheme: dark;
 
@@ -156,6 +161,7 @@
   --bg-surface: #131E1B;
   --bg-subtle: #1A2824;
   --bg-muted: #233530;
+  --bg-brand: #0F3A36;
 
   --text-primary: #F2F0EA;
   --text-secondary: #BCC7C2;
@@ -165,17 +171,20 @@
   --border-strong: #5F7B72;
   --border-strong-subtle: #6B887E;
 
-  --color-primary: #2EC4B6;
-  --color-primary-hover: #45D4C6;
-  --color-primary-ink: #08201E;
-  --color-primary-text: #4FD6C7;
-  --color-primary-soft: #12332F;
-  --color-primary-soft-text: #7CE8DC;
-  --focus-ring: #4FD6C7;
+  /* Mangrove soutenue et fidèle en mode sombre (texte blanc > 5.7:1) */
+  --color-primary: #14635B;
+  --color-primary-hover: #18756C;
+  --color-primary-ink: #FFFFFF;
+  --color-primary-text: #65D4C7;
+  --color-primary-soft: #133632;
+  --color-primary-soft-text: #8EE9DE;
+  --focus-ring: #65D4C7;
 
+  /* Ocre Latérite lisible en mode sombre */
   --color-accent: #F09B24;
   --color-accent-ink: #1C1206;
   --color-accent-solid: #F09B24;
+  --color-accent-solid-hover: #F5AA3E;
   --color-accent-solid-ink: #1C1206;
   --color-accent-text: #F7B548;
   --color-accent-soft: #32240E;
@@ -199,16 +208,16 @@
   --color-info-soft: #122D36;
   --color-info-text: #67D1E8;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 18px 36px -8px rgba(0, 0, 0, 0.52);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 6px 18px -4px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 18px 36px -8px rgba(0, 0, 0, 0.54);
 }
 
 /* 4. Mode densité Compact sur bureau */
 [data-density="compact"] {
   --density-row-py: 6px;
   --density-card-p: 14px;
-  --density-control-h: 34px;
+  --density-control-h: 36px;
   --density-gap: 12px;
 }
 
