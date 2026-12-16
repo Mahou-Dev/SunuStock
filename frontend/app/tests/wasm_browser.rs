@@ -15,7 +15,9 @@ use sunustock_app::api::storage::{
     set_preference,
 };
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
-use sunustock_app::pages::{ForbiddenPage, LoginPage, NotFoundPage, ServerErrorPage};
+use sunustock_app::pages::{
+    DashboardPage, ForbiddenPage, LoginPage, NotFoundPage, ServerErrorPage,
+};
 use sunustock_app::routes::{UserRole, nav_entries_for_role};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
 use sunustock_shared::ProblemDetails;
@@ -1284,5 +1286,86 @@ fn lot_c_error_pages_403_404_500_render_and_actions() -> Result<(), &'static str
         .click();
     assert_eq!(retry_hits.get_untracked(), 1);
     assert_eq!(home_hits.get_untracked(), 1);
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn p16a_dashboard_renders_role_views_and_mobile_urgency_priority() -> Result<(), &'static str>
+{
+    let (_doc, host) = mount_test_host()?;
+    let (role, set_role) = signal(UserRole::StockManager);
+    let mgr_sv = StoredValue::new_local(SessionManager::new());
+
+    let user: sunustock_shared::UserDto = serde_json::from_str(
+        r#"{
+            "id": "01930000-0000-7000-8000-000000000002",
+            "full_name": "Aïssatou Badji",
+            "email": "gestionnaire@sunustock.sn",
+            "phone": "+221771001002",
+            "role": "stock_manager",
+            "is_active": true,
+            "created_at": "2026-12-01T00:00:00Z"
+        }"#,
+    )
+    .map_err(|_| "UserDto fixture invalide")?;
+
+    let handle = mount_to(host.0.clone(), move || {
+        let user_clone = user.clone();
+        view! {
+            <ToastProvider>
+                {move || {
+                    let cur_role = role.get();
+                    view! {
+                        <DashboardPage
+                            session_sv=mgr_sv
+                            user=user_clone.clone()
+                            role=cur_role
+                            warehouses=Vec::new()
+                            warehouses_loading=false
+                            warehouses_error=None
+                            active_warehouse=String::from("all")
+                            on_refresh_warehouses=Callback::new(|()| {})
+                            on_alerts_count_change=Callback::new(|_| {})
+                            on_navigate=Callback::new(|_| {})
+                        />
+                    }
+                }}
+            </ToastProvider>
+        }
+    });
+    flush_effects().await;
+
+    let grid = query_one(&host.0, ".ui-dashboard-hero-grid")?;
+    assert_eq!(
+        grid.get_attribute("data-priority-urgencies-mobile")
+            .as_deref(),
+        Some("true")
+    );
+    let _export = query_one(&host.0, "[data-testid='btn-export-inventory']")?;
+    let _movements = query_one(&host.0, "[data-testid='dashboard-movements-block']")?;
+
+    set_role.set(UserRole::Seller);
+    flush_effects().await;
+    let seller_grid = query_one(&host.0, ".ui-dashboard-hero-grid")?;
+    assert_eq!(
+        seller_grid
+            .get_attribute("data-priority-urgencies-mobile")
+            .as_deref(),
+        Some("false")
+    );
+    assert!(
+        host.0
+            .query_selector("[data-testid='btn-export-inventory']")
+            .map_err(|_| "query export")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("[data-testid='dashboard-movements-block']")
+            .map_err(|_| "query movements")?
+            .is_none()
+    );
+    drop(handle);
+    flush_effects().await;
     Ok(())
 }

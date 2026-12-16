@@ -75,6 +75,7 @@ struct AuthenticatedStateSignals {
     warehouses_error: RwSignal<Option<String>>,
     warehouses_server_error: RwSignal<bool>,
     active_warehouse: RwSignal<String>,
+    unread_alerts: RwSignal<u32>,
     loaded_for_user: RwSignal<Option<String>>,
     pwd_dialog_open: RwSignal<bool>,
 }
@@ -87,6 +88,7 @@ impl AuthenticatedStateSignals {
             warehouses_error: RwSignal::new(None),
             warehouses_server_error: RwSignal::new(false),
             active_warehouse: RwSignal::new(String::from("all")),
+            unread_alerts: RwSignal::new(0),
             loaded_for_user: RwSignal::new(None),
             pwd_dialog_open: RwSignal::new(false),
         }
@@ -98,6 +100,7 @@ impl AuthenticatedStateSignals {
         self.warehouses_error.set(None);
         self.warehouses_server_error.set(false);
         self.active_warehouse.set(String::from("all"));
+        self.unread_alerts.set(0);
         self.loaded_for_user.set(None);
         self.pwd_dialog_open.set(false);
     }
@@ -167,7 +170,9 @@ fn AuthenticatedAppShell(
     }
 
     let nav_items = Signal::derive(move || {
-        role_opt.map_or_else(Vec::new, |role| nav_entries_for_role(role, 0))
+        role_opt.map_or_else(Vec::new, |role| {
+            nav_entries_for_role(role, signals.unread_alerts.get())
+        })
     });
     let warehouse_choices = Signal::derive(move || {
         role_opt.map_or_else(Vec::<WarehouseChoice>::new, |role| {
@@ -200,7 +205,7 @@ fn AuthenticatedAppShell(
             warehouses=warehouse_choices
             active_warehouse=signals.active_warehouse.read_only()
             on_warehouse_change=Callback::new(move |id| signals.active_warehouse.set(id))
-            unread_alerts=Signal::stored(0_u32)
+            unread_alerts=signals.unread_alerts.read_only()
             on_open_alerts=Callback::new(move |()| navigate.run(String::from("/alerts")))
             user_display_name=Signal::stored(user_name)
             user_role_label=Signal::stored(role_label)
@@ -239,6 +244,7 @@ fn AuthenticatedAppShell(
                         };
                         view! {
                             <WorkspaceRouteView
+                                session_sv=session_sv
                                 route=route
                                 user=user_for_view.clone()
                                 role=role
@@ -247,6 +253,7 @@ fn AuthenticatedAppShell(
                                 warehouses_error=signals.warehouses_error.read_only()
                                 active_warehouse=signals.active_warehouse.read_only()
                                 on_refresh_warehouses=on_refresh_warehouses
+                                on_alerts_count_change=Callback::new(move |n| signals.unread_alerts.set(n))
                                 on_navigate=navigate
                             />
                         }

@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: sunustock
           POSTGRES_PASSWORD: sunustock_ci_password
@@ -93,7 +93,7 @@ jobs:
           --health-timeout=3s
           --health-retries=10
       mailpit:
-        image: axllent/mailpit:latest
+        image: ghcr.io/axllent/mailpit:latest
         env:
           MP_SMTP_BIND_ADDR: 0.0.0.0:1025
           MP_UI_BIND_ADDR: 0.0.0.0:8025
@@ -183,7 +183,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: mirror.gcr.io/library/postgres:16-alpine
         env:
           POSTGRES_USER: sunustock
           POSTGRES_PASSWORD: sunustock_ci_password

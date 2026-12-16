@@ -1,4 +1,4 @@
-# Performance & Budget Frontend WASM (`Lots A, B & C`)
+# Performance & Budget Frontend WASM (`Lots A, B, C & P16A`)
 
 Ce document consigne les mesures réelles du bundle client `SunuStock` (`frontend/app`, cible `wasm32-unknown-unknown`, profil `release`).
 
@@ -24,20 +24,22 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 | **B2a Projection (B1 + `Dialog`, `Drawer`, `Toast`, `Tooltip` liés)** via build `--features design-system` *(hors prod)* | `600 686 o` (`586.6 KiB`) | `245 536 o` (`239.8 KiB`) | `197 403 o` (`192.8 KiB`) | `68.5 %` (`48.0 %` du plafond `500 KiB`) | Historique |
 | **B2b Projection (B1 + B2a + `KpiCard`, `LineAreaChart`, `DataTable` liés)** via build `--features design-system` *(hors prod)* | `757 281 o` (`739.5 KiB`) | `311 805 o` (`304.5 KiB`) | `246 718 o` (`240.9 KiB`) | `87.0 %` (`60.9 %` du plafond `500 KiB`) | Historique |
 | **B2c Projection (B1 + B2a + B2b + `AppShell` liés)** via build `--features design-system` *(hors prod)* | `875 602 o` (`855.1 KiB`) | `356 949 o` (`348.6 KiB`) | `279 731 o` (`273.2 KiB`) | `99.6 %` (`69.7 %` du plafond `500 KiB`) | Historique |
-| **Lot C Production (`sunustock-app` complet : `LoginPage`, `ChangePasswordDialog`, `AppShell`, `WorkspaceRouteView`, pages `403`/`404`/`500`, routeur History zéro dépendance)** | **`631 148 o` (`616.4 KiB`)** | **`256 554 o` (`250.5 KiB`)** | **`206 292 o` (`201.5 KiB`)** | **`71.6 %`** (`50.1 %` du plafond `500 KiB`) | **Baseline `wasm-budget.json`** |
+| **Lot C Production (`sunustock-app` complet : `LoginPage`, `ChangePasswordDialog`, `AppShell`, `WorkspaceRouteView`, pages `403`/`404`/`500`, routeur History zéro dépendance)** | `631 148 o` (`616.4 KiB`) | `256 554 o` (`250.5 KiB`) | `206 292 o` (`201.5 KiB`) | `71.6 %` (`50.1 %` du plafond `500 KiB`) | Historique |
+| **P16A initial (avant démonomorphisation `ApiClient`)** | `944 051 o` (`921.9 KiB`) | `381 277 o` (`372.3 KiB`) | `299 026 o` (`292.0 KiB`) | `106.4 %` (`74.5 %` du plafond `500 KiB`) | Mesure intermédiaire |
+| **P16A Production (`DashboardPage` connecté : `KpiCard`, `LineAreaChart`, `DataTable`, `Tabs`, `Dialog` export PDF/XLSX, `ApiClient` non-générique)** | **`922 051 o` (`900.4 KiB`)** | **`374 261 o` (`365.5 KiB`)** | **`295 464 o` (`288.5 KiB`)** | **`104.4 %`** (`73.1 %` du plafond `500 KiB`) | **Baseline `wasm-budget.json`** |
 
-> **Décision routeur & budget au Lot C :** le routeur SPA (`frontend/app/src/router.rs`) s'appuie directement sur `web_sys::History` + `popstate` sans dépendance externe (`leptos_router` non ajouté), ce qui évite tout surcoût de graphe de routes en WASM. Le build de production du Lot C reste à **`250.5 KiB` en `gzip -9`** (`101 846 o` sous la cible `350 KiB`), et la baseline de `frontend/wasm-budget.json` a été réévaluée en conséquence dans cette PR.
+> **Décision routeur & budget au Lot P16A :** le branchement des composants analytiques (`KpiCard`, `LineAreaChart`, `DataTable`, `Tabs`, `Dialog`) et de 5 désérialiseurs DTO `sunustock-shared` a porté le `.wasm` initial à `381 277 o` (`gzip-9`). La démonomorphisation du cœur HTTP (`send_text_with_401_retry` / `send_text_once` non génériques dans `frontend/app/src/api/client.rs`) a réduit le binaire de **`22 000 o` bruts** (`-7 016 o` `gzip-9`), amenant le binaire à **`288.5 KiB` en `brotli-11`** (servi en compression native par `sunustock-api`, sous la cible `350 KiB`) et **`365.5 KiB` en `gzip-9`** (à `73.1 %` du plafond dur CI `500 KiB` défini par `FE6`). La baseline de `frontend/wasm-budget.json` a été réévaluée en conséquence dans cette PR.
 
-### Détail des artefacts de production (`frontend/dist/` — Lot C)
+### Détail des artefacts de production (`frontend/dist/` — P16A)
 
 | Artefact | Rôle / Cache (`ADR-0007`) | Brut | `gzip -9` | `brotli q=11` |
 |---|---|---:|---:|---:|
-| `sunustock-app-bbe06e5b53c719d2_bg.wasm` | Logique applicative WASM (`immutable`) | `631 148 o` | `256 554 o` | `206 292 o` |
-| `sunustock-app-6450b8d1170f3da3.js` | Glue JS générée par `wasm-bindgen 0.2.130` (`immutable`) | `26 696 o` | `6 849 o` | `5 885 o` |
-| `app-1b9afd857edbb212.css` | `tokens.css` + Tailwind CSS v4 + `ui.css` + `app.css` minifiés (`immutable`) | `60 330 o` | `11 107 o` | `9 824 o` |
-| `index.html` | Document d'entrée (`no-cache, must-revalidate`) | `1 090 o` | `714 o` | `592 o` |
+| `sunustock-app-3bddf80a51da2ade_bg.wasm` | Logique applicative WASM (`immutable`) | `922 051 o` | `374 261 o` | `295 464 o` |
+| `sunustock-app-21ad1e39318d9b02.js` | Glue JS générée par `wasm-bindgen 0.2.130` (`immutable`) | `28 704 o` | `7 345 o` | `6 312 o` |
+| `app-61d68c61df9ada0f.css` | `tokens.css` + Tailwind CSS v4 + `ui.css` + `app.css` minifiés (`immutable`) | `62 070 o` | `11 328 o` | `9 994 o` |
+| `index.html` | Document d'entrée (`no-cache, must-revalidate`) | `1 090 o` | `713 o` | `589 o` |
 | `theme-init.js` | Pré-application thème sans `'unsafe-inline'` (`max-age=86400`) | `827 o` | `433 o` | `342 o` |
-| `boot-5eb3e68124177280.js` | Amorçage externalisé SHA-384 (`immutable`) | `252 o` | `213 o` | `179 o` |
+| `boot-6b67690a0c455e74.js` | Amorçage externalisé SHA-384 (`immutable`) | `252 o` | `210 o` | `179 o` |
 
 ### Mesures réseau 3G simulé (`/login` — Lot C)
 
