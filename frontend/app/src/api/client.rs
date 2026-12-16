@@ -13,8 +13,9 @@ use std::rc::Rc;
 #[cfg(target_arch = "wasm32")]
 use sunustock_shared::ProblemDetails;
 use sunustock_shared::{
-    AlertDto, AlertListResponse, AnalyticsSummaryResponse, AuthTokensResponse, HealthResponse,
-    LoginRequest, MeResponse, PurchaseOrderListResponse, SalesAnalyticsResponse,
+    AlertDto, AlertListResponse, AnalyticsSummaryResponse, AuthTokensResponse,
+    CategoryTreeResponse, CreateSaleRequest, HealthResponse, LoginRequest, MeResponse, ProductDto,
+    ProductListResponse, PurchaseOrderListResponse, SaleDto, SalesAnalyticsResponse,
     StockMovementListResponse, WarehouseListResponse,
 };
 
@@ -279,6 +280,7 @@ impl ApiClient {
     pub async fn list_alerts(
         &self,
         status: Option<&str>,
+        alert_type: Option<&str>,
         warehouse_id: Option<&str>,
         limit: u32,
         signal: Option<CancelSignal>,
@@ -288,11 +290,78 @@ impl ApiClient {
             route.push_str("&status=");
             route.push_str(st);
         }
+        if let Some(at) = alert_type {
+            route.push_str("&alert_type=");
+            route.push_str(at);
+        }
         if let Some(wh) = warehouse_id {
             route.push_str("&warehouse_id=");
             route.push_str(wh);
         }
         self.get_authenticated(&route, signal).await
+    }
+
+    /// Arbre des catégories du catalogue (`GET /api/v1/categories`).
+    pub async fn list_categories(
+        &self,
+        signal: Option<CancelSignal>,
+    ) -> Result<CategoryTreeResponse, ApiClientError> {
+        self.get_authenticated("/categories", signal).await
+    }
+
+    /// Recherche paginée des produits actifs (`GET /api/v1/products`).
+    pub async fn list_products(
+        &self,
+        query: Option<&str>,
+        category_id: Option<&str>,
+        warehouse_id: Option<&str>,
+        limit: u32,
+        cursor: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductListResponse, ApiClientError> {
+        let mut route = format!("/products?limit={limit}&archived=false");
+        if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&q=");
+            route.push_str(&percent_encode_component(q));
+        }
+        if let Some(cat) = category_id.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&category_id=");
+            route.push_str(cat);
+        }
+        if let Some(cur) = cursor.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&cursor=");
+            route.push_str(&percent_encode_component(cur));
+        }
+        let route = append_warehouse_query(&route, warehouse_id);
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Recherche instantanée par code-barres EAN-13 (`GET /api/v1/products/by-barcode/{code}`).
+    pub async fn get_product_by_barcode(
+        &self,
+        code: &str,
+        warehouse_id: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductDto, ApiClientError> {
+        let encoded = percent_encode_component(code.trim());
+        let route =
+            append_warehouse_query(&format!("/products/by-barcode/{encoded}"), warehouse_id);
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Enregistre une vente comptoir FEFO avec `Idempotency-Key` explicite (`POST /api/v1/stock/sales`).
+    pub async fn create_sale(
+        &self,
+        payload: &CreateSaleRequest,
+        idempotency_key: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<SaleDto, ApiClientError> {
+        let mut opts = RequestOptions::authenticated();
+        opts.idempotency_key = Some(idempotency_key.to_owned());
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        self.post_json("/stock/sales", payload, opts).await
     }
 
     /// Acquitte une alerte ouverte (`POST /api/v1/alerts/{id}/acknowledge`).
@@ -659,6 +728,21 @@ fn parse_json_response<R: DeserializeOwned>(text: &str) -> Result<R, ApiClientEr
     serde_json::from_str::<R>(text).map_err(|err| ApiClientError::Deserialization(err.to_string()))
 }
 
+/// Encode un segment d'URL ou paramètre de requête selon RFC 3986 (sans dépendance externe).
+#[must_use]
+pub fn percent_encode_component(raw: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
 enum HttpAction {
     Get,
     PostNoBody,
@@ -893,5 +977,18 @@ mod tests {
         assert!(matches!(res_auth, Ok(Err(ApiClientError::Unauthorized(_)))));
         assert_eq!(exec_calls.get(), 1);
         assert_eq!(refresh_calls.get(), 0);
+    }
+
+    #[test]
+    fn percent_encodes_spaces_accents_and_reserved_chars() {
+        assert_eq!(
+            percent_encode_component("ciment 32,5+fer&co"),
+            "ciment%2032%2C5%2Bfer%26co"
+        );
+        assert_eq!(
+            percent_encode_component("béton/4006381333931"),
+            "b%C3%A9ton%2F4006381333931"
+        );
+        assert_eq!(percent_encode_component("ABC-123_z.~"), "ABC-123_z.~");
     }
 }

@@ -19,6 +19,7 @@ serde_json.workspace = true
 sunustock-shared.workspace = true
 sunustock-ui.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 gloo-net.workspace = true

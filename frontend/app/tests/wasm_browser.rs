@@ -15,8 +15,9 @@ use sunustock_app::api::storage::{
     set_preference,
 };
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
+use sunustock_app::pages::pos::{PosPaymentMethod, discount_presets_for_role};
 use sunustock_app::pages::{
-    DashboardPage, ForbiddenPage, LoginPage, NotFoundPage, ServerErrorPage,
+    DashboardPage, ForbiddenPage, LoginPage, NotFoundPage, PosPage, ServerErrorPage,
 };
 use sunustock_app::routes::{UserRole, nav_entries_for_role};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
@@ -1365,6 +1366,79 @@ async fn p16a_dashboard_renders_role_views_and_mobile_urgency_priority() -> Resu
             .map_err(|_| "query movements")?
             .is_none()
     );
+    drop(handle);
+    flush_effects().await;
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn p16b_pos_renders_workspace_payment_options_and_seller_discount_cap()
+-> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let mgr_sv = StoredValue::new_local(SessionManager::new());
+
+    let wh: sunustock_shared::WarehouseDto = serde_json::from_str(
+        r#"{
+            "id": "01930000-0000-7000-8100-000000000002",
+            "code": "BTQ-ESC",
+            "name": "Boutique Escale",
+            "warehouse_type": "main_store",
+            "address": "Ziguinchor",
+            "is_active": true
+        }"#,
+    )
+    .map_err(|_| "WarehouseDto fixture invalide")?;
+
+    let handle = mount_to(host.0.clone(), move || {
+        view! {
+            <ToastProvider>
+                <PosPage
+                    session_sv=mgr_sv
+                    role=UserRole::Seller
+                    warehouses=vec![wh.clone()]
+                    warehouses_loading=false
+                    active_warehouse=String::from("all")
+                    on_alerts_count_change=Callback::new(|_| {})
+                />
+            </ToastProvider>
+        }
+    });
+    flush_effects().await;
+
+    let _root = query_one(&host.0, "[data-testid='pos-page']")?;
+    let wh_bar = query_one(&host.0, "[data-testid='pos-warehouse-bar']")?;
+    assert!(
+        wh_bar
+            .text_content()
+            .unwrap_or_default()
+            .contains("Boutique Escale")
+    );
+    let _tab_cat = query_one(&host.0, "[data-testid='pos-mobile-tab-catalog']")?;
+    let _tab_cart = query_one(&host.0, "[data-testid='pos-mobile-tab-cart']")?;
+    let _search = query_one(&host.0, "#pos-search")?;
+    let _cat_all = query_one(&host.0, "[data-testid='pos-cat-all']")?;
+    let _empty = query_one(&host.0, "[data-testid='pos-cart-empty']")?;
+
+    assert!(
+        host.0
+            .query_selector("#client-phone")
+            .map_err(|_| "query client phone")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("[data-pay='card']")
+            .map_err(|_| "query card")?
+            .is_none()
+    );
+
+    assert_eq!(PosPaymentMethod::ALL.len(), 3);
+    assert!(
+        discount_presets_for_role(UserRole::Seller)
+            .iter()
+            .all(|(bps, _)| *bps <= 1_000)
+    );
+
     drop(handle);
     flush_effects().await;
     Ok(())
