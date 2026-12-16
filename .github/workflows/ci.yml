@@ -176,30 +176,108 @@ jobs:
           test "$SIZE_BYTES" -lt 52428800
 
   # ----------------------------------------------------------------------------
-  # Job réservé au futur frontend Leptos / WASM (à activer dès l'init frontend/)
+  # Job Frontend Leptos / WASM (Lot A : lints, wasm-bindgen-test, budget, E2E)
   # ----------------------------------------------------------------------------
-  # frontend-build:
-  #   name: Frontend Leptos (trunk build)
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - name: Checkout repository
-  #       uses: actions/checkout@v7
-  #
-  #     - name: Install Rust toolchain (wasm32)
-  #       uses: dtolnay/rust-toolchain@stable
-  #       with:
-  #         targets: wasm32-unknown-unknown
-  #
-  #     - name: Cache Cargo dependencies
-  #       uses: Swatinem/rust-cache@v2
-  #       with:
-  #         workspaces: "frontend -> target"
-  #
-  #     - name: Install Trunk
-  #       uses: taiki-e/install-action@v2
-  #       with:
-  #         tool: trunk
-  #
-  #     - name: Build WASM bundle
-  #       working-directory: frontend
-  #       run: trunk build --release
+  frontend:
+    name: Frontend Leptos WASM & E2E
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sunustock
+          POSTGRES_PASSWORD: sunustock_ci_password
+          POSTGRES_DB: sunustock_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U sunustock -d sunustock_test"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgres://sunustock:sunustock_ci_password@127.0.0.1:5432/sunustock_test
+      JWT_SECRET: sunustock_ci_jwt_secret_key_at_least_32_characters
+      SQLX_OFFLINE: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Rust toolchain (wasm32)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies (root + frontend)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            frontend
+
+      - name: Install Trunk, cargo-deny, cargo-audit & sqlx-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk,cargo-deny,cargo-audit,sqlx-cli
+
+      - name: Check frontend formatting
+        run: cargo fmt --manifest-path frontend/Cargo.toml --all -- --check
+
+      - name: Clippy wasm32 (-D warnings)
+        run: |
+          cargo clippy --manifest-path frontend/Cargo.toml --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo clippy --manifest-path frontend/Cargo.toml --features sunustock-app/design-system --target wasm32-unknown-unknown --all-targets -- -D warnings
+
+      - name: Run frontend host unit tests
+        run: cargo test --manifest-path frontend/Cargo.toml
+
+      - name: Verify zero inline style= attributes & check WCAG contrast
+        run: |
+          python3 scripts/check-frontend-inline-styles.py
+          python3 scripts/check-design-tokens-contrast.py
+
+      - name: Security audit frontend (cargo-deny & cargo-audit)
+        run: |
+          cargo deny --manifest-path frontend/Cargo.toml check
+          cargo audit --file frontend/Cargo.lock --deny warnings --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2024-0436
+
+      - name: Run wasm-bindgen-test in headless Chrome (matched to Cargo.lock)
+        run: |
+          WB_VER=$(python3 -c 'import tomllib; lock = tomllib.load(open("frontend/Cargo.lock", "rb")); print(next(p["version"] for p in lock["package"] if p["name"] == "wasm-bindgen"))')
+          echo "Installing wasm-bindgen-cli==${WB_VER} matching frontend/Cargo.lock"
+          if [ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen ${WB_VER}" ]; then
+            cargo install wasm-bindgen-cli --version "=${WB_VER}" --locked
+          fi
+          unset GECKODRIVER GECKODRIVER_REMOTE SAFARIDRIVER SAFARIDRIVER_REMOTE
+          if [ -n "${CHROMEWEBDRIVER:-}" ] && [ -x "${CHROMEWEBDRIVER}/chromedriver" ]; then
+            export CHROMEDRIVER="${CHROMEWEBDRIVER}/chromedriver"
+          else
+            export CHROMEDRIVER="$(command -v chromedriver)"
+          fi
+          if [ -z "${CHROMEDRIVER:-}" ] || [ ! -x "${CHROMEDRIVER}" ]; then
+            echo "ERROR: chromedriver executable not found" >&2
+            exit 1
+          fi
+          echo "Using CHROMEDRIVER=${CHROMEDRIVER}"
+          "${CHROMEDRIVER}" --version
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="wasm-bindgen-test-runner" \
+            WASM_BINDGEN_TEST_TIMEOUT=60 \
+            cargo test --manifest-path frontend/Cargo.toml -p sunustock-app --test wasm_browser --target wasm32-unknown-unknown
+
+      - name: Verify deterministic Trunk release build & compressed WASM budget
+        run: |
+          bash scripts/check-trunk-determinism.sh
+          python3 scripts/check-wasm-budget.py
+
+      - name: Run Lot A Playwright E2E suite against PostgreSQL & sunustock-api
+        run: |
+          sqlx migrate run
+          npm --prefix frontend/e2e ci --no-fund --no-audit
+          node --input-type=module -e 'import fs from "node:fs"; import pg from "./frontend/e2e/node_modules/pg/lib/index.js"; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query(fs.readFileSync("scripts/seed.sql", "utf8")); await c.end();'
+          cargo build --bin sunustock-api
+          node frontend/e2e/run-lot-a-e2e.mjs

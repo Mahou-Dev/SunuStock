@@ -12,7 +12,7 @@ Ce dossier constitue une **étude visuelle privée** destinée à guider la pass
 
 - **Dossier :** [`polaris/`](./polaris/) (10 captures — voir [`INDEX.md`](./INDEX.md#1-polaris-shopify--polaris-10-captures))
 - **Je retiens (à valider) :** En-têtes de tableaux sobres en casse phrase (sans majuscules criardes), alignement strict à droite des quantités et prix tabulaires, bandeau de métriques unifié séparé par de fins traits verticaux `1 px` plutôt que plusieurs cartes isolées, champ de recherche intégré à l'en-tête du tableau sur les pages de listes, et distinction explicite entre liste vide initiale et recherche filtrée sans résultat (`polaris/01`, `02`, `06`, `08`).
-- **Je refuse (à valider) :** Les badges vert fluo sur les produits sains (`Active`), les miniatures photo carrées inutiles en quincaillerie/3G, le jargon e-commerce (`Draft`, canaux en ligne), les boutons noirs `#1A1A1A` et les illustrations ludiques type puzzle.
+- **Je refuse (à valider) :** Les badges vert fluo sur les produits sains (`Active`), les miniatures photo sur les tuiles de la caisse *(petite vignette acceptée sur la fiche et la liste du catalogue)*, le jargon e-commerce (`Draft`, canaux en ligne), les boutons noirs `#1A1A1A` et les illustrations ludiques type puzzle.
 
 ---
 
@@ -28,7 +28,7 @@ Ce dossier constitue une **étude visuelle privée** destinée à guider la pass
 
 - **Dossier :** [`square/`](./square/) (7 captures — voir [`INDEX.md`](./INDEX.md#3-square-pos--square-7-captures))
 - **Je retiens (à valider) :** Espace caisse immédiat à 2 colonnes sans préambule administratif, gros bouton primaire affichant directement le montant à encaisser (`Charge $244.19`), bascule vers un écran/volet d'encaissement fort contraste séparé de l'édition du panier, commandes tactiles `− / +` et pavés numériques `>= 48 px`, et structure lisible du récapitulatif et du reçu (`square/01`, `02`, `05`, `06`, `07`).
-- **Je refuse (à valider) :** Les vignettes photo sur les tuiles articles, l'empilement de remises automatiques, pourboires et surcharges carte hors périmètre sénégalais, les modes restauration/beauté et le bleu vif Square (`#006AFF`).
+- **Je refuse (à valider) :** Les vignettes photo dans les tuiles de la caisse *(petite vignette acceptée uniquement sur la fiche et la liste du catalogue)*, l'empilement de remises automatiques, pourboires et surcharges carte hors périmètre sénégalais, les modes restauration/beauté et le bleu vif Square (`#006AFF`).
 
 ---
 

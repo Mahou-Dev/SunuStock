@@ -12,7 +12,7 @@ Avant de figer le raffinement du prototype (`docs/design/prototype/`), **deux ar
   - À droite sur bureau, et immédiatement sous le CA du jour sur mobile `360 px`, le rail `À traiter maintenant` (3 urgences actionnables sans sous-boîtes).
 - **Variante B (écartée, archivée) — « Onglets-métriques pilotes du graphique »** ([dashboard-kpi-variant-b.html](./dashboard-kpi-variant-b.html), captures [dashboard-kpi-b-1440.png](./screenshots/dashboard-kpi-b-1440.png) & [dashboard-kpi-b-360.png](./screenshots/dashboard-kpi-b-360.png)) :
   - Bandeau de 3 onglets horizontaux cliquables (`Ventes du jour`, `Stock disponible`, `Marge estimée`) soudés au-dessus du graphique principal ; le bloc `À traiter maintenant` passe sous le panneau graphique.
-- **Variante C (contestation sérieuse — à arbitrer face à A) — « Urgences en héros + CA secondaire »** ([dashboard-kpi-variant-c.html](./dashboard-kpi-variant-c.html), captures [dashboard-kpi-c-1440.png](./screenshots/dashboard-kpi-c-1440.png) & [dashboard-kpi-c-360.png](./screenshots/dashboard-kpi-c-360.png)) :
+- **Variante C (contestation archivée — supplantée par Variante A + règle mobile Gestionnaire) — « Urgences en héros + CA secondaire »** ([dashboard-kpi-variant-c.html](./dashboard-kpi-variant-c.html), captures [dashboard-kpi-c-1440.png](./screenshots/dashboard-kpi-c-1440.png) & [dashboard-kpi-c-360.png](./screenshots/dashboard-kpi-c-360.png)) :
   - Inverse la hiérarchie de A : **`3 actions prioritaires`** (`38 px`) et la liste actionnable complète occupent la zone héros (haut mobile + colonne principale desktop `1,45fr`), tandis que `Ventes du jour` (`22 px`), `Stock disponible` et `Marge 30 j` passent dans une bande secondaire subordonnée à droite.
 
 ### Comparatifs disponibles
@@ -31,7 +31,7 @@ Avant de figer le raffinement du prototype (`docs/design/prototype/`), **deux ar
 | **8. Identité** | **4,5/5** — Typo Grand-Livre FCFA affirmée, sans effet gabarit KPI symétrique. | **3/5** — Rappelle davantage une rangée classique de 3 boîtes de métriques alignées. |
 | **Fidélité Stripe & Polaris** | Reprend l'unique grand chiffre dominant (`stripe/04`) + les sous-métriques séparées par filets (`polaris/08`), sans copier de grille de cartes. | Reprend les onglets de courbe (`stripe/01`), mais échoue pour un outil stock où l'urgence prime sur la comparaison analytique multi-séries. |
 
-- **Statut :** Variante B définitivement écartée ; **arbitrage final ouvert entre Variante A et Variante C** (voir [dashboard-variant-c-vs-a.md](./dashboard-variant-c-vs-a.md)).
+- **Statut :** **Variante A retenue ; Variantes B et C définitivement archivées** (voir [dashboard-variant-c-vs-a.md](./dashboard-variant-c-vs-a.md)). En Lot C, un simple changement d'ordre CSS sur mobile (`< 768 px`) remonte « À traiter maintenant » avant « Ventes du jour » pour le Gestionnaire uniquement, et le bloc se réduit à la ligne calme « Rien à traiter » en l'absence d'urgence.
 
 ---
 

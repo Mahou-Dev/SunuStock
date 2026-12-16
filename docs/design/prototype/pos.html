@@ -300,7 +300,6 @@
             <button type="button" class="pay-option selected" data-pay="Espèces">Espèces</button>
             <button type="button" class="pay-option" data-pay="Wave">Wave</button>
             <button type="button" class="pay-option" data-pay="Orange Money">Orange Money</button>
-            <button type="button" class="pay-option" data-pay="Carte">Carte</button>
           </div>
         </div>
 
@@ -317,13 +316,12 @@
           </div>
         </div>
 
-        <div class="tender-box" id="mobile-pay-box" hidden>
-          <label class="field-label" for="client-phone">Numéro client (<span id="momo-provider">Wave</span>)</label>
-          <input class="input tnum" id="client-phone" type="tel" inputmode="tel" placeholder="+221 77 412 88 90" />
+        <div class="recorded-pay-note" id="recorded-pay-note" hidden>
+          Mode enregistré en caisse uniquement : vérifiez la réception sur le téléphone boutique avant de valider (aucun appel passerelle).
         </div>
 
         <button type="button" class="btn btn-accent btn-xl btn-block tnum" id="btn-confirm-pay">
-          Confirmer 14 311 FCFA
+          Enregistrer 14 311 FCFA
         </button>
       </div>
 
@@ -332,7 +330,7 @@
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
         </div>
         <div>
-          <h2 class="confirm-title">Encaissement validé</h2>
+          <h2 class="confirm-title" id="confirm-title">Vente enregistrée · Espèces</h2>
           <div class="ledger-amount sheet-amount-value">
             <span id="confirm-total">14 311</span>
             <span class="currency-unit">FCFA</span>
@@ -340,7 +338,7 @@
         </div>
         <div class="confirm-details tnum">
           <div class="confirm-detail-line">
-            <span>Moyen de paiement</span>
+            <span>Mode enregistré</span>
             <strong id="confirm-method">Espèces</strong>
           </div>
           <div class="confirm-detail-line" id="confirm-change-line">
@@ -470,7 +468,7 @@
         var total = computeTotals().total;
         document.getElementById("sheet-total").textContent = fmt(total);
         document.getElementById("confirm-total").textContent = fmt(total);
-        document.getElementById("btn-confirm-pay").textContent = "Confirmer " + fmt(total) + " FCFA";
+        document.getElementById("btn-confirm-pay").textContent = "Enregistrer " + fmt(total) + " FCFA";
         var paid = exactMode ? total : cashTendered;
         var change = Math.max(0, paid - total);
         document.getElementById("change-due").textContent = fmt(change) + " FCFA";
@@ -570,7 +568,17 @@
       var stepPay = document.getElementById("step-pay");
       var stepConfirm = document.getElementById("step-confirm");
       var cashBox = document.getElementById("cash-box");
-      var momoBox = document.getElementById("mobile-pay-box");
+      var recordedPayNote = document.getElementById("recorded-pay-note");
+
+      function selectPayMethod(method) {
+        selectedPay = method;
+        document.querySelectorAll(".pay-option").forEach(function (b) {
+          b.classList.toggle("selected", b.getAttribute("data-pay") === method);
+        });
+        var isCash = selectedPay === "Espèces";
+        cashBox.hidden = !isCash;
+        recordedPayNote.hidden = isCash;
+      }
 
       function openCheckoutModal() {
         if (cart.length === 0) return;
@@ -586,13 +594,7 @@
 
       document.querySelectorAll(".pay-option").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          selectedPay = btn.getAttribute("data-pay");
-          document.querySelectorAll(".pay-option").forEach(function (b) { b.classList.toggle("selected", b === btn); });
-          var isCash = selectedPay === "Espèces";
-          var isMomo = selectedPay === "Wave" || selectedPay === "Orange Money";
-          cashBox.hidden = !isCash;
-          momoBox.hidden = !isMomo;
-          if (isMomo) document.getElementById("momo-provider").textContent = selectedPay;
+          selectPayMethod(btn.getAttribute("data-pay"));
         });
       });
 
@@ -611,7 +613,11 @@
       });
 
       function showConfirmation() {
-        document.getElementById("confirm-method").textContent = selectedPay;
+        document.getElementById("confirm-title").textContent = "Vente enregistrée · " + selectedPay;
+        document.getElementById("confirm-method").textContent =
+          selectedPay === "Espèces"
+            ? "Espèces"
+            : selectedPay + " (enregistré, non vérifié automatiquement)";
         document.getElementById("confirm-change-line").hidden = selectedPay !== "Espèces";
         stepPay.hidden = true;
         stepConfirm.hidden = false;
@@ -626,7 +632,12 @@
       });
 
       renderCart();
-      var demo = new URLSearchParams(window.location.search).get("demo");
+      var params = new URLSearchParams(window.location.search);
+      var demoPay = params.get("pay");
+      if (demoPay === "Espèces" || demoPay === "Wave" || demoPay === "Orange Money") {
+        selectPayMethod(demoPay);
+      }
+      var demo = params.get("demo");
       if (demo === "checkout") {
         openCheckoutModal();
       } else if (demo === "confirm") {

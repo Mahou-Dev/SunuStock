@@ -122,7 +122,7 @@
         </div>
 
         <!-- Surface haute unifiée (Variante A retenue : Chiffre dominant + Rail urgences + Bande secondaire) -->
-        <section class="surface-panel dash-hero-grid" aria-label="Chiffres clés et urgences du jour">
+        <section class="surface-panel dash-hero-grid" id="hero-grid" data-role="admin" aria-label="Chiffres clés et urgences du jour">
           <div class="hero-sales">
             <span class="hero-eyebrow">Ventes du jour</span>
             <div class="ledger-amount hero-figure">
@@ -156,9 +156,13 @@
           <div class="hero-actions" id="alertes">
             <div class="rail-head">
               <h2 class="rail-title">À traiter maintenant</h2>
-              <span class="rail-count">3 actions</span>
+              <span class="rail-count" id="rail-count">3 actions</span>
             </div>
-            <ul class="urgency-list">
+            <p class="urgency-empty-line" id="urgency-empty" hidden>
+              <span class="urgency-empty-dot" aria-hidden="true"></span>
+              <span>Rien à traiter</span>
+            </p>
+            <ul class="urgency-list" id="urgency-list">
               <li class="urgency-row">
                 <div class="urgency-main">
                   <div class="urgency-top">
@@ -196,51 +200,55 @@
         <section class="surface-panel panel-section" aria-label="Courbe des ventes sur 7 jours">
           <div class="panel-header-row">
             <h2 class="panel-title">Les ventes gagnent +14 % cette semaine, avec un pic samedi à 1 412 800 FCFA</h2>
-            <span class="panel-meta">8 – 14 déc. · Comparé à la semaine précédente</span>
+            <span class="panel-meta">Mar 8 – Lun 14 déc. · Comparé à la semaine précédente</span>
+          </div>
+          <div class="chart-mobile-legend" aria-hidden="true">
+            <span class="chart-mobile-item chart-mobile-curr">Cette sem. · 1,28 M</span>
+            <span class="chart-mobile-item chart-mobile-prev">Sem. préc. · 1,02 M</span>
           </div>
           <svg
             class="chart-svg"
-            viewBox="0 0 760 156"
+            viewBox="0 0 880 176"
             role="img"
-            aria-label="Courbe des ventes journalières du 8 au 14 décembre comparée à la semaine précédente"
+            aria-label="Courbe des ventes journalières du mardi 8 au lundi 14 décembre comparée à la semaine précédente"
           >
-            <line class="chart-grid-line" x1="20" y1="26" x2="540" y2="26" />
-            <line class="chart-grid-line" x1="20" y1="60" x2="540" y2="60" />
-            <line class="chart-grid-line" x1="20" y1="94" x2="540" y2="94" />
-            <line class="chart-grid-line" x1="20" y1="128" x2="540" y2="128" />
+            <line class="chart-grid-line" x1="8" y1="26" x2="824" y2="26" />
+            <line class="chart-grid-line" x1="8" y1="60" x2="824" y2="60" />
+            <line class="chart-grid-line" x1="8" y1="94" x2="824" y2="94" />
+            <line class="chart-grid-line" x1="8" y1="128" x2="824" y2="128" />
 
-            <text class="chart-axis-text" x="756" y="30" text-anchor="end">1,5 M</text>
-            <text class="chart-axis-text" x="756" y="64" text-anchor="end">1,0 M</text>
-            <text class="chart-axis-text" x="756" y="98" text-anchor="end">500 k</text>
-            <text class="chart-axis-text" x="756" y="132" text-anchor="end">0</text>
+            <text class="chart-axis-text" x="874" y="30" text-anchor="end">1,5 M</text>
+            <text class="chart-axis-text" x="874" y="64" text-anchor="end">1,0 M</text>
+            <text class="chart-axis-text" x="874" y="98" text-anchor="end">500 k</text>
+            <text class="chart-axis-text" x="874" y="132" text-anchor="end">0</text>
 
             <!-- Semaine précédente (pointillés neutres, survivant aux niveaux de gris) -->
             <polyline
               class="chart-line-prev"
-              points="30,90 112,82 194,86 276,74 358,78 440,62 524,68"
+              points="24,76 127,70 230,72 333,59 436,45 539,59 642,59"
             />
             <!-- Cette semaine (trait plein mangrove sans remplissage dégradé) -->
             <polyline
               class="chart-line-curr"
-              points="30,80 112,72 194,76 276,56 358,52 440,32 524,41"
+              points="24,70 127,65 230,56 333,50 436,32 539,52 642,41"
             />
 
-            <!-- Pic samedi annoté directement -->
-            <circle class="chart-dot-peak" cx="440" cy="32" r="4.5" />
-            <text class="chart-direct-label chart-label-peak" x="422" y="17">Pic 1,41 M</text>
+            <!-- Pic samedi 12 déc. annoté directement -->
+            <circle class="chart-dot-peak" cx="436" cy="32" r="4.5" />
+            <text class="chart-direct-label chart-label-peak" x="436" y="17" text-anchor="middle">Pic 1,41 M</text>
 
-            <!-- Étiquetage direct en bout de série, sans collision avec l'axe Y -->
-            <circle class="chart-dot-last" cx="524" cy="41" r="4" />
-            <text class="chart-direct-label chart-label-curr" x="536" y="45">Cette sem. · 1,28 M</text>
-            <text class="chart-direct-label chart-label-prev" x="536" y="72">Sem. préc. · 1,12 M</text>
+            <!-- Étiquetage direct juste après le dernier point, aligné avant l'axe Y -->
+            <circle class="chart-dot-last" cx="642" cy="41" r="4" />
+            <text class="chart-direct-label chart-direct-series chart-label-curr" x="654" y="45">Cette sem. · 1,28 M</text>
+            <text class="chart-direct-label chart-direct-series chart-label-prev" x="654" y="68">Sem. préc. · 1,02 M</text>
 
-            <text class="chart-axis-text" x="20" y="148">Lun 8</text>
-            <text class="chart-axis-text" x="102" y="148">Mar 9</text>
-            <text class="chart-axis-text" x="182" y="148">Mer 10</text>
-            <text class="chart-axis-text" x="266" y="148">Jeu 11</text>
-            <text class="chart-axis-text" x="348" y="148">Ven 12</text>
-            <text class="chart-axis-text" x="428" y="148">Sam 13</text>
-            <text class="chart-axis-text" x="506" y="148">Dim 14</text>
+            <text class="chart-axis-text" x="24" y="156" text-anchor="middle">Mar 8</text>
+            <text class="chart-axis-text" x="127" y="156" text-anchor="middle">Mer 9</text>
+            <text class="chart-axis-text" x="230" y="156" text-anchor="middle">Jeu 10</text>
+            <text class="chart-axis-text" x="333" y="156" text-anchor="middle">Ven 11</text>
+            <text class="chart-axis-text" x="436" y="156" text-anchor="middle">Sam 12</text>
+            <text class="chart-axis-text" x="539" y="156" text-anchor="middle">Dim 13</text>
+            <text class="chart-axis-text" x="642" y="156" text-anchor="middle">Lun 14</text>
           </svg>
         </section>
 
@@ -457,6 +465,20 @@
         });
         applyFilters();
       });
+
+      var params = new URLSearchParams(window.location.search);
+      var heroGrid = document.getElementById("hero-grid");
+      if (params.get("role") === "stock_manager" && heroGrid) {
+        heroGrid.setAttribute("data-role", "stock_manager");
+      }
+      if (params.get("urgencies") === "0") {
+        var ul = document.getElementById("urgency-list");
+        var rc = document.getElementById("rail-count");
+        var ue = document.getElementById("urgency-empty");
+        if (ul) ul.hidden = true;
+        if (rc) rc.hidden = true;
+        if (ue) ue.hidden = false;
+      }
     })();
   </script>
 </body>

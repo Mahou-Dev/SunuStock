@@ -1,0 +1,270 @@
+@import "../../../docs/design/prototype/tokens.css";
+@import "tailwindcss";
+@import "../../ui/styles/ui.css";
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-muted: var(--bg-muted);
+  --color-brand: var(--bg-brand);
+
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-ink: var(--color-primary-ink);
+  --color-primary-soft: var(--color-primary-soft);
+
+  --color-accent: var(--color-accent-solid);
+  --color-accent-hover: var(--color-accent-solid-hover);
+  --color-accent-ink: var(--color-accent-solid-ink);
+
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-danger: var(--color-danger);
+  --color-info: var(--color-info);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/* Styles minimaux du harnais technique Lot A (le design system complet arrive au Lot B) */
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+}
+
+.lot-a-shell {
+  max-width: 680px;
+  margin: var(--space-8) auto;
+  padding: var(--space-6);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.lot-a-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.lot-a-subtitle {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.lot-a-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.lot-a-field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.lot-a-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.lot-a-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+
+.lot-a-btn {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.lot-a-btn-primary {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--text-inverse);
+}
+
+.lot-a-alert {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  color: var(--color-danger);
+}
+
+.lot-a-diag {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+}
+
+/* ==========================================================================
+   Galerie /design-system (compilée uniquement avec `--features design-system`)
+   ========================================================================== */
+.ds-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-3) var(--space-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+@media (min-width: 768px) {
+  .ds-shell {
+    padding: var(--space-6) var(--space-6) var(--space-12);
+  }
+}
+
+.ds-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ds-title {
+  margin: 0;
+  font-size: var(--text-h1);
+  line-height: 1.2;
+}
+
+.ds-subtitle {
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.ds-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ds-section-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-h2);
+}
+
+.ds-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+}
+
+@media (min-width: 768px) {
+  .ds-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ds-flex-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ds-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ds-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+@media (min-width: 768px) {
+  .ds-swatch-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.ds-swatch {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ds-swatch--primary {
+  background-color: var(--color-primary);
+  color: var(--color-primary-ink);
+}
+
+.ds-swatch--accent {
+  background-color: var(--color-accent-solid);
+  color: var(--color-accent-solid-ink);
+}
+
+.ds-swatch--canvas {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.ds-swatch--surface {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.ds-swatch--success {
+  background-color: var(--color-success-soft);
+  color: var(--color-success-text);
+}
+
+.ds-swatch--warning {
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning-text);
+}
+
+.ds-swatch--danger {
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger-text);
+}
+
+.ds-swatch--info {
+  background-color: var(--color-info-soft);
+  color: var(--color-info-text);
+}
+
+.ds-hero-money {
+  font-size: var(--text-hero);
+}

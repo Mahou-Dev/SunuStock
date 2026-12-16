@@ -29,4 +29,5 @@ Cette page conteste directement notre propre choix initial (**Variante A**) en l
 - **Pour Mamadou Diatta (Gérant / Admin) :** **Variante A gagne.** Le Gérant ouvre d'abord SunuStock pour savoir combien la boutique a encaissé aujourd'hui et si la marge tient — tout en gardant les urgences au même niveau de ligne à droite.
 - **Piste hybride possible :** conserver **Variante A** quand `open_alerts + pending_receptions == 0` (ou pour le rôle Admin), et promouvoir **Variante C** (ou inverser les deux colonnes) pour le **Gestionnaire** — ou adopter une seule disposition uniforme pour tout le monde.
 
-> **Arbitrage attendu avant le Lot B :** merci d'indiquer si vous retenez **Variante A**, **Variante C**, ou une vue adaptée selon le rôle.
+> **Décision arrêtée avant le Lot B : Variante A retenue, Variante C archivée.**  
+> Sur un même composant unifié `.dash-hero-grid`, pour le rôle **Gestionnaire (`stock_manager`) uniquement** sur mobile (`< 768 px`), le bloc `À traiter maintenant` passe avant `Ventes du jour` via un simple réordonnancement CSS (`grid-template-areas: "actions" "sales" "secondary"`). Lorsqu'il n'y a aucune urgence ouverte (`0`), le bloc se réduit à une ligne calme **`Rien à traiter`**.

@@ -21,9 +21,11 @@ docs/postman/*.local.json
 lcov.info
 coverage/
 
-# Frontend WASM build artifacts
+# Frontend WASM build artifacts & E2E Node dependencies
 frontend/dist/
 frontend/target/
+frontend/.trunk/
+frontend/e2e/node_modules/
 
 # SQLx temporary files (note: .sqlx/ offline cache is tracked when prepared)
 *.sqlite
