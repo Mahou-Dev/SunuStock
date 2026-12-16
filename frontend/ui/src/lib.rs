@@ -12,11 +12,17 @@ pub mod feedback;
 pub mod form;
 pub mod icons;
 pub mod money;
+pub mod overlay;
 pub mod surface;
 pub mod tabs;
+pub mod toast;
 pub mod tokens;
+pub mod tooltip;
 
-pub use a11y::{MAIN_CONTENT_ID, SkipLink};
+pub use a11y::{
+    APP_SHELL_ROOT_ATTR, FOCUSABLE_SELECTOR, MAIN_CONTENT_ID, OverlayStack, SkipLink,
+    is_top_overlay, next_overlay_id,
+};
 pub use badge::{Badge, StatusPill, fallback_tone_label, resolve_pill_label};
 pub use button::{Button, ButtonVariant, IconButton};
 pub use controls::{Checkbox, RadioGroup, RadioOption, Switch};
@@ -31,11 +37,18 @@ pub use money::{
     format_fcfa_amount_i128, format_fcfa_i128, format_quantity_millis, round_centimes_to_fcfa,
     round_centimes_to_fcfa_i128,
 };
+pub use overlay::{ConfirmDialog, Dialog, DialogSize, Drawer, DrawerPlacement};
 pub use surface::{
     Divider, Skeleton, SkeletonKind, SurfacePadding, SurfacePanel, UrgencyEmptyLine,
 };
 pub use tabs::{TabItem, TabPanel, Tabs, TabsStyle, next_tab_index, tab_dom_id, tab_panel_dom_id};
+pub use toast::{
+    DEFAULT_TOAST_DURATION_MS, MAX_VISIBLE_TOASTS, ToastAction, ToastContext, ToastEntry,
+    ToastOptions, ToastProvider, effective_duration_ms, insert_toast_bounded, is_assertive_tone,
+    use_toast,
+};
 pub use tokens::{DensityMode, Size, ThemeMode, Tone, next_ui_id};
+pub use tooltip::{Tooltip, TooltipPlacement};
 
 /// Version du crate UI exposée pour les diagnostics.
 pub const UI_CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");

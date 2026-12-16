@@ -571,3 +571,213 @@ fn ui_skip_link_targets_main_content() -> Result<(), &'static str> {
     assert_ne!(link.text_content().unwrap_or_default().trim(), "");
     Ok(())
 }
+
+// =============================================================================
+// Tests DOM des composants B2a : Dialog, Drawer, ToastProvider & Tooltip
+// =============================================================================
+
+use sunustock_ui::{
+    APP_SHELL_ROOT_ATTR, Dialog, DialogSize, Drawer, DrawerPlacement, ToastAction, ToastOptions,
+    ToastProvider, Tooltip, TooltipPlacement, use_toast,
+};
+
+#[wasm_bindgen_test]
+fn ui_dialog_aria_inert_escape_and_focus_return() -> Result<(), &'static str> {
+    let (doc, host) = mount_test_host()?;
+    let (open, set_open) = signal(false);
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <div data-app-shell-root="true">
+                <button
+                    type="button"
+                    data-test="open-dlg-btn"
+                    on:click=move |_| set_open.set(true)
+                >
+                    "Ouvrir"
+                </button>
+            </div>
+            <Dialog
+                open=open
+                on_close=Callback::new(move |()| set_open.set(false))
+                title="Confirmer réception"
+                description=Some("Vérifiez les quantités".to_owned())
+                size=DialogSize::Sm
+            >
+                <button type="button" data-test="inner-dlg-btn">"Valider"</button>
+            </Dialog>
+        }
+    });
+
+    let trigger = query_one(&host.0, "[data-test='open-dlg-btn']")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast trigger")?;
+    let shell_root = query_one(&host.0, &format!("[{APP_SHELL_ROOT_ATTR}]"))?;
+    let _ = trigger.focus();
+    trigger.click();
+
+    let body = doc.body().ok_or("body indisponible")?;
+    let dialog = query_one(&body, "[role='dialog']")?;
+    assert_eq!(dialog.get_attribute("aria-modal").as_deref(), Some("true"));
+    assert!(dialog.has_attribute("aria-labelledby"));
+    assert!(dialog.has_attribute("aria-describedby"));
+    assert!(shell_root.has_attribute("inert"));
+
+    dispatch_key(&dialog, "Escape")?;
+    assert!(!open.get_untracked());
+    assert!(!shell_root.has_attribute("inert"));
+    assert!(
+        body.query_selector("[role='dialog']")
+            .map_err(|_| "query dialog")?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_drawer_aria_and_escape() -> Result<(), &'static str> {
+    let (doc, host) = mount_test_host()?;
+    let (open, set_open) = signal(true);
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <div data-app-shell-root="true">"Contenu"</div>
+            <Drawer
+                open=open
+                on_close=Callback::new(move |()| set_open.set(false))
+                title="Alertes"
+                placement=DrawerPlacement::BottomSheetMobile
+            >
+                <p>"Contenu tiroir"</p>
+            </Drawer>
+        }
+    });
+
+    let body = doc.body().ok_or("body indisponible")?;
+    let drawer = query_one(&body, ".ui-drawer[role='dialog']")?;
+    assert_eq!(drawer.get_attribute("aria-modal").as_deref(), Some("true"));
+    let shell_root = query_one(&host.0, "[data-app-shell-root]")?;
+    assert!(shell_root.has_attribute("inert"));
+
+    dispatch_key(&drawer, "Escape")?;
+    assert!(!open.get_untracked());
+    assert!(!shell_root.has_attribute("inert"));
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_toast_live_regions_danger_persists_and_undo_action() -> Result<(), &'static str> {
+    let (doc, host) = mount_test_host()?;
+    let (undone, set_undone) = signal(false);
+
+    #[component]
+    fn ToastHarness(set_undone: WriteSignal<bool>) -> impl IntoView {
+        let toast = use_toast();
+        view! {
+            <button
+                type="button"
+                data-test="emit-undo"
+                on:click=move |_| {
+                    if let Some(ctx) = toast {
+                        ctx.push(
+                            ToastOptions::new(Tone::Success, "Ligne retirée")
+                                .with_action(ToastAction::new(
+                                    "Annuler",
+                                    Callback::new(move |()| set_undone.set(true)),
+                                )),
+                        );
+                    }
+                }
+            >
+                "Succès"
+            </button>
+            <button
+                type="button"
+                data-test="emit-err"
+                on:click=move |_| {
+                    if let Some(ctx) = toast {
+                        ctx.error("Erreur API", "Échec d'enregistrement");
+                    }
+                }
+            >
+                "Erreur"
+            </button>
+        }
+    }
+
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <ToastProvider>
+                <ToastHarness set_undone=set_undone />
+            </ToastProvider>
+        }
+    });
+
+    let body = doc.body().ok_or("body indisponible")?;
+    let polite = query_one(&body, ".ui-toast-region--polite")?;
+    let assertive = query_one(&body, ".ui-toast-region--assertive")?;
+    assert_eq!(polite.get_attribute("aria-live").as_deref(), Some("polite"));
+    assert_eq!(
+        assertive.get_attribute("aria-live").as_deref(),
+        Some("assertive")
+    );
+
+    query_one(&host.0, "[data-test='emit-undo']")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast emit-undo")?
+        .click();
+    query_one(&host.0, "[data-test='emit-err']")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast emit-err")?
+        .click();
+
+    let status_toast = query_one(&polite, "[role='status']")?;
+    let alert_toast = query_one(&assertive, "[role='alert']")?;
+    assert_eq!(
+        alert_toast.get_attribute("data-toast-tone").as_deref(),
+        Some("danger")
+    );
+
+    let undo_btn = query_one(&status_toast, ".ui-toast-actions button.ui-btn")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast undo")?;
+    undo_btn.click();
+    assert!(undone.get_untracked());
+    assert!(
+        polite
+            .query_selector("[role='status']")
+            .map_err(|_| "query status")?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_tooltip_focus_aria_and_escape() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let _handle = mount_to(host.0.clone(), || {
+        view! {
+            <Tooltip text="Aide dépôt" placement=TooltipPlacement::Bottom>
+                <button type="button" data-test="tip-btn">"?"</button>
+            </Tooltip>
+        }
+    });
+
+    let wrap = query_one(&host.0, ".ui-tooltip-wrap")?;
+    let trigger = query_one(&wrap, ".ui-tooltip-trigger")?;
+    let tip = query_one(&wrap, "[role='tooltip']")?;
+    assert_eq!(
+        trigger.get_attribute("aria-describedby").as_deref(),
+        Some(tip.id().as_str())
+    );
+    assert_eq!(wrap.get_attribute("data-open").as_deref(), Some("false"));
+
+    let focusin = web_sys::Event::new("focusin").map_err(|_| "Event focusin")?;
+    wrap.dispatch_event(&focusin)
+        .map_err(|_| "dispatch focusin")?;
+    assert_eq!(wrap.get_attribute("data-open").as_deref(), Some("true"));
+    assert_eq!(tip.get_attribute("aria-hidden").as_deref(), Some("false"));
+
+    dispatch_key(&wrap, "Escape")?;
+    assert_eq!(wrap.get_attribute("data-open").as_deref(), Some("false"));
+    assert_eq!(tip.get_attribute("aria-hidden").as_deref(), Some("true"));
+    Ok(())
+}

@@ -937,3 +937,306 @@ a:focus-visible,
     outline: 3px solid Highlight;
   }
 }
+
+/* ==========================================================================
+   Lot B2a — Dialog / ConfirmDialog / Drawer, Toast & Tooltip
+   ========================================================================== */
+
+:root {
+  --z-drawer: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+}
+
+.ui-scroll-locked {
+  overflow: hidden;
+}
+
+.ui-overlay-backdrop,
+.ui-dialog,
+.ui-drawer,
+.ui-toast {
+  box-sizing: border-box;
+}
+
+.ui-overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  background-color: color-mix(in srgb, var(--bg-brand) 52%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.ui-overlay-backdrop:has(> .ui-drawer) {
+  z-index: var(--z-drawer);
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.ui-dialog {
+  width: 100%;
+  max-height: calc(100dvh - var(--space-8));
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ui-dialog--sm {
+  max-width: 420px;
+}
+
+.ui-dialog--md {
+  max-width: 560px;
+}
+
+.ui-dialog--lg {
+  max-width: 720px;
+}
+
+.ui-drawer {
+  width: min(420px, 100vw);
+  height: 100dvh;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-left: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (max-width: 639px) {
+  .ui-overlay-backdrop:has(> .ui-drawer--bottom-mobile) {
+    align-items: flex-end;
+    justify-content: stretch;
+  }
+
+  .ui-drawer--bottom-mobile {
+    width: 100%;
+    height: auto;
+    max-height: 85dvh;
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+
+.ui-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ui-dialog-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ui-dialog-title {
+  margin: 0;
+  font-size: var(--text-h2);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+
+.ui-dialog-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.ui-dialog-body {
+  padding: var(--space-4) var(--space-5);
+  overflow-y: auto;
+  flex: 1;
+}
+
+.ui-confirm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ui-confirm-message {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ui-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+.ui-dialog:focus-visible,
+.ui-drawer:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* Notifications Toast (deux régions aria-live) */
+.ui-toast-viewport {
+  position: fixed;
+  z-index: var(--z-toast);
+  top: var(--space-3);
+  left: var(--space-3);
+  right: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .ui-toast-viewport {
+    top: auto;
+    left: auto;
+    bottom: var(--space-5);
+    right: var(--space-5);
+    width: min(400px, calc(100vw - var(--space-10)));
+  }
+}
+
+.ui-toast-region {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ui-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+}
+
+.ui-toast--info {
+  border-left: 3px solid var(--color-info);
+}
+
+.ui-toast--success {
+  border-left: 3px solid var(--color-success);
+}
+
+.ui-toast--warning {
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  border-color: var(--border-strong);
+  border-left: 3px solid var(--color-warning);
+}
+
+.ui-toast--danger {
+  background-color: var(--color-danger-soft);
+  color: var(--color-danger-text);
+  border-color: var(--color-danger);
+  border-left: 4px solid var(--color-danger);
+}
+
+.ui-toast-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ui-toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ui-toast-title {
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.ui-toast-msg {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.ui-toast-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+/* Infobulle simple non interactive (Tooltip) */
+.ui-tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ui-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ui-tooltip {
+  position: absolute;
+  left: 0;
+  z-index: var(--z-tooltip);
+  max-width: min(260px, calc(100vw - var(--space-8)));
+  width: max-content;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--text-primary);
+  color: var(--bg-surface);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  display: none;
+}
+
+.ui-tooltip--top {
+  bottom: calc(100% + 8px);
+}
+
+.ui-tooltip--bottom {
+  top: calc(100% + 8px);
+}
+
+.ui-tooltip-wrap[data-open="true"] .ui-tooltip {
+  display: block;
+}
+
+@media (forced-colors: active) {
+  .ui-dialog,
+  .ui-drawer,
+  .ui-toast,
+  .ui-tooltip {
+    border: 1px solid CanvasText;
+    background-color: Canvas;
+    color: CanvasText;
+  }
+}

@@ -1534,6 +1534,8 @@ version = "0.1.0"
 dependencies = [
  "leptos",
  "sunustock-shared",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

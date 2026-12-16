@@ -19,8 +19,9 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 |---|---:|---:|---:|---:|---|
 | **A1** (coquille vide + `sunustock-shared`) | `54 444 o` (`53.2 KiB`) | `22 992 o` (`22.5 KiB`) | `19 544 o` (`19.1 KiB`) | `6.4 %` | Historique |
 | **A5/A6** (client `gloo-net`, session RAM, Web Locks / `BroadcastChannel`, harnais Lot A) | `293 087 o` (`286.2 KiB`) | `121 770 o` (`118.9 KiB`) | `102 048 o` (`99.7 KiB`) | `34.0 %` | Baseline `wasm-budget.json` |
-| **B1 Production actuelle** (sans feature `design-system`, avec `SkipLink` + `sunustock-shared::money`) | **`292 858 o` (`286.0 KiB`)** | **`121 708 o` (`118.9 KiB`)** | **`101 951 o` (`99.6 KiB`)** | **`34.0 %`** (`23.8 %` du plafond `500 KiB`) | **Vert en CI** (`-62 o` vs baseline) |
-| **B1 Projection (tous composants `sunustock-ui` liés)** via build `--features design-system` *(hors prod)* | **`519 514 o` (`507.3 KiB`)** | **`211 454 o` (`206.5 KiB`)** | **`170 940 o` (`166.9 KiB`)** | **`59.0 %`** (`41.3 %` du plafond `500 KiB`) | **Projection mesurée** |
+| **B1/B2a Production actuelle** (sans feature `design-system`, avec `SkipLink` + `sunustock-shared::money`) | **`293 241 o` (`286.4 KiB`)** | **`121 949 o` (`119.1 KiB`)** | **`102 167 o` (`99.8 KiB`)** | **`34.0 %`** (`23.8 %` du plafond `500 KiB`) | **Vert en CI** (`+0.15 %` vs baseline) |
+| **B1 Projection (tous composants `sunustock-ui` liés)** via build `--features design-system` *(hors prod)* | `519 514 o` (`507.3 KiB`) | `211 454 o` (`206.5 KiB`) | `170 940 o` (`166.9 KiB`) | `59.0 %` (`41.3 %` du plafond `500 KiB`) | Historique |
+| **B2a Projection (B1 + `Dialog`, `Drawer`, `Toast`, `Tooltip` liés)** via build `--features design-system` *(hors prod)* | **`600 686 o` (`586.6 KiB`)** | **`245 536 o` (`239.8 KiB`)** | **`197 403 o` (`192.8 KiB`)** | **`68.5 %`** (`48.0 %` du plafond `500 KiB`) | **Projection mesurée** |
 
 > **Note importante sur le budget au Lot C :** en production actuelle, la vitrine `/design-system` est compilée uniquement avec `--features design-system` et les composants `sunustock-ui` non appelés par le harnais Lot A sont éliminés par LTO. La projection ci-dessus (`211 454 o` gzip-9, soit `+89 746 o` / `+73.7 %` par rapport à la baseline Lot A) montre la marge confortable restante sous la cible `350 KiB` (`146 946 o` disponibles). Lorsque les pages métier du Lot C lieront effectivement `sunustock-ui`, la `baseline_gzip_bytes` de `frontend/wasm-budget.json` devra être réévaluée explicitement dans cette PR (sinon le garde-fou `+10 %` déclenchera volontairement).
 
@@ -30,7 +31,7 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 
 | Artefact | Rôle / Cache (`ADR-0007`) | Brut | `gzip -9` | `brotli q=11` |
 |---|---|---:|---:|---:|
-| `sunustock-app-fbdcdf13dd67d5eb_bg.wasm` | Logique applicative WASM (`immutable`) | `292 858 o` | `121 708 o` | `101 951 o` |
+| `sunustock-app-48f2eb88730e8435_bg.wasm` | Logique applicative WASM (`immutable`) | `293 241 o` | `121 949 o` | `102 167 o` |
 | `sunustock-app-b1dd0abe253f072f.js` | Glue JS générée par `wasm-bindgen 0.2.130` (`immutable`) | `22 776 o` | `5 988 o` | `5 189 o` |
 | `app-8512b593d6318e1c.css` | `tokens.css` + Tailwind CSS v4 + `ui.css` minifiés (`immutable`) | `27 466 o` | `6 270 o` | `5 505 o` |
 | `index.html` | Document d'entrée (`no-cache, must-revalidate`) | `1 090 o` | `718 o` | `593 o` |

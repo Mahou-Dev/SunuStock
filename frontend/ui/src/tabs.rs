@@ -80,19 +80,19 @@ pub fn tab_panel_dom_id(prefix: &str) -> String {
     format!("{prefix}-panel")
 }
 
-fn focus_element_by_id(id: String) {
+fn focus_element_by_id(id: &str) {
     #[cfg(target_arch = "wasm32")]
-    request_animation_frame(move || {
+    {
         use leptos::wasm_bindgen::JsCast;
         if let Some(el) = document()
-            .get_element_by_id(&id)
+            .get_element_by_id(id)
             .and_then(|e| e.dyn_into::<leptos::web_sys::HtmlElement>().ok())
         {
             let _ = el.focus();
         }
-    });
+    }
     #[cfg(not(target_arch = "wasm32"))]
-    drop(id);
+    let _ = id;
 }
 
 /// Barre d'onglets `role="tablist"` accessible au clavier (focus itinérant WAI-ARIA).
@@ -119,14 +119,15 @@ pub fn Tabs(
         <div class=root_cls role="tablist" aria-label=aria_label>
             {move || {
                 let list = items.get();
-                let current_id = active.get();
                 let disabled_flags: Vec<bool> = list.iter().map(|t| t.disabled).collect();
 
                 list.into_iter().enumerate().map(|(idx, item)| {
                     let item_id = item.id.clone();
+                    let id_cls = item_id.clone();
+                    let id_aria = item_id.clone();
+                    let id_tabindex = item_id.clone();
                     let click_id = item_id.clone();
                     let dom_id = tab_dom_id(&prefix, &item_id);
-                    let is_active = current_id == item_id;
                     let items_snapshot = items.get_untracked();
                     let flags = disabled_flags.clone();
                     let key_prefix = prefix.clone();
@@ -136,10 +137,28 @@ pub fn Tabs(
                             id=dom_id
                             type="button"
                             role="tab"
-                            class=move || if is_active { "ui-tab is-active" } else { "ui-tab" }
-                            aria-selected=if is_active { "true" } else { "false" }
+                            class=move || {
+                                if active.with(|cur| cur == &id_cls) {
+                                    "ui-tab is-active"
+                                } else {
+                                    "ui-tab"
+                                }
+                            }
+                            aria-selected=move || {
+                                if active.with(|cur| cur == &id_aria) {
+                                    "true"
+                                } else {
+                                    "false"
+                                }
+                            }
                             aria-controls=panel_id.clone()
-                            tabindex=if is_active { "0" } else { "-1" }
+                            tabindex=move || {
+                                if active.with(|cur| cur == &id_tabindex) {
+                                    "0"
+                                } else {
+                                    "-1"
+                                }
+                            }
                             disabled=item.disabled
                             on:click=move |_| {
                                 if !item.disabled {
@@ -153,7 +172,7 @@ pub fn Tabs(
                                 {
                                     ev.prevent_default();
                                     on_change.run(target.id.clone());
-                                    focus_element_by_id(tab_dom_id(&key_prefix, &target.id));
+                                    focus_element_by_id(&tab_dom_id(&key_prefix, &target.id));
                                 }
                             }
                         >

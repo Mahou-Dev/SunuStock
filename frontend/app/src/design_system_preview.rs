@@ -6,12 +6,13 @@
 use crate::api::storage::{STORAGE_KEY_DENSITY, STORAGE_KEY_THEME, get_preference, set_preference};
 use leptos::prelude::*;
 use sunustock_ui::{
-    AlertBanner, Badge, Button, ButtonVariant, Checkbox, DensityMode, Divider, EmptyIllustration,
-    EmptyState, Icon, IconButton, IconKind, MAIN_CONTENT_ID, MoneyDisplay, NumberField,
-    OfflineBanner, OfflineState, PasswordField, PasswordPurpose, RadioGroup, RadioOption,
-    SearchField, Select, SelectOption, Size, Skeleton, SkeletonKind, SkipLink, StatusPill,
-    SurfacePanel, Switch, TabItem, TabPanel, Tabs, TabsStyle, TextField, Textarea, ThemeMode, Tone,
-    UrgencyEmptyLine, format_quantity_millis,
+    AlertBanner, Badge, Button, ButtonVariant, Checkbox, ConfirmDialog, DensityMode, Dialog,
+    DialogSize, Divider, Drawer, DrawerPlacement, EmptyIllustration, EmptyState, Icon, IconButton,
+    IconKind, MAIN_CONTENT_ID, MoneyDisplay, NumberField, OfflineBanner, OfflineState,
+    PasswordField, PasswordPurpose, RadioGroup, RadioOption, SearchField, Select, SelectOption,
+    Size, Skeleton, SkeletonKind, SkipLink, StatusPill, SurfacePanel, Switch, TabItem, TabPanel,
+    Tabs, TabsStyle, TextField, Textarea, ThemeMode, ToastAction, ToastOptions, ToastProvider,
+    Tone, Tooltip, TooltipPlacement, UrgencyEmptyLine, format_quantity_millis, use_toast,
 };
 
 /// Marqueur exclusif à la vitrine dev ; utilisé par la garde CI pour prouver son absence
@@ -342,9 +343,177 @@ fn FeedbackAndEmptySection() -> impl IntoView {
     }
 }
 
-/// Page de vitrine `/design-system` destinée à la revue visuelle et à la checklist DA.
 #[component]
-pub fn DesignSystemPage() -> impl IntoView {
+fn OverlaysAndToastsSection() -> impl IntoView {
+    let (dialog_open, set_dialog_open) = signal(false);
+    let (confirm_open, set_confirm_open) = signal(false);
+    let (drawer_open, set_drawer_open) = signal(false);
+    let (dialog_note, set_dialog_note) = signal(String::from("Livraison prévue avant 17 h"));
+    let (undo_status, set_undo_status) = signal(String::from("Aucune action annulée"));
+    let toast = use_toast();
+
+    let on_trigger_undo_toast = move |_| {
+        if let Some(t) = toast {
+            set_undo_status.set(String::from("Article retiré du ticket"));
+            t.push(
+                ToastOptions::new(Tone::Success, "Article retiré du ticket.")
+                    .with_title("Caisse comptoir")
+                    .with_duration_ms(1_800)
+                    .with_action(ToastAction::new(
+                        "Annuler",
+                        Callback::new(move |()| {
+                            set_undo_status.set(String::from("Retrait annulé"));
+                        }),
+                    )),
+            );
+        }
+    };
+
+    let on_trigger_error_toast = move |_| {
+        if let Some(t) = toast {
+            t.error(
+                "Connexion serveur perdue",
+                "La vente n'a pas été enregistrée. Vérifiez la connexion puis réessayez.",
+            );
+        }
+    };
+
+    view! {
+        <SurfacePanel aria_label="Superpositions, notifications et infobulles">
+            <h2 class="ds-section-title">"6. Superpositions, notifications & infobulles (Lot B2a)"</h2>
+            <div class="ds-stack">
+                <div class="ds-flex-row">
+                    <span data-testid="b2a-open-dialog">
+                        <Button
+                            variant=ButtonVariant::Primary
+                            on_click=Callback::new(move |_| set_dialog_open.set(true))
+                        >
+                            "Ouvrir le dialogue"
+                        </Button>
+                    </span>
+                    <span data-testid="b2a-open-confirm">
+                        <Button
+                            variant=ButtonVariant::Danger
+                            on_click=Callback::new(move |_| set_confirm_open.set(true))
+                        >
+                            "Confirmer annulation"
+                        </Button>
+                    </span>
+                    <span data-testid="b2a-open-drawer">
+                        <Button
+                            variant=ButtonVariant::Secondary
+                            on_click=Callback::new(move |_| set_drawer_open.set(true))
+                        >
+                            "Ouvrir le tiroir"
+                        </Button>
+                    </span>
+                    <span data-testid="b2a-toast-undo">
+                        <Button
+                            variant=ButtonVariant::Secondary
+                            on_click=Callback::new(on_trigger_undo_toast)
+                        >
+                            "Toast avec Annuler"
+                        </Button>
+                    </span>
+                    <span data-testid="b2a-toast-error">
+                        <Button
+                            variant=ButtonVariant::Secondary
+                            on_click=Callback::new(on_trigger_error_toast)
+                        >
+                            "Toast erreur persistante"
+                        </Button>
+                    </span>
+                    <span data-testid="b2a-tooltip-wrap">
+                        <Tooltip text="Raccourci : filtrer les alertes ouvertes" placement=TooltipPlacement::Top>
+                            <IconButton
+                                icon=IconKind::Info
+                                aria_label="Aide sur le filtre des alertes"
+                                variant=ButtonVariant::Secondary
+                            />
+                        </Tooltip>
+                    </span>
+                </div>
+                <p class="ui-field-help" data-testid="b2a-undo-status">{move || undo_status.get()}</p>
+            </div>
+
+            <Dialog
+                open=dialog_open
+                on_close=Callback::new(move |()| set_dialog_open.set(false))
+                title="Enregistrer une note de réception"
+                description=Some("Les champs restent piégés au clavier jusqu'à la fermeture.".to_owned())
+                size=DialogSize::Md
+            >
+                <div class="ds-stack">
+                    <TextField
+                        label="Observation livraison"
+                        value=dialog_note
+                        on_input=Callback::new(move |v| set_dialog_note.set(v))
+                    />
+                    <div class="ui-dialog-footer">
+                        <Button
+                            variant=ButtonVariant::Secondary
+                            on_click=Callback::new(move |_| set_dialog_open.set(false))
+                        >
+                            "Fermer"
+                        </Button>
+                        <Button
+                            variant=ButtonVariant::Primary
+                            on_click=Callback::new(move |_| set_dialog_open.set(false))
+                        >
+                            "Valider la note"
+                        </Button>
+                    </div>
+                </div>
+            </Dialog>
+
+            <ConfirmDialog
+                open=confirm_open
+                on_cancel=Callback::new(move |()| set_confirm_open.set(false))
+                on_confirm=Callback::new(move |()| {
+                    set_confirm_open.set(false);
+                    if let Some(t) = toast {
+                        t.info("Action confirmée.");
+                    }
+                })
+                title="Annuler le bon BC-2026-0042 ?"
+                message="Le bon repassera en état annulé et aucune réception ne sera possible."
+                confirm_label="Annuler le bon"
+                cancel_label="Conserver"
+                confirm_variant=ButtonVariant::Danger
+            />
+
+            <Drawer
+                open=drawer_open
+                on_close=Callback::new(move |()| set_drawer_open.set(false))
+                title="Alertes ouvertes — Boutique Escale"
+                description=Some("2 alertes prioritaires sur le dépôt sélectionné.".to_owned())
+                placement=DrawerPlacement::BottomSheetMobile
+            >
+                <div class="ds-stack">
+                    <AlertBanner
+                        tone=Tone::Danger
+                        title="Rupture : Ciment 32,5 R 50 kg"
+                        message="Stock nul à Boutique Escale. Réapprovisionnement conseillé."
+                    />
+                    <AlertBanner
+                        tone=Tone::Warning
+                        title="Échéance dans 5 jours : Colle PVC 500 ml"
+                        message="Lot COL-2026-09 expire le 21/12/2026."
+                    />
+                    <Button
+                        variant=ButtonVariant::Primary
+                        on_click=Callback::new(move |_| set_drawer_open.set(false))
+                    >
+                        "Fermer le panneau"
+                    </Button>
+                </div>
+            </Drawer>
+        </SurfacePanel>
+    }
+}
+
+#[component]
+fn DesignSystemShell() -> impl IntoView {
     let (initial_theme, initial_density) = apply_initial_query_preferences();
     let (theme, set_theme) = signal(initial_theme);
     let (density, set_density) = signal(initial_density);
@@ -371,14 +540,15 @@ pub fn DesignSystemPage() -> impl IntoView {
             id=MAIN_CONTENT_ID
             tabindex="-1"
             class="ds-shell"
+            data-app-shell-root="true"
             data-app-mounted="true"
             data-design-system="lot-b1"
             data-ds-marker=DESIGN_SYSTEM_BUILD_MARKER
         >
             <header class="ds-header">
                 <div>
-                    <h1 class="ds-title">"SunuStock — Design System (Lot B1)"</h1>
-                    <p class="ds-subtitle">"Tokens Casamance, typographie Grand-Livre FCFA et composants de base accessibles"</p>
+                    <h1 class="ds-title">"SunuStock — Design System (Lots B1 & B2a)"</h1>
+                    <p class="ds-subtitle">"Tokens Casamance, typographie Grand-Livre FCFA et composants accessibles"</p>
                 </div>
                 <div class="ds-toolbar">
                     <Button variant=ButtonVariant::Secondary size=Size::Sm on_click=Callback::new(toggle_density)>
@@ -399,6 +569,17 @@ pub fn DesignSystemPage() -> impl IntoView {
             <FormsSection />
             <ControlsAndTabsSection />
             <FeedbackAndEmptySection />
+            <OverlaysAndToastsSection />
         </main>
+    }
+}
+
+/// Page de vitrine `/design-system` destinée à la revue visuelle et à la checklist DA.
+#[component]
+pub fn DesignSystemPage() -> impl IntoView {
+    view! {
+        <ToastProvider>
+            <DesignSystemShell />
+        </ToastProvider>
     }
 }
