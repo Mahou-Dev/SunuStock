@@ -13,13 +13,25 @@ use std::rc::Rc;
 #[cfg(target_arch = "wasm32")]
 use sunustock_shared::ProblemDetails;
 use sunustock_shared::{
-    AuthTokensResponse, HealthResponse, LoginRequest, MeResponse, WarehouseListResponse,
+    AlertDto, AlertListResponse, AnalyticsSummaryResponse, AuthTokensResponse, HealthResponse,
+    LoginRequest, MeResponse, PurchaseOrderListResponse, SalesAnalyticsResponse,
+    StockMovementListResponse, WarehouseListResponse,
 };
 
 #[cfg(target_arch = "wasm32")]
 use gloo_net::http::{Method, RequestBuilder};
 #[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
 use web_sys::{AbortSignal, RequestCredentials};
+
+/// Contenu binaire téléchargé depuis un endpoint authentifié (PDF, XLSX).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadedFile {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+    pub filename: String,
+}
 
 /// En-tête anti-CSRF exigé par `crates/api/src/handlers.rs` sur `/auth/refresh` et `/auth/logout`.
 pub const CSRF_HEADER_NAME: &str = "X-Requested-With";
@@ -233,11 +245,135 @@ impl ApiClient {
         &self,
         signal: Option<CancelSignal>,
     ) -> Result<WarehouseListResponse, ApiClientError> {
+        self.get_authenticated("/warehouses", signal).await
+    }
+
+    /// Synthèse temps réel du tableau de bord (`GET /api/v1/analytics/summary`).
+    pub async fn analytics_summary(
+        &self,
+        warehouse_id: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<AnalyticsSummaryResponse, ApiClientError> {
+        let route = append_warehouse_query("/analytics/summary", warehouse_id);
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Série temporelle du chiffre d'affaires (`GET /api/v1/analytics/sales`).
+    pub async fn analytics_sales(
+        &self,
+        from: &str,
+        to: &str,
+        granularity: &str,
+        warehouse_id: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<SalesAnalyticsResponse, ApiClientError> {
+        let mut route = format!("/analytics/sales?from={from}&to={to}&granularity={granularity}");
+        if let Some(wh) = warehouse_id {
+            route.push_str("&warehouse_id=");
+            route.push_str(wh);
+        }
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Liste des alertes (`GET /api/v1/alerts`).
+    pub async fn list_alerts(
+        &self,
+        status: Option<&str>,
+        warehouse_id: Option<&str>,
+        limit: u32,
+        signal: Option<CancelSignal>,
+    ) -> Result<AlertListResponse, ApiClientError> {
+        let mut route = format!("/alerts?limit={limit}");
+        if let Some(st) = status {
+            route.push_str("&status=");
+            route.push_str(st);
+        }
+        if let Some(wh) = warehouse_id {
+            route.push_str("&warehouse_id=");
+            route.push_str(wh);
+        }
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Acquitte une alerte ouverte (`POST /api/v1/alerts/{id}/acknowledge`).
+    pub async fn acknowledge_alert(
+        &self,
+        alert_id: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<AlertDto, ApiClientError> {
         let mut opts = RequestOptions::authenticated();
         if let Some(sig) = signal {
             opts = opts.with_signal(sig);
         }
-        self.get_json("/warehouses", opts).await
+        let full_path = self.url(&format!("/alerts/{alert_id}/acknowledge"));
+        let text = self
+            .send_text_with_401_retry(HttpAction::PostNoBody, &full_path, opts)
+            .await?;
+        parse_json_response(&text)
+    }
+
+    /// Liste des bons de commande (`GET /api/v1/purchase-orders`).
+    pub async fn list_purchase_orders(
+        &self,
+        status: Option<&str>,
+        limit: u32,
+        signal: Option<CancelSignal>,
+    ) -> Result<PurchaseOrderListResponse, ApiClientError> {
+        let mut route = format!("/purchase-orders?limit={limit}");
+        if let Some(st) = status {
+            route.push_str("&status=");
+            route.push_str(st);
+        }
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Derniers mouvements de stock (`GET /api/v1/stock/movements`).
+    pub async fn list_stock_movements(
+        &self,
+        movement_type: Option<&str>,
+        warehouse_id: Option<&str>,
+        limit: u32,
+        signal: Option<CancelSignal>,
+    ) -> Result<StockMovementListResponse, ApiClientError> {
+        let mut route = format!("/stock/movements?limit={limit}");
+        if let Some(mt) = movement_type {
+            route.push_str("&movement_type=");
+            route.push_str(mt);
+        }
+        if let Some(wh) = warehouse_id {
+            route.push_str("&warehouse_id=");
+            route.push_str(wh);
+        }
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Télécharge l'état d'inventaire valorisé au format `pdf` ou `xlsx` (`GET /api/v1/reports/inventory.{ext}`).
+    pub async fn download_inventory_report(
+        &self,
+        format: &str,
+        warehouse_id: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<DownloadedFile, ApiClientError> {
+        let ext = if format == "xlsx" { "xlsx" } else { "pdf" };
+        let route = append_warehouse_query(&format!("/reports/inventory.{ext}"), warehouse_id);
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        let full_path = self.url(&route);
+        self.send_binary_with_401_retry(&full_path, ext, opts).await
+    }
+
+    async fn get_authenticated<R: DeserializeOwned>(
+        &self,
+        route: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<R, ApiClientError> {
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        self.get_json(route, opts).await
     }
 
     /// Requête `GET` typée avec prise en charge `AbortSignal`, Bearer RAM et rejeu `401` unique.
@@ -247,8 +383,10 @@ impl ApiClient {
         opts: RequestOptions,
     ) -> Result<R, ApiClientError> {
         let full_path = self.url(route);
-        self.send_json_with_401_retry::<R>(None, &full_path, opts)
-            .await
+        let text = self
+            .send_text_with_401_retry(HttpAction::Get, &full_path, opts)
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Requête `POST` typée avec corps JSON sérialisé.
@@ -261,8 +399,10 @@ impl ApiClient {
         let full_path = self.url(route);
         let serialized = serde_json::to_string(body)
             .map_err(|err| ApiClientError::Deserialization(err.to_string()))?;
-        self.send_json_with_401_retry(Some(serialized), &full_path, opts)
-            .await
+        let text = self
+            .send_text_with_401_retry(HttpAction::PostJson(serialized), &full_path, opts)
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Requête `POST` idempotente (génère automatiquement `Idempotency-Key` et réutilise la même clé au rejeu).
@@ -276,12 +416,12 @@ impl ApiClient {
             .await
     }
 
-    async fn send_json_with_401_retry<R: DeserializeOwned>(
+    async fn send_text_with_401_retry(
         &self,
-        json_body: Option<String>,
+        action: HttpAction,
         full_path: &str,
         opts: RequestOptions,
-    ) -> Result<R, ApiClientError> {
+    ) -> Result<String, ApiClientError> {
         let initial_token = if opts.with_auth {
             self.auth.as_ref().and_then(|a| a.current_access_token())
         } else {
@@ -289,12 +429,7 @@ impl ApiClient {
         };
 
         let first = self
-            .send_once(
-                json_body.as_deref(),
-                full_path,
-                initial_token.as_deref(),
-                &opts,
-            )
+            .send_text_once(&action, full_path, initial_token.as_deref(), &opts)
             .await;
 
         match first {
@@ -307,9 +442,54 @@ impl ApiClient {
                 match bridge.refresh_access_token(initial_token.clone()).await {
                     Ok(fresh_token) => {
                         let replay = self
-                            .send_once(
-                                json_body.as_deref(),
+                            .send_text_once(&action, full_path, Some(fresh_token.as_str()), &opts)
+                            .await;
+                        if matches!(replay, Err(ApiClientError::Unauthorized(_))) {
+                            bridge.notify_unauthenticated(Some(
+                                "Session expirée. Veuillez vous reconnecter.".to_owned(),
+                            ));
+                        }
+                        replay
+                    }
+                    Err(refresh_err) => {
+                        if matches!(
+                            refresh_err,
+                            ApiClientError::Unauthorized(_) | ApiClientError::CsrfRejected(_)
+                        ) {
+                            bridge.notify_unauthenticated(Some(refresh_err.user_message()));
+                        }
+                        Err(refresh_err)
+                    }
+                }
+            }
+            other => other,
+        }
+    }
+
+    async fn send_binary_with_401_retry(
+        &self,
+        full_path: &str,
+        default_ext: &str,
+        opts: RequestOptions,
+    ) -> Result<DownloadedFile, ApiClientError> {
+        let initial_token = self.auth.as_ref().and_then(|a| a.current_access_token());
+        let first = self
+            .send_binary_once(full_path, default_ext, initial_token.as_deref(), &opts)
+            .await;
+
+        match first {
+            Err(ApiClientError::Unauthorized(reason))
+                if should_attempt_refresh_on_401(full_path, false, opts.with_auth) =>
+            {
+                let Some(ref bridge) = self.auth else {
+                    return Err(ApiClientError::Unauthorized(reason));
+                };
+                match bridge.refresh_access_token(initial_token.clone()).await {
+                    Ok(fresh_token) => {
+                        let replay = self
+                            .send_binary_once(
                                 full_path,
+                                default_ext,
                                 Some(fresh_token.as_str()),
                                 &opts,
                             )
@@ -333,6 +513,54 @@ impl ApiClient {
                 }
             }
             other => other,
+        }
+    }
+
+    async fn send_binary_once(
+        &self,
+        full_path: &str,
+        default_ext: &str,
+        bearer: Option<&str>,
+        opts: &RequestOptions,
+    ) -> Result<DownloadedFile, ApiClientError> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut builder = RequestBuilder::new(full_path)
+                .method(Method::GET)
+                .credentials(RequestCredentials::SameOrigin)
+                .header(CSRF_HEADER_NAME, CSRF_HEADER_VALUE)
+                .abort_signal(opts.abort_signal.as_ref());
+            if let Some(tok) = bearer {
+                builder = builder.header("Authorization", &format!("Bearer {tok}"));
+            }
+            let req = builder.build().map_err(map_gloo_error)?;
+            let resp = req.send().await.map_err(map_gloo_error)?;
+            if resp.ok() {
+                let content_type = resp
+                    .headers()
+                    .get("content-type")
+                    .unwrap_or_else(|| String::from("application/octet-stream"));
+                let disposition = resp.headers().get("content-disposition");
+                let filename = disposition
+                    .as_deref()
+                    .and_then(parse_content_disposition_filename)
+                    .unwrap_or_else(|| format!("inventaire-sunustock.{default_ext}"));
+                let bytes = resp.binary().await.map_err(map_gloo_error)?;
+                return Ok(DownloadedFile {
+                    bytes,
+                    content_type,
+                    filename,
+                });
+            }
+            Err(extract_error_response(resp).await)
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (full_path, default_ext, bearer, opts);
+            Err(ApiClientError::Network(
+                "Client HTTP WASM indisponible hors navigateur.".to_owned(),
+            ))
         }
     }
 
@@ -374,19 +602,18 @@ impl ApiClient {
         }
     }
 
-    async fn send_once<R: DeserializeOwned>(
+    async fn send_text_once(
         &self,
-        json_body: Option<&str>,
+        action: &HttpAction,
         full_path: &str,
         bearer: Option<&str>,
         opts: &RequestOptions,
-    ) -> Result<R, ApiClientError> {
+    ) -> Result<String, ApiClientError> {
         #[cfg(target_arch = "wasm32")]
         {
-            let method = if json_body.is_some() {
-                Method::POST
-            } else {
-                Method::GET
+            let method = match action {
+                HttpAction::Get => Method::GET,
+                HttpAction::PostNoBody | HttpAction::PostJson(_) => Method::POST,
             };
             let mut builder = RequestBuilder::new(full_path)
                 .method(method)
@@ -401,31 +628,116 @@ impl ApiClient {
             if let Some(ref idem) = opts.idempotency_key {
                 builder = builder.header(IDEMPOTENCY_HEADER_NAME, idem);
             }
-            let req = if let Some(payload) = json_body {
-                builder
+            let req = match action {
+                HttpAction::PostJson(payload) => builder
                     .header("Content-Type", "application/json")
-                    .body(payload.to_owned())
-                    .map_err(map_gloo_error)?
-            } else {
-                builder.build().map_err(map_gloo_error)?
+                    .body(payload.clone())
+                    .map_err(map_gloo_error)?,
+                HttpAction::Get | HttpAction::PostNoBody => {
+                    builder.build().map_err(map_gloo_error)?
+                }
             };
 
             let resp = req.send().await.map_err(map_gloo_error)?;
             if resp.ok() {
-                let text = resp.text().await.map_err(map_gloo_error)?;
-                return serde_json::from_str::<R>(&text)
-                    .map_err(|err| ApiClientError::Deserialization(err.to_string()));
+                return resp.text().await.map_err(map_gloo_error);
             }
             Err(extract_error_response(resp).await)
         }
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (json_body, full_path, bearer, opts);
+            let _ = (action, full_path, bearer, opts);
             Err(ApiClientError::Network(
                 "Client HTTP WASM indisponible hors navigateur.".to_owned(),
             ))
         }
+    }
+}
+
+fn parse_json_response<R: DeserializeOwned>(text: &str) -> Result<R, ApiClientError> {
+    serde_json::from_str::<R>(text).map_err(|err| ApiClientError::Deserialization(err.to_string()))
+}
+
+enum HttpAction {
+    Get,
+    PostNoBody,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    PostJson(String),
+}
+
+fn append_warehouse_query(base_route: &str, warehouse_id: Option<&str>) -> String {
+    match warehouse_id {
+        Some(wh) if !wh.trim().is_empty() && wh != "all" => {
+            if base_route.contains('?') {
+                format!("{base_route}&warehouse_id={wh}")
+            } else {
+                format!("{base_route}?warehouse_id={wh}")
+            }
+        }
+        _ => base_route.to_owned(),
+    }
+}
+
+/// Extrait un nom de fichier sûr depuis `Content-Disposition` (sans caractère de traversée de chemin).
+#[must_use]
+pub fn parse_content_disposition_filename(header: &str) -> Option<String> {
+    let raw = header
+        .split(';')
+        .map(str::trim)
+        .find_map(|part| part.strip_prefix("filename="))?;
+    let clean = raw
+        .trim_matches('"')
+        .rsplit(['/', '\\'])
+        .next()
+        .map_or("", str::trim);
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean.to_owned())
+    }
+}
+
+/// Déclenche le téléchargement navigateur d'un fichier binaire déjà récupéré via `Bearer`.
+pub fn trigger_browser_download(file: &DownloadedFile) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let win = web_sys::window().ok_or_else(|| String::from("window indisponible"))?;
+        let doc = win
+            .document()
+            .ok_or_else(|| String::from("document indisponible"))?;
+        let body = doc
+            .body()
+            .ok_or_else(|| String::from("body indisponible"))?;
+
+        let arr = js_sys::Uint8Array::from(file.bytes.as_slice());
+        let parts = js_sys::Array::of1(&arr.into());
+        let bag = web_sys::BlobPropertyBag::new();
+        bag.set_type(&file.content_type);
+        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &bag)
+            .map_err(|_| String::from("Création Blob impossible"))?;
+        let url = web_sys::Url::create_object_url_with_blob(&blob)
+            .map_err(|_| String::from("Création ObjectURL impossible"))?;
+
+        let anchor = doc
+            .create_element("a")
+            .map_err(|_| String::from("Création lien téléchargement impossible"))?
+            .dyn_into::<web_sys::HtmlAnchorElement>()
+            .map_err(|_| String::from("Conversion lien impossible"))?;
+        anchor.set_class_name("ui-sr-only");
+        anchor.set_href(&url);
+        anchor.set_download(&file.filename);
+        let _ = body.append_child(&anchor);
+        anchor.click();
+        anchor.remove();
+        let _ = web_sys::Url::revoke_object_url(&url);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = file;
+        Err(String::from("Téléchargement indisponible hors navigateur."))
     }
 }
 

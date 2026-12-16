@@ -622,12 +622,26 @@
 .ui-tabs--segmented {
   display: inline-flex;
   max-width: 100%;
+  box-sizing: border-box;
   overflow-x: auto;
   padding: 3px;
   border-radius: var(--radius-md);
   background-color: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   gap: 2px;
+}
+
+@media (max-width: 639px) {
+  .ui-tabs--segmented {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .ui-tabs--segmented .ui-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 var(--space-2);
+  }
 }
 
 .ui-tabs--segmented .ui-tab {

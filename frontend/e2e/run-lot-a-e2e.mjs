@@ -449,10 +449,7 @@ async function main() {
     await isolatedTab.waitForSelector('[data-testid="btn-refresh-warehouses"]', { timeout: 10000 });
     await isolatedTab.click('[data-testid="btn-refresh-warehouses"]');
     await isolatedTab.waitForFunction(
-      () => {
-        const list = document.querySelector('[data-testid="workspace-warehouse-list"]');
-        return Boolean(list && list.querySelectorAll("li").length > 0);
-      },
+      () => document.querySelectorAll(".ui-topbar-select option").length >= 2,
       null,
       { timeout: 10000 },
     );

@@ -29,16 +29,20 @@ wasm-bindgen-test = "0.3"
 web-sys = { version = "0.3", default-features = false, features = [
     "AbortController",
     "AbortSignal",
+    "Blob",
+    "BlobPropertyBag",
     "BroadcastChannel",
     "Crypto",
     "Document",
     "Element",
     "History",
+    "HtmlAnchorElement",
     "Location",
     "MessageEvent",
     "Navigator",
     "RequestCredentials",
     "Storage",
+    "Url",
     "Window",
 ] }
 

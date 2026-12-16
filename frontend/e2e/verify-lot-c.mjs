@@ -363,9 +363,14 @@ async function main() {
     await page.locator("#login-password").fill(ADMIN_PASSWORD);
     await page.locator('[data-testid="login-submit"]').click();
     await page.locator('[data-session-state="authenticated"]').waitFor({ timeout: 15000 });
-    await page.locator('[data-testid="workspace-warehouse-list"]').waitFor({ timeout: 15000 });
-    const whCount = await page.locator('[data-testid="workspace-warehouse-list"] li').count();
-    assert(whCount >= 1, `Entrepôts réels attendus depuis PostgreSQL, reçu ${whCount}`);
+    await page.locator('[data-testid="workspace-dashboard"]').waitFor({ timeout: 15000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll(".ui-topbar-select option").length >= 2,
+      null,
+      { timeout: 15000 },
+    );
+    const whCount = await page.locator(".ui-topbar-select option").count();
+    assert(whCount >= 2, `Entrepôts réels attendus depuis PostgreSQL, reçu ${whCount}`);
 
     for (const theme of ["light", "dark"]) {
       await setTheme(page, theme);
