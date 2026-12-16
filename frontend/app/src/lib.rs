@@ -3,6 +3,8 @@
 pub mod api;
 #[cfg(feature = "design-system")]
 pub mod design_system_preview;
+pub mod layouts;
+pub mod routes;
 pub mod session;
 
 use crate::api::storage::{STORAGE_KEY_THEME, get_preference, set_preference};
@@ -22,7 +24,7 @@ pub fn empty_health_probe() -> HealthResponse {
     }
 }
 
-fn spawn_client_task<F>(fut: F)
+pub(crate) fn spawn_client_task<F>(fut: F)
 where
     F: std::future::Future<Output = ()> + 'static,
 {

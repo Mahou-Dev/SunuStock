@@ -15,14 +15,16 @@ use sunustock_app::api::storage::{
     set_preference,
 };
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
+use sunustock_app::routes::{UserRole, nav_entries_for_role};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
 use sunustock_shared::ProblemDetails;
 use sunustock_ui::{
-    Badge, Button, ButtonVariant, ChartPoint, ChartSeries, Checkbox, ColumnAlign, CursorPagination,
-    DataTable, DeltaTrend, EmptyIllustration, KpiCard, KpiDelta, KpiHierarchy, KpiValue,
-    LineAreaChart, MAIN_CONTENT_ID, MoneyDisplay, PasswordField, PasswordPurpose, RadioGroup,
-    RadioOption, Select, SelectOption, SkipLink, SortDirection, SortState, StatusPill, Switch,
-    TabItem, TabPanel, TableColumn, TableState, Tabs, TextField, Tone,
+    AppShell, Badge, Button, ButtonVariant, ChartPoint, ChartSeries, Checkbox, ColumnAlign,
+    CursorPagination, DataTable, DeltaTrend, EmptyIllustration, KpiCard, KpiDelta, KpiHierarchy,
+    KpiValue, LineAreaChart, MAIN_CONTENT_ID, MoneyDisplay, OfflineState, PasswordField,
+    PasswordPurpose, RadioGroup, RadioOption, Select, SelectOption, SkipLink, SortDirection,
+    SortState, StatusPill, Switch, TabItem, TabPanel, TableColumn, TableState, Tabs, TextField,
+    ThemeMode, Tone, WarehouseChoice, use_mobile_dock,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -988,4 +990,114 @@ fn ui_data_table_api_sort_pagination_and_states() -> Result<(), &'static str> {
     retry_btn.click();
     assert!(retried.get_untracked());
     Ok(())
+}
+
+#[component]
+fn DockToggleTestChild() -> impl IntoView {
+    let ctx = use_mobile_dock();
+    view! {
+        <button
+            type="button"
+            data-test="hide-dock"
+            on:click=move |_| {
+                if let Some(c) = ctx {
+                    c.set_hidden(true);
+                }
+            }
+        >
+            "Masquer"
+        </button>
+    }
+}
+
+#[wasm_bindgen_test]
+fn ui_app_shell_landmarks_nav_offline_and_fail_closed_warehouses() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (active_route, set_active_route) = signal(String::from("/"));
+    let (warehouses, set_warehouses) = signal(vec![WarehouseChoice::new("esc", "Boutique Escale")]);
+    let (active_wh, set_active_wh) = signal(String::from("esc"));
+    let (offline, set_offline) = signal(OfflineState::Online);
+
+    let _handle = mount_to(host.0.clone(), move || {
+        let nav = nav_entries_for_role(UserRole::Seller, 3);
+        view! {
+            <AppShell
+                nav_items=nav
+                active_route=active_route
+                on_navigate=Callback::new(move |href| set_active_route.set(href))
+                warehouses=warehouses
+                active_warehouse=active_wh
+                on_warehouse_change=Callback::new(move |wh| set_active_wh.set(wh))
+                unread_alerts=Signal::stored(3_u32)
+                on_open_alerts=Callback::new(|()| {})
+                user_display_name=Signal::stored(String::from("Fatou Diallo"))
+                user_role_label=Signal::stored(String::from("Vendeur"))
+                theme=Signal::stored(ThemeMode::Light)
+                on_toggle_theme=Callback::new(|()| {})
+                offline_state=offline
+                on_logout=Callback::new(|()| {})
+            >
+                <DockToggleTestChild />
+            </AppShell>
+        }
+    });
+
+    let aside = query_one(&host.0, "aside[aria-label='Navigation principale']")?;
+    let _bottom_nav = query_one(&host.0, "nav[aria-label='Navigation secondaire']")?;
+    let active_link = query_one(&aside, "a[aria-current='page']")?;
+    assert_eq!(active_link.get_attribute("href").as_deref(), Some("/"));
+    assert!(
+        host.0
+            .query_selector("[data-testid='shell-no-warehouse-banner']")
+            .map_err(|_| "query rg23")?
+            .is_none()
+    );
+
+    // Fail-closed RG-23 si aucun dépôt affecté
+    set_warehouses.set(Vec::new());
+    let _rg23 = query_one(&host.0, "[data-testid='shell-no-warehouse-banner']")?;
+
+    // Bandeau hors ligne réactif
+    assert!(
+        host.0
+            .query_selector(".ui-offline-banner")
+            .map_err(|_| "query offline")?
+            .is_none()
+    );
+    set_offline.set(OfflineState::Offline { pending_count: 1 });
+    let banner = query_one(&host.0, ".ui-offline-banner")?;
+    assert!(banner.text_content().unwrap_or_default().contains('1'));
+
+    // Masquage dock mobile par MobileDockContext
+    let hide_btn = query_one(&host.0, "[data-test='hide-dock']")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast hide dock")?;
+    hide_btn.click();
+    assert!(
+        host.0
+            .query_selector("nav.ui-bottom-nav")
+            .map_err(|_| "query bottom nav")?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn app_routes_and_logout_cleanup_hooks_integration() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    assert_eq!(nav_entries_for_role(UserRole::Admin, 0).len(), 8);
+    assert_eq!(nav_entries_for_role(UserRole::StockManager, 0).len(), 7);
+    assert_eq!(nav_entries_for_role(UserRole::Seller, 0).len(), 5);
+
+    let mgr = SessionManager::new();
+    let hits = Rc::new(Cell::new(0_u32));
+    let hits_hook = Rc::clone(&hits);
+    mgr.register_logout_cleanup(Rc::new(move || {
+        hits_hook.set(hits_hook.get() + 1);
+    }));
+
+    mgr.handle_cross_tab_message(CrossTabMessage::LoggedOut { reason: None });
+    assert_eq!(hits.get(), 1);
 }

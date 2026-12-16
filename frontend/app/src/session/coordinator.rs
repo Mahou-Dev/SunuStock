@@ -23,6 +23,9 @@ pub const TOKEN_REFRESH_MARGIN_MS: f64 = 60_000.0;
 /// Anticipation en secondes pour la planification du renouvellement automatique.
 pub const PROACTIVE_REFRESH_LEAD_SECS: u64 = 60;
 
+/// Callback de nettoyage exécuté lors de toute déconnexion ou perte de session (préparation P17).
+pub type LogoutCleanupFn = Rc<dyn Fn()>;
+
 /// Messages échangés entre onglets via `BroadcastChannel`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -94,6 +97,7 @@ struct SessionInner {
     snapshot: Option<SessionSnapshot>,
     in_flight_waiters: Option<Vec<oneshot::Sender<Result<String, ApiClientError>>>>,
     timer_generation: u64,
+    logout_cleanup_hooks: Vec<LogoutCleanupFn>,
     #[cfg(target_arch = "wasm32")]
     channel: Option<web_sys::BroadcastChannel>,
     #[cfg(target_arch = "wasm32")]
@@ -120,6 +124,7 @@ impl SessionManager {
                 snapshot: None,
                 in_flight_waiters: None,
                 timer_generation: 0,
+                logout_cleanup_hooks: Vec::new(),
                 #[cfg(target_arch = "wasm32")]
                 channel: None,
                 #[cfg(target_arch = "wasm32")]
@@ -135,6 +140,12 @@ impl SessionManager {
     #[must_use]
     pub fn state(&self) -> ReadSignal<SessionState> {
         self.state.read_only()
+    }
+
+    /// Enregistre un hook de purge déclenché lors de toute déconnexion locale,
+    /// propagation inter-onglets ou perte de session `401` (préparation file hors ligne P17).
+    pub fn register_logout_cleanup(&self, hook: LogoutCleanupFn) {
+        self.inner.borrow_mut().logout_cleanup_hooks.push(hook);
     }
 
     /// Construit un client HTTP typé authentifié relié à ce `SessionManager`.
@@ -257,10 +268,14 @@ impl SessionManager {
     }
 
     fn clear_local_session(&self, reason: Option<String>) {
-        {
+        let hooks = {
             let mut guard = self.inner.borrow_mut();
             guard.snapshot = None;
             guard.timer_generation = guard.timer_generation.saturating_add(1);
+            guard.logout_cleanup_hooks.clone()
+        };
+        for hook in hooks {
+            hook();
         }
         self.state.set(SessionState::Unauthenticated(reason));
     }
@@ -736,5 +751,25 @@ mod tests {
             "unauthenticated"
         );
         Ok(())
+    }
+
+    #[test]
+    fn logout_cleanup_hooks_run_on_cross_tab_logout_and_401_loss() {
+        use std::cell::Cell;
+
+        let mgr = SessionManager::new();
+        let count = Rc::new(Cell::new(0_u32));
+        let count_hook = Rc::clone(&count);
+        mgr.register_logout_cleanup(Rc::new(move || {
+            count_hook.set(count_hook.get() + 1);
+        }));
+
+        mgr.handle_cross_tab_message(CrossTabMessage::LoggedOut {
+            reason: Some("Déconnexion onglet".to_owned()),
+        });
+        assert_eq!(count.get(), 1);
+
+        AuthBridge::notify_unauthenticated(&mgr, Some("Session expirée".to_owned()));
+        assert_eq!(count.get(), 2);
     }
 }

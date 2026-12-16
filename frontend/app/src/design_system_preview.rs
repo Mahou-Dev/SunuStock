@@ -4,23 +4,51 @@
 //! sans impact sur le budget WASM de production par défaut.
 
 use crate::api::storage::{STORAGE_KEY_DENSITY, STORAGE_KEY_THEME, get_preference, set_preference};
+use crate::layouts::use_browser_offline_state;
+use crate::routes::{
+    UserRole, nav_entries_for_role, resolve_warehouse_choices,
+    should_prioritize_urgencies_on_mobile,
+};
+use crate::session::SessionManager;
 use leptos::prelude::*;
+use std::rc::Rc;
+use sunustock_shared::WarehouseDto;
 use sunustock_ui::{
-    AlertBanner, Badge, Button, ButtonVariant, ChartPoint, ChartSeries, Checkbox, ColumnAlign,
-    ConfirmDialog, CursorPagination, DataTable, DeltaTrend, DensityMode, Dialog, DialogSize,
-    Divider, Drawer, DrawerPlacement, EmptyIllustration, EmptyState, Icon, IconButton, IconKind,
-    KpiCard, KpiDelta, KpiHierarchy, KpiValue, LineAreaChart, MAIN_CONTENT_ID, MoneyDisplay,
-    NumberField, OfflineBanner, OfflineState, PasswordField, PasswordPurpose, RadioGroup,
-    RadioOption, SearchField, Select, SelectOption, Size, Skeleton, SkeletonKind, SkipLink,
-    SortDirection, SortState, StatusPill, SurfacePanel, Switch, TabItem, TabPanel, TableColumn,
-    TableState, Tabs, TabsStyle, TextField, Textarea, ThemeMode, ToastAction, ToastOptions,
-    ToastProvider, Tone, Tooltip, TooltipPlacement, UrgencyEmptyLine, format_quantity_millis,
-    use_toast,
+    AlertBanner, AppShell, Badge, Button, ButtonVariant, ChartPoint, ChartSeries, Checkbox,
+    ColumnAlign, ConfirmDialog, CursorPagination, DataTable, DeltaTrend, DensityMode, Dialog,
+    DialogSize, Divider, Drawer, DrawerPlacement, EmptyIllustration, EmptyState, Icon, IconButton,
+    IconKind, KpiCard, KpiDelta, KpiHierarchy, KpiValue, LineAreaChart, MAIN_CONTENT_ID,
+    MoneyDisplay, NumberField, OfflineBanner, OfflineState, PasswordField, PasswordPurpose,
+    RadioGroup, RadioOption, SearchField, Select, SelectOption, Size, Skeleton, SkeletonKind,
+    SkipLink, SortDirection, SortState, StatusPill, SurfacePanel, Switch, TabItem, TabPanel,
+    TableColumn, TableState, Tabs, TabsStyle, TextField, Textarea, ThemeMode, ToastAction,
+    ToastOptions, ToastProvider, Tone, Tooltip, TooltipPlacement, UrgencyEmptyLine,
+    format_quantity_millis, use_mobile_dock, use_toast,
 };
 
 /// Marqueur exclusif à la vitrine dev ; utilisé par la garde CI pour prouver son absence
 /// du `.wasm` et du binaire API de production (Amendement B1-1).
 pub const DESIGN_SYSTEM_BUILD_MARKER: &str = "SUNUSTOCK_DEV_ONLY_DESIGN_SYSTEM_MARKER_B1";
+
+/// Détecte l'accès à `/design-system/shell` (aperçu dédié B2c).
+#[must_use]
+pub fn is_shell_preview_route() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(win) = web_sys::window() {
+        let loc = win.location();
+        if let Ok(path) = loc.pathname()
+            && path.starts_with("/design-system/shell")
+        {
+            return true;
+        }
+        if let Ok(search) = loc.search()
+            && search.contains("view=shell")
+        {
+            return true;
+        }
+    }
+    false
+}
 
 /// Détecte l'accès à `/design-system` ou `?view=design-system`.
 #[must_use]
@@ -883,12 +911,293 @@ fn DesignSystemShell() -> impl IntoView {
     }
 }
 
+fn preview_warehouses(unassigned: bool) -> Vec<WarehouseDto> {
+    if unassigned {
+        return Vec::new();
+    }
+    let json = r#"[
+        {
+            "id": "01930000-0000-7000-8100-000000000001",
+            "code": "DEP-ESC-01",
+            "name": "Boutique Escale",
+            "warehouse_type": "main_store",
+            "address": "Rue du Commerce, Ziguinchor",
+            "is_active": true
+        },
+        {
+            "id": "01930000-0000-7000-8100-000000000002",
+            "code": "DEP-BOU-02",
+            "name": "Dépôt Boucotte",
+            "warehouse_type": "warehouse",
+            "address": "Boulevard des 50 m, Ziguinchor",
+            "is_active": true
+        }
+    ]"#;
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+#[component]
+fn ShellControlsHeader(
+    role: ReadSignal<UserRole>,
+    set_role: WriteSignal<UserRole>,
+    unassigned_wh: ReadSignal<bool>,
+    set_unassigned_wh: WriteSignal<bool>,
+    cleanup_count: ReadSignal<u32>,
+    active_warehouse: ReadSignal<String>,
+    dock_hidden: ReadSignal<bool>,
+    on_toggle_dock: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <div class="ds-header">
+            <div>
+                <h1 class="ds-title">"Activité du jour"</h1>
+                <p class="ds-subtitle" data-testid="b2c-active-wh-label">
+                    {move || format!(
+                        "Lundi 14 déc. · Ziguinchor · Dépôt : {} · Rôle : {}",
+                        active_warehouse.get(),
+                        role.get().label_fr()
+                    )}
+                </p>
+            </div>
+            <div class="ds-toolbar">
+                <span data-testid="b2c-role-admin">
+                    <Button variant=ButtonVariant::Secondary size=Size::Sm on_click=Callback::new(move |_| set_role.set(UserRole::Admin))>
+                        "Admin"
+                    </Button>
+                </span>
+                <span data-testid="b2c-role-manager">
+                    <Button variant=ButtonVariant::Secondary size=Size::Sm on_click=Callback::new(move |_| set_role.set(UserRole::StockManager))>
+                        "Gestionnaire"
+                    </Button>
+                </span>
+                <span data-testid="b2c-role-seller">
+                    <Button variant=ButtonVariant::Secondary size=Size::Sm on_click=Callback::new(move |_| set_role.set(UserRole::Seller))>
+                        "Vendeur"
+                    </Button>
+                </span>
+                <span data-testid="b2c-toggle-unassigned">
+                    <Button variant=ButtonVariant::Secondary size=Size::Sm on_click=Callback::new(move |_| set_unassigned_wh.update(|v| *v = !*v))>
+                        {move || if unassigned_wh.get() { "Restaurer dépôts" } else { "Simuler 0 dépôt" }}
+                    </Button>
+                </span>
+                <span data-testid="b2c-toggle-dock">
+                    <Button variant=ButtonVariant::Secondary size=Size::Sm on_click=Callback::new(move |_| on_toggle_dock.run(()))>
+                        {move || if dock_hidden.get() { "Afficher dock" } else { "Masquer dock" }}
+                    </Button>
+                </span>
+                <span class="ui-field-help tnum" data-testid="b2c-cleanup-count">
+                    {move || cleanup_count.get()}
+                </span>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn ShellDashboardPreviewContent(
+    role: ReadSignal<UserRole>,
+    set_role: WriteSignal<UserRole>,
+    unassigned_wh: ReadSignal<bool>,
+    set_unassigned_wh: WriteSignal<bool>,
+    cleanup_count: ReadSignal<u32>,
+    active_warehouse: ReadSignal<String>,
+) -> impl IntoView {
+    let mobile_dock = use_mobile_dock();
+    let (dock_hidden, set_dock_hidden) = signal(false);
+
+    let toggle_dock = Callback::new(move |()| {
+        let next = !dock_hidden.get_untracked();
+        set_dock_hidden.set(next);
+        if let Some(ctx) = mobile_dock {
+            ctx.set_hidden(next);
+        }
+    });
+
+    let primary_series = Signal::stored(ChartSeries::new(
+        "Cette sem.",
+        vec![
+            ChartPoint::new("Mar 8", "Mardi 8 déc.", 86_400_000),
+            ChartPoint::new("Mer 9", "Mercredi 9 déc.", 92_150_000),
+            ChartPoint::new("Jeu 10", "Jeudi 10 déc.", 104_500_000),
+            ChartPoint::new("Ven 11", "Vendredi 11 déc.", 112_800_000),
+            ChartPoint::new("Sam 12", "Samedi 12 déc.", 141_280_000),
+            ChartPoint::new("Dim 13", "Dimanche 13 déc.", 112_450_000),
+            ChartPoint::new("Lun 14", "Lundi 14 déc.", 128_475_000),
+        ],
+    ));
+
+    view! {
+        <div class="ds-stack" data-testid="b2c-shell-content" data-ds-marker=DESIGN_SYSTEM_BUILD_MARKER>
+            <ShellControlsHeader
+                role=role
+                set_role=set_role
+                unassigned_wh=unassigned_wh
+                set_unassigned_wh=set_unassigned_wh
+                cleanup_count=cleanup_count
+                active_warehouse=active_warehouse
+                dock_hidden=dock_hidden
+                on_toggle_dock=toggle_dock
+            />
+
+            <SurfacePanel aria_label="Chiffres clés et urgences du jour">
+                <div
+                    class="ui-dashboard-hero-grid"
+                    data-testid="b2c-hero-grid"
+                    data-priority-urgencies-mobile=move || {
+                        if should_prioritize_urgencies_on_mobile(role.get()) {
+                            "true"
+                        } else {
+                            "false"
+                        }
+                    }
+                >
+                    <div class="ds-stack" data-testid="b2c-hero-sales-block">
+                        <KpiCard
+                            label="Ventes du jour"
+                            hierarchy=KpiHierarchy::Hero
+                            value=Signal::stored(KpiValue::Money(Some(128_475_000)))
+                            delta=Signal::stored(Some(KpiDelta::new(
+                                1420,
+                                "vs dimanche · 19 encaissements comptoir",
+                                DeltaTrend::Up,
+                                Some(true),
+                            )))
+                        />
+                        <Divider />
+                        <div class="ds-b2b-submetrics">
+                            <KpiCard
+                                label="Valeur du stock disponible"
+                                hierarchy=KpiHierarchy::Standard
+                                value=Signal::derive(move || {
+                                    if role.get() == UserRole::Seller {
+                                        KpiValue::Money(None)
+                                    } else {
+                                        KpiValue::Money(Some(4_861_230_000))
+                                    }
+                                })
+                            />
+                            <KpiCard
+                                label="Marge estimée sur 30 jours"
+                                hierarchy=KpiHierarchy::Standard
+                                value=Signal::derive(move || {
+                                    if role.get() == UserRole::Seller {
+                                        KpiValue::Money(None)
+                                    } else {
+                                        KpiValue::PercentBps(2340)
+                                    }
+                                })
+                            />
+                        </div>
+                    </div>
+
+                    <div class="ds-stack ui-dashboard-urgencies-col" data-testid="b2c-urgencies-block">
+                        <h2 class="ds-section-title">"À traiter maintenant"</h2>
+                        <AlertBanner
+                            tone=Tone::Danger
+                            title="Rupture : Ciment 32,5 R 50 kg"
+                            message="Dépôt Boucotte · Stock nul (seuil 15 sacs)."
+                        />
+                        <AlertBanner
+                            tone=Tone::Warning
+                            title="Échéance dans 5 jours : Colle PVC 500 ml"
+                            message="Boutique Escale · Lot 26-A (exp. 19 déc.)."
+                        />
+                    </div>
+                </div>
+            </SurfacePanel>
+
+            <SurfacePanel aria_label="Courbe des ventes">
+                <LineAreaChart
+                    title="Les ventes gagnent +14,2 % cette semaine, pic samedi à 1 412 800 FCFA"
+                    primary=primary_series
+                />
+            </SurfacePanel>
+        </div>
+    }
+}
+
+#[component]
+fn ShellPreviewPage() -> impl IntoView {
+    let (initial_theme, _) = apply_initial_query_preferences();
+    let (theme, set_theme) = signal(initial_theme);
+    let (role, set_role) = signal(UserRole::Admin);
+    let (active_route, set_active_route) = signal(String::from("/"));
+    let (unassigned_wh, set_unassigned_wh) = signal(false);
+    let (active_warehouse, set_active_warehouse) = signal(String::from("all"));
+    let (cleanup_count, set_cleanup_count) = signal(0_u32);
+    let (offline_state, _set_offline_state) = use_browser_offline_state();
+    let toast = use_toast();
+
+    let session_mgr = StoredValue::new_local(SessionManager::new());
+    session_mgr.with_value(|mgr| {
+        mgr.register_logout_cleanup(Rc::new(move || {
+            set_cleanup_count.update(|n| *n = n.saturating_add(1));
+            set_active_warehouse.set(String::from("all"));
+        }));
+    });
+
+    let nav_items = Signal::derive(move || nav_entries_for_role(role.get(), 2));
+    let warehouses = Signal::derive(move || {
+        resolve_warehouse_choices(role.get(), &preview_warehouses(unassigned_wh.get()))
+    });
+
+    let toggle_theme = Callback::new(move |()| {
+        let next = theme.get_untracked().toggled();
+        if set_preference(STORAGE_KEY_THEME, next.as_data_attr()).is_ok() {
+            set_theme.set(next);
+        }
+    });
+
+    let on_logout = Callback::new(move |()| {
+        let mgr = session_mgr.get_value();
+        crate::spawn_client_task(async move {
+            mgr.logout().await;
+            if let Some(t) = toast {
+                t.info("Session et caches hors ligne purgés.");
+            }
+        });
+    });
+
+    view! {
+        <AppShell
+            nav_items=nav_items
+            active_route=active_route
+            on_navigate=Callback::new(move |href| set_active_route.set(href))
+            warehouses=warehouses
+            active_warehouse=active_warehouse
+            on_warehouse_change=Callback::new(move |wh| set_active_warehouse.set(wh))
+            unread_alerts=Signal::stored(2_u32)
+            on_open_alerts=Callback::new(move |()| set_active_route.set(String::from("/alerts")))
+            user_display_name=Signal::stored(String::from("Mamadou Diatta"))
+            user_role_label=Signal::derive(move || role.get().label_fr().to_owned())
+            theme=theme
+            on_toggle_theme=toggle_theme
+            offline_state=offline_state
+            on_logout=on_logout
+        >
+            <ShellDashboardPreviewContent
+                role=role
+                set_role=set_role
+                unassigned_wh=unassigned_wh
+                set_unassigned_wh=set_unassigned_wh
+                cleanup_count=cleanup_count
+                active_warehouse=active_warehouse
+            />
+        </AppShell>
+    }
+}
+
 /// Page de vitrine `/design-system` destinée à la revue visuelle et à la checklist DA.
 #[component]
 pub fn DesignSystemPage() -> impl IntoView {
+    let show_shell = is_shell_preview_route();
     view! {
         <ToastProvider>
-            <DesignSystemShell />
+            {if show_shell {
+                view! { <ShellPreviewPage /> }.into_any()
+            } else {
+                view! { <DesignSystemShell /> }.into_any()
+            }}
         </ToastProvider>
     }
 }

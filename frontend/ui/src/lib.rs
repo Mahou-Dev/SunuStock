@@ -15,6 +15,7 @@ pub mod icons;
 pub mod kpi;
 pub mod money;
 pub mod overlay;
+pub mod shell;
 pub mod surface;
 pub mod table;
 pub mod tabs;
@@ -49,6 +50,10 @@ pub use money::{
     round_centimes_to_fcfa_i128,
 };
 pub use overlay::{ConfirmDialog, Dialog, DialogSize, Drawer, DrawerPlacement};
+pub use shell::{
+    AppShell, MobileDockContext, NavEntry, WarehouseChoice, compute_user_initials,
+    select_mobile_primary_entries, use_mobile_dock,
+};
 pub use surface::{
     Divider, Skeleton, SkeletonKind, SurfacePadding, SurfacePanel, UrgencyEmptyLine,
 };
