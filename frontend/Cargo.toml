@@ -33,6 +33,7 @@ web-sys = { version = "0.3", default-features = false, features = [
     "Crypto",
     "Document",
     "Element",
+    "Location",
     "MessageEvent",
     "Navigator",
     "RequestCredentials",

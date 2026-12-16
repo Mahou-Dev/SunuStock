@@ -1531,6 +1531,9 @@ dependencies = [
 [[package]]
 name = "sunustock-ui"
 version = "0.1.0"
+dependencies = [
+ "leptos",
+]
 
 [[package]]
 name = "syn"

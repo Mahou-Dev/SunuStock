@@ -7,6 +7,9 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+design-system = []
+
 [dependencies]
 console_error_panic_hook.workspace = true
 futures-channel.workspace = true

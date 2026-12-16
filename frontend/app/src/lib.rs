@@ -1,6 +1,8 @@
 //! Point d'entrée de l'application Leptos CSR `SunuStock` (socle Lot A).
 
 pub mod api;
+#[cfg(feature = "design-system")]
+pub mod design_system_preview;
 pub mod session;
 
 use crate::api::storage::{STORAGE_KEY_THEME, get_preference, set_preference};
@@ -310,6 +312,11 @@ pub fn App() -> impl IntoView {
 /// Monte l'application Leptos dans `<body>` avec hook de panic console.
 pub fn mount_app() {
     console_error_panic_hook::set_once();
+    #[cfg(feature = "design-system")]
+    if design_system_preview::is_design_system_route() {
+        leptos::mount::mount_to_body(design_system_preview::DesignSystemPage);
+        return;
+    }
     leptos::mount::mount_to_body(App);
 }
 
