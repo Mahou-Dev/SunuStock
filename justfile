@@ -74,3 +74,18 @@ api-docs:
 # Vérifie que docs/openapi.yaml et la collection Postman sont à jour (sans modification)
 api-docs-check:
     cargo xtask api-docs --check
+
+# Compile le bundle frontend WASM optimisé + externalisation boot CSP et vérifie le budget
+build-frontend:
+    cd frontend && trunk build --release
+    python3 scripts/check-wasm-budget.py
+
+# Vérifie formatage, clippy wasm32, tests hôte, garde style=, contrastes et audit frontend
+lint-frontend:
+    cargo fmt --manifest-path frontend/Cargo.toml --all -- --check
+    cargo clippy --manifest-path frontend/Cargo.toml --target wasm32-unknown-unknown --all-targets -- -D warnings
+    cargo test --manifest-path frontend/Cargo.toml
+    python3 scripts/check-frontend-inline-styles.py
+    python3 scripts/check-design-tokens-contrast.py
+    cargo deny --manifest-path frontend/Cargo.toml check
+    cargo audit --file frontend/Cargo.lock --deny warnings --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2024-0436

@@ -83,3 +83,39 @@ cp .env.example .env
 just up        # Démarre PostgreSQL 16, Mailpit (http://127.0.0.1:8025), API et Worker via Docker Compose
 just lint test cov
 ```
+
+## Frontend WASM & tests sur mobile HTTPS (`Lot A`)
+
+> Voir les mesures et budgets WASM dans [docs/design/performance.md](docs/design/performance.md) et l'architecture d'hébergement mono-origine dans [docs/adr/0007-hebergement-frontend.md](docs/adr/0007-hebergement-frontend.md).
+
+### Développement local (`trunk serve`)
+
+```bash
+cargo run --bin sunustock-api        # Terminal 1 : API sur 127.0.0.1:8080
+cd frontend && trunk serve           # Terminal 2 : http://127.0.0.1:8081 (proxy /api -> 8080)
+just lint-frontend                   # Vérifications fmt, clippy wasm32, style=, contrastes, deny/audit
+```
+
+### Tests sur téléphone via HTTPS sur réseau local
+
+Les API navigateur `crypto.randomUUID()` et `navigator.locks` ne sont exposées qu'en **contexte sécurisé** (`https://` ou `http://localhost` / `http://127.0.0.1`). Sur un téléphone accédant au poste de développement via une IP LAN (`http://192.168.x.y:8081`), le client WASM active automatiquement un repli sûr (`crypto.getRandomValues` pour les UUID v4 d'`Idempotency-Key` et `BroadcastChannel` + gigue + fenêtre de grâce API pour le renouvellement de session).
+
+Pour tester également les chemins nominaux `navigator.locks` et `crypto.randomUUID()` depuis un téléphone :
+
+1. Générez un certificat local de confiance avec `mkcert` (après installation de l'AC locale sur le téléphone) :
+   ```bash
+   mkcert -install
+   mkcert -cert-file frontend-lan.pem -key-file frontend-lan-key.pem 192.168.1.50 sunustock.local localhost
+   ```
+2. Placez un reverse-proxy TLS mono-origine devant `sunustock-api` (ex. Caddy) en exposant :
+   - `APP_ENV=development`
+   - `COOKIE_SECURE=true` (recommandé en HTTPS, même en LAN)
+   - `CORS_ALLOWED_ORIGINS=https://192.168.1.50:8443`
+   - `FRONTEND_DIST_DIR=./frontend/dist` (après `just build-frontend`) :
+   ```caddyfile
+   https://192.168.1.50:8443 {
+       tls ./frontend-lan.pem ./frontend-lan-key.pem
+       reverse_proxy 127.0.0.1:8080
+   }
+   ```
+3. Ouvrez `https://192.168.1.50:8443` sur le téléphone : l'application est servie sous une seule origine HTTPS avec `navigator.locks`, `crypto.randomUUID()` et cookies `Secure` actifs.
