@@ -203,8 +203,18 @@ fn dispatch_key(target: &web_sys::EventTarget, key: &str) -> Result<(), &'static
     Ok(())
 }
 
+async fn flush_effects() {
+    for _ in 0..3 {
+        let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(
+            &wasm_bindgen::JsValue::UNDEFINED,
+        ))
+        .await;
+    }
+    gloo_timers::future::TimeoutFuture::new(0).await;
+}
+
 #[wasm_bindgen_test]
-fn ui_tabs_aria_and_keyboard_navigation() -> Result<(), &'static str> {
+async fn ui_tabs_aria_and_keyboard_navigation() -> Result<(), &'static str> {
     let (_doc, host) = mount_test_host()?;
     let (active, set_active) = signal(String::from("all"));
     let _handle = mount_to(host.0.clone(), move || {
@@ -227,6 +237,7 @@ fn ui_tabs_aria_and_keyboard_navigation() -> Result<(), &'static str> {
             </TabPanel>
         }
     });
+    flush_effects().await;
 
     let tablist = query_one(&host.0, "[role='tablist']")?;
     assert_eq!(
@@ -261,6 +272,7 @@ fn ui_tabs_aria_and_keyboard_navigation() -> Result<(), &'static str> {
 
     // ArrowRight depuis le 1er onglet saute l'onglet désactivé et active "sales"
     dispatch_key(&first, "ArrowRight")?;
+    flush_effects().await;
     assert_eq!(active.get_untracked(), "sales");
     assert_eq!(
         panel.get_attribute("aria-labelledby").as_deref(),
@@ -269,19 +281,22 @@ fn ui_tabs_aria_and_keyboard_navigation() -> Result<(), &'static str> {
 
     let sales_tab = tabs.item(2).ok_or("tab 2")?;
     dispatch_key(&sales_tab, "End")?;
+    flush_effects().await;
     assert_eq!(active.get_untracked(), "adj");
 
     let adj_tab = tabs.item(3).ok_or("tab 3")?;
     dispatch_key(&adj_tab, "Home")?;
+    flush_effects().await;
     assert_eq!(active.get_untracked(), "all");
 
     dispatch_key(&first, "ArrowLeft")?;
+    flush_effects().await;
     assert_eq!(active.get_untracked(), "adj");
     Ok(())
 }
 
 #[wasm_bindgen_test]
-fn ui_switch_aria_and_keyboard_toggle() -> Result<(), &'static str> {
+async fn ui_switch_aria_and_keyboard_toggle() -> Result<(), &'static str> {
     let (_doc, host) = mount_test_host()?;
     let (checked, set_checked) = signal(false);
     let _handle = mount_to(host.0.clone(), move || {
@@ -294,6 +309,7 @@ fn ui_switch_aria_and_keyboard_toggle() -> Result<(), &'static str> {
             />
         }
     });
+    flush_effects().await;
 
     let sw = query_one(&host.0, "[role='switch']")?;
     assert_eq!(sw.get_attribute("aria-checked").as_deref(), Some("false"));
@@ -301,10 +317,12 @@ fn ui_switch_aria_and_keyboard_toggle() -> Result<(), &'static str> {
     assert!(sw.has_attribute("aria-describedby"));
 
     dispatch_key(&sw, " ")?;
+    flush_effects().await;
     assert!(checked.get_untracked());
     assert_eq!(sw.get_attribute("aria-checked").as_deref(), Some("true"));
 
     dispatch_key(&sw, "Enter")?;
+    flush_effects().await;
     assert!(!checked.get_untracked());
     assert_eq!(sw.get_attribute("aria-checked").as_deref(), Some("false"));
     Ok(())
@@ -418,7 +436,7 @@ fn ui_select_aria_and_change() -> Result<(), &'static str> {
 }
 
 #[wasm_bindgen_test]
-fn ui_fields_and_password_purpose_aria() -> Result<(), &'static str> {
+async fn ui_fields_and_password_purpose_aria() -> Result<(), &'static str> {
     let (_doc, host) = mount_test_host()?;
     let (txt, set_txt) = signal(String::new());
     let (pwd_in, set_pwd_in) = signal(String::new());
@@ -450,6 +468,7 @@ fn ui_fields_and_password_purpose_aria() -> Result<(), &'static str> {
             </div>
         }
     });
+    flush_effects().await;
 
     let tf_input = query_one(&host.0, "input[type='text']")?;
     assert_eq!(
@@ -480,6 +499,7 @@ fn ui_fields_and_password_purpose_aria() -> Result<(), &'static str> {
         .map_err(|_| "cast eye btn")?;
     assert_eq!(eye.get_attribute("aria-pressed").as_deref(), Some("false"));
     eye.click();
+    flush_effects().await;
     assert_eq!(eye.get_attribute("aria-pressed").as_deref(), Some("true"));
     assert_eq!(signin_input.get_attribute("type").as_deref(), Some("text"));
 
@@ -492,7 +512,7 @@ fn ui_fields_and_password_purpose_aria() -> Result<(), &'static str> {
 }
 
 #[wasm_bindgen_test]
-fn ui_button_preserves_width_in_loading_state() -> Result<(), &'static str> {
+async fn ui_button_preserves_width_in_loading_state() -> Result<(), &'static str> {
     let (doc, host) = mount_test_host()?;
     let stylesheet = doc
         .create_element("style")
@@ -511,6 +531,7 @@ fn ui_button_preserves_width_in_loading_state() -> Result<(), &'static str> {
             </Button>
         }
     });
+    flush_effects().await;
 
     let btn = query_one(&host.0, "button.ui-btn")?
         .dyn_into::<web_sys::HtmlButtonElement>()
@@ -520,6 +541,7 @@ fn ui_button_preserves_width_in_loading_state() -> Result<(), &'static str> {
     assert_eq!(btn.get_attribute("aria-busy").as_deref(), Some("false"));
 
     set_loading.set(true);
+    flush_effects().await;
     let w_loading = btn.get_bounding_client_rect().width();
     stylesheet.remove();
     assert!(
@@ -587,10 +609,10 @@ use sunustock_ui::{
 };
 
 #[wasm_bindgen_test]
-fn ui_dialog_aria_inert_escape_and_focus_return() -> Result<(), &'static str> {
+async fn ui_dialog_aria_inert_escape_and_focus_return() -> Result<(), &'static str> {
     let (doc, host) = mount_test_host()?;
     let (open, set_open) = signal(false);
-    let _handle = mount_to(host.0.clone(), move || {
+    let handle = mount_to(host.0.clone(), move || {
         view! {
             <div data-app-shell-root="true">
                 <button
@@ -612,6 +634,7 @@ fn ui_dialog_aria_inert_escape_and_focus_return() -> Result<(), &'static str> {
             </Dialog>
         }
     });
+    flush_effects().await;
 
     let trigger = query_one(&host.0, "[data-test='open-dlg-btn']")?
         .dyn_into::<web_sys::HtmlElement>()
@@ -619,6 +642,7 @@ fn ui_dialog_aria_inert_escape_and_focus_return() -> Result<(), &'static str> {
     let shell_root = query_one(&host.0, &format!("[{APP_SHELL_ROOT_ATTR}]"))?;
     let _ = trigger.focus();
     trigger.click();
+    flush_effects().await;
 
     let body = doc.body().ok_or("body indisponible")?;
     let dialog = query_one(&body, "[role='dialog']")?;
@@ -628,6 +652,7 @@ fn ui_dialog_aria_inert_escape_and_focus_return() -> Result<(), &'static str> {
     assert!(shell_root.has_attribute("inert"));
 
     dispatch_key(&dialog, "Escape")?;
+    flush_effects().await;
     assert!(!open.get_untracked());
     assert!(!shell_root.has_attribute("inert"));
     assert!(
@@ -635,14 +660,16 @@ fn ui_dialog_aria_inert_escape_and_focus_return() -> Result<(), &'static str> {
             .map_err(|_| "query dialog")?
             .is_none()
     );
+    drop(handle);
+    flush_effects().await;
     Ok(())
 }
 
 #[wasm_bindgen_test]
-fn ui_drawer_aria_and_escape() -> Result<(), &'static str> {
+async fn ui_drawer_aria_and_escape() -> Result<(), &'static str> {
     let (doc, host) = mount_test_host()?;
     let (open, set_open) = signal(true);
-    let _handle = mount_to(host.0.clone(), move || {
+    let handle = mount_to(host.0.clone(), move || {
         view! {
             <div data-app-shell-root="true">"Contenu"</div>
             <Drawer
@@ -655,6 +682,7 @@ fn ui_drawer_aria_and_escape() -> Result<(), &'static str> {
             </Drawer>
         }
     });
+    flush_effects().await;
 
     let body = doc.body().ok_or("body indisponible")?;
     let drawer = query_one(&body, ".ui-drawer[role='dialog']")?;
@@ -663,13 +691,16 @@ fn ui_drawer_aria_and_escape() -> Result<(), &'static str> {
     assert!(shell_root.has_attribute("inert"));
 
     dispatch_key(&drawer, "Escape")?;
+    flush_effects().await;
     assert!(!open.get_untracked());
     assert!(!shell_root.has_attribute("inert"));
+    drop(handle);
+    flush_effects().await;
     Ok(())
 }
 
 #[wasm_bindgen_test]
-fn ui_toast_live_regions_danger_persists_and_undo_action() -> Result<(), &'static str> {
+async fn ui_toast_live_regions_danger_persists_and_undo_action() -> Result<(), &'static str> {
     let (doc, host) = mount_test_host()?;
     let (undone, set_undone) = signal(false);
 
@@ -708,13 +739,14 @@ fn ui_toast_live_regions_danger_persists_and_undo_action() -> Result<(), &'stati
         }
     }
 
-    let _handle = mount_to(host.0.clone(), move || {
+    let handle = mount_to(host.0.clone(), move || {
         view! {
             <ToastProvider>
                 <ToastHarness set_undone=set_undone />
             </ToastProvider>
         }
     });
+    flush_effects().await;
 
     let body = doc.body().ok_or("body indisponible")?;
     let polite = query_one(&body, ".ui-toast-region--polite")?;
@@ -733,6 +765,7 @@ fn ui_toast_live_regions_danger_persists_and_undo_action() -> Result<(), &'stati
         .dyn_into::<web_sys::HtmlElement>()
         .map_err(|_| "cast emit-err")?
         .click();
+    flush_effects().await;
 
     let status_toast = query_one(&polite, "[role='status']")?;
     let alert_toast = query_one(&assertive, "[role='alert']")?;
@@ -745,6 +778,7 @@ fn ui_toast_live_regions_danger_persists_and_undo_action() -> Result<(), &'stati
         .dyn_into::<web_sys::HtmlElement>()
         .map_err(|_| "cast undo")?;
     undo_btn.click();
+    flush_effects().await;
     assert!(undone.get_untracked());
     assert!(
         polite
@@ -752,11 +786,13 @@ fn ui_toast_live_regions_danger_persists_and_undo_action() -> Result<(), &'stati
             .map_err(|_| "query status")?
             .is_none()
     );
+    drop(handle);
+    flush_effects().await;
     Ok(())
 }
 
 #[wasm_bindgen_test]
-fn ui_tooltip_focus_aria_and_escape() -> Result<(), &'static str> {
+async fn ui_tooltip_focus_aria_and_escape() -> Result<(), &'static str> {
     let (_doc, host) = mount_test_host()?;
     let _handle = mount_to(host.0.clone(), || {
         view! {
@@ -765,6 +801,7 @@ fn ui_tooltip_focus_aria_and_escape() -> Result<(), &'static str> {
             </Tooltip>
         }
     });
+    flush_effects().await;
 
     let wrap = query_one(&host.0, ".ui-tooltip-wrap")?;
     let trigger = query_one(&wrap, ".ui-tooltip-trigger")?;
@@ -778,10 +815,12 @@ fn ui_tooltip_focus_aria_and_escape() -> Result<(), &'static str> {
     let focusin = web_sys::Event::new("focusin").map_err(|_| "Event focusin")?;
     wrap.dispatch_event(&focusin)
         .map_err(|_| "dispatch focusin")?;
+    flush_effects().await;
     assert_eq!(wrap.get_attribute("data-open").as_deref(), Some("true"));
     assert_eq!(tip.get_attribute("aria-hidden").as_deref(), Some("false"));
 
     dispatch_key(&wrap, "Escape")?;
+    flush_effects().await;
     assert_eq!(wrap.get_attribute("data-open").as_deref(), Some("false"));
     assert_eq!(tip.get_attribute("aria-hidden").as_deref(), Some("true"));
     Ok(())
@@ -836,7 +875,7 @@ fn ui_kpi_card_hierarchy_delta_and_masked_cost() -> Result<(), &'static str> {
 }
 
 #[wasm_bindgen_test]
-fn ui_line_area_chart_svg_no_gradient_and_sr_table() -> Result<(), &'static str> {
+async fn ui_line_area_chart_svg_no_gradient_and_sr_table() -> Result<(), &'static str> {
     let (_doc, host) = mount_test_host()?;
     let (series, set_series) = signal(ChartSeries::new(
         "Cette sem.",
@@ -848,6 +887,7 @@ fn ui_line_area_chart_svg_no_gradient_and_sr_table() -> Result<(), &'static str>
     let _handle = mount_to(host.0.clone(), move || {
         view! { <LineAreaChart title="Ventes 7 j" primary=series /> }
     });
+    flush_effects().await;
 
     let svg = query_one(&host.0, "svg.ui-chart-svg")?;
     assert_eq!(svg.get_attribute("role").as_deref(), Some("img"));
@@ -865,6 +905,7 @@ fn ui_line_area_chart_svg_no_gradient_and_sr_table() -> Result<(), &'static str>
     assert!(sr_table.text_content().unwrap_or_default().contains("FCFA"));
 
     set_series.set(ChartSeries::new("Vide", vec![]));
+    flush_effects().await;
     let empty = query_one(&host.0, ".ui-empty")?;
     assert!(
         empty
@@ -883,7 +924,7 @@ struct TestRow {
 }
 
 #[wasm_bindgen_test]
-fn ui_data_table_api_sort_pagination_and_states() -> Result<(), &'static str> {
+async fn ui_data_table_api_sort_pagination_and_states() -> Result<(), &'static str> {
     let (_doc, host) = mount_test_host()?;
     let (sort_state, set_sort_state) = signal(None::<SortState>);
     let (page_calls, set_page_calls) = signal(Vec::<String>::new());
@@ -938,12 +979,14 @@ fn ui_data_table_api_sort_pagination_and_states() -> Result<(), &'static str> {
             />
         }
     });
+    flush_effects().await;
 
     // Cliquer le tri ne réordonne jamais les lignes localement (seul on_sort est appelé)
     let sort_btn = query_one(&host.0, "th button.ui-table-sort-btn")?
         .dyn_into::<web_sys::HtmlElement>()
         .map_err(|_| "cast sort btn")?;
     sort_btn.click();
+    flush_effects().await;
     assert_eq!(
         sort_state.get_untracked(),
         Some(SortState::new("label", SortDirection::Desc))
@@ -970,22 +1013,34 @@ fn ui_data_table_api_sort_pagination_and_states() -> Result<(), &'static str> {
     assert_eq!(page_calls.get_untracked(), vec![String::from("cur_2")]);
 
     // États Loading / Empty / Error avec Réessayer
+    verify_table_state_transitions(&host.0, set_table_state, retried, set_retried).await
+}
+
+async fn verify_table_state_transitions(
+    host: &web_sys::Element,
+    set_table_state: WriteSignal<TableState<TestRow>>,
+    retried: ReadSignal<bool>,
+    set_retried: WriteSignal<bool>,
+) -> Result<(), &'static str> {
     set_table_state.set(TableState::Loading { expected_rows: 3 });
-    let _skel = query_one(&host.0, ".ui-skel-table")?;
+    flush_effects().await;
+    let _skel = query_one(host, ".ui-skel-table")?;
 
     set_table_state.set(TableState::Empty {
         title: "Vide".to_owned(),
         description: "Aucune ligne".to_owned(),
         illustration: EmptyIllustration::Catalogue,
     });
-    let _empty = query_one(&host.0, ".ui-empty")?;
+    flush_effects().await;
+    let _empty = query_one(host, ".ui-empty")?;
 
     set_table_state.set(TableState::Error {
         title: "Erreur".to_owned(),
         message: "Réseau indisponible".to_owned(),
         on_retry: Some(Callback::new(move |()| set_retried.set(true))),
     });
-    let retry_btn = query_one(&host.0, ".ui-table-error-actions button")?
+    flush_effects().await;
+    let retry_btn = query_one(host, ".ui-table-error-actions button")?
         .dyn_into::<web_sys::HtmlElement>()
         .map_err(|_| "cast retry")?;
     retry_btn.click();
@@ -1012,7 +1067,8 @@ fn DockToggleTestChild() -> impl IntoView {
 }
 
 #[wasm_bindgen_test]
-fn ui_app_shell_landmarks_nav_offline_and_fail_closed_warehouses() -> Result<(), &'static str> {
+async fn ui_app_shell_landmarks_nav_offline_and_fail_closed_warehouses() -> Result<(), &'static str>
+{
     let (_doc, host) = mount_test_host()?;
     let (active_route, set_active_route) = signal(String::from("/"));
     let (warehouses, set_warehouses) = signal(vec![WarehouseChoice::new("esc", "Boutique Escale")]);
@@ -1042,6 +1098,7 @@ fn ui_app_shell_landmarks_nav_offline_and_fail_closed_warehouses() -> Result<(),
             </AppShell>
         }
     });
+    flush_effects().await;
 
     let aside = query_one(&host.0, "aside[aria-label='Navigation principale']")?;
     let _bottom_nav = query_one(&host.0, "nav[aria-label='Navigation secondaire']")?;
@@ -1056,6 +1113,7 @@ fn ui_app_shell_landmarks_nav_offline_and_fail_closed_warehouses() -> Result<(),
 
     // Fail-closed RG-23 si aucun dépôt affecté
     set_warehouses.set(Vec::new());
+    flush_effects().await;
     let _rg23 = query_one(&host.0, "[data-testid='shell-no-warehouse-banner']")?;
 
     // Bandeau hors ligne réactif
@@ -1066,6 +1124,7 @@ fn ui_app_shell_landmarks_nav_offline_and_fail_closed_warehouses() -> Result<(),
             .is_none()
     );
     set_offline.set(OfflineState::Offline { pending_count: 1 });
+    flush_effects().await;
     let banner = query_one(&host.0, ".ui-offline-banner")?;
     assert!(banner.text_content().unwrap_or_default().contains('1'));
 
@@ -1074,6 +1133,7 @@ fn ui_app_shell_landmarks_nav_offline_and_fail_closed_warehouses() -> Result<(),
         .dyn_into::<web_sys::HtmlElement>()
         .map_err(|_| "cast hide dock")?;
     hide_btn.click();
+    flush_effects().await;
     assert!(
         host.0
             .query_selector("nav.ui-bottom-nav")
@@ -1104,7 +1164,7 @@ fn app_routes_and_logout_cleanup_hooks_integration() {
 }
 
 #[wasm_bindgen_test]
-fn lot_c_login_page_aria_and_no_strength_meter() -> Result<(), &'static str> {
+async fn lot_c_login_page_aria_and_no_strength_meter() -> Result<(), &'static str> {
     let (_doc, host) = mount_test_host()?;
     let (submitted, set_submitted) = signal(Option::<(String, String)>::None);
     let (err, set_err) = signal(Option::<String>::None);
@@ -1123,6 +1183,7 @@ fn lot_c_login_page_aria_and_no_strength_meter() -> Result<(), &'static str> {
             />
         }
     });
+    flush_effects().await;
 
     let email = query_one(&host.0, "#login-email")?
         .dyn_into::<web_sys::HtmlInputElement>()
@@ -1147,6 +1208,7 @@ fn lot_c_login_page_aria_and_no_strength_meter() -> Result<(), &'static str> {
 
     set_locked.set(true);
     set_err.set(Some("Compte bloqué.".to_owned()));
+    flush_effects().await;
     let banner = query_one(&host.0, "[data-testid='auth-error'] [role='alert']")?;
     let txt = banner.text_content().unwrap_or_default();
     assert!(txt.contains("Compte temporairement verrouillé"));
@@ -1166,6 +1228,7 @@ fn lot_c_login_page_aria_and_no_strength_meter() -> Result<(), &'static str> {
         .dyn_into::<web_sys::HtmlElement>()
         .map_err(|_| "cast submit")?;
     submit_btn.click();
+    flush_effects().await;
     assert_eq!(
         submitted.get_untracked(),
         Some(("admin@sunustock.sn".to_owned(), "Secret#2026".to_owned()))
