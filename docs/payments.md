@@ -176,3 +176,13 @@ La clé d'idempotence est unique par `(purchase_order_id, idempotency_key)` (`uq
 - **Conformité réglementaire BCEAO / KYC** : vérification d'identité et validation des numéros Mobile Money bénéficiaires des fournisseurs avant activation.
 - **Double validation (workflow quatre-yeux)** pour les décaissements dépassant un plafond configurable, afin de limiter le risque de fraude interne même avec une `wave_phone` auditée.
 - **Rapprochement bancaire & relevés automatisés** : import périodique des relevés de règlement Wave pour détecter tout écart de frais, rejet tardif ou différence de solde entre le journal comptable et `supplier_payments`.
+
+---
+
+## 8. Caisse comptoir : modes de règlement enregistrés (hors passerelle)
+
+À la différence des paiements fournisseurs `P13` ci-dessus, la sélection du moyen de paiement à la caisse comptoir (`POST /api/v1/stock/sales`, champ obligatoire `payment_method` acceptant côté UI **`Espèces` (`cash`)**, **`Wave` (`wave`)** et **`Orange Money` (`orange_money`)**, sans `Carte`) est **exclusivement déclarative / enregistrée** :
+
+- **Aucun appel API vers Wave ni Orange Money** : l'API n'interroge ni ne déclenche aucune passerelle Mobile Money lors d'une vente au comptoir et ne vérifie pas la réception effective du transfert sur le téléphone de la boutique.
+- **Aucune saisie de téléphone client** : le vendeur constate manuellement l'encaissement sur le téléphone marchand puis sélectionne `Wave` ou `Orange Money` uniquement pour ventiler le journal de caisse journalier.
+- **Formulation de l'écran de confirmation** : pour prévenir toute confusion juridique ou opérationnelle, la confirmation de caisse indique **`Vente enregistrée · Wave`** (ou `Orange Money` / `Espèces`) et **jamais « paiement confirmé »**.
