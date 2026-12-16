@@ -18,9 +18,11 @@ use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
 use sunustock_shared::ProblemDetails;
 use sunustock_ui::{
-    Badge, Button, ButtonVariant, Checkbox, MAIN_CONTENT_ID, PasswordField, PasswordPurpose,
-    RadioGroup, RadioOption, Select, SelectOption, SkipLink, StatusPill, Switch, TabItem, TabPanel,
-    Tabs, TextField, Tone,
+    Badge, Button, ButtonVariant, ChartPoint, ChartSeries, Checkbox, ColumnAlign, CursorPagination,
+    DataTable, DeltaTrend, EmptyIllustration, KpiCard, KpiDelta, KpiHierarchy, KpiValue,
+    LineAreaChart, MAIN_CONTENT_ID, MoneyDisplay, PasswordField, PasswordPurpose, RadioGroup,
+    RadioOption, Select, SelectOption, SkipLink, SortDirection, SortState, StatusPill, Switch,
+    TabItem, TabPanel, TableColumn, TableState, Tabs, TextField, Tone,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -779,5 +781,211 @@ fn ui_tooltip_focus_aria_and_escape() -> Result<(), &'static str> {
     dispatch_key(&wrap, "Escape")?;
     assert_eq!(wrap.get_attribute("data-open").as_deref(), Some("false"));
     assert_eq!(tip.get_attribute("aria-hidden").as_deref(), Some("true"));
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_kpi_card_hierarchy_delta_and_masked_cost() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let _handle = mount_to(host.0.clone(), || {
+        view! {
+            <div data-test="hero-wrap">
+                <KpiCard
+                    label="Ventes du jour"
+                    hierarchy=KpiHierarchy::Hero
+                    value=Signal::stored(KpiValue::Money(Some(128_475_000)))
+                    delta=Signal::stored(Some(KpiDelta::new(
+                        1420,
+                        "vs dimanche",
+                        DeltaTrend::Up,
+                        Some(true),
+                    )))
+                />
+            </div>
+            <div data-test="masked-wrap">
+                <KpiCard
+                    label="Marge masquée"
+                    value=Signal::stored(KpiValue::Money(None))
+                />
+            </div>
+        }
+    });
+
+    let hero = query_one(&host.0, "[data-test='hero-wrap'] .ui-kpi")?;
+    assert_eq!(
+        hero.get_attribute("data-kpi-hierarchy").as_deref(),
+        Some("hero")
+    );
+    let hero_txt = hero.text_content().unwrap_or_default();
+    assert!(hero_txt.contains("FCFA"));
+    assert!(hero_txt.contains("↑"));
+    assert!(hero_txt.contains("+14,2"));
+
+    let masked = query_one(&host.0, "[data-test='masked-wrap']")?;
+    assert!(
+        masked
+            .query_selector(".ui-kpi")
+            .map_err(|_| "query masked")?
+            .is_none()
+    );
+    assert!(!masked.text_content().unwrap_or_default().contains('0'));
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_line_area_chart_svg_no_gradient_and_sr_table() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (series, set_series) = signal(ChartSeries::new(
+        "Cette sem.",
+        vec![
+            ChartPoint::new("Mar 8", "Mardi 8 déc.", 86_400_000),
+            ChartPoint::new("Mer 9", "Mercredi 9 déc.", 141_280_000),
+        ],
+    ));
+    let _handle = mount_to(host.0.clone(), move || {
+        view! { <LineAreaChart title="Ventes 7 j" primary=series /> }
+    });
+
+    let svg = query_one(&host.0, "svg.ui-chart-svg")?;
+    assert_eq!(svg.get_attribute("role").as_deref(), Some("img"));
+    assert!(
+        svg.query_selector("linearGradient")
+            .map_err(|_| "query linearGradient")?
+            .is_none()
+    );
+
+    let sr_table = query_one(&host.0, "table.ui-sr-only")?;
+    let sr_rows = sr_table
+        .query_selector_all("tbody tr")
+        .map_err(|_| "query sr rows")?;
+    assert_eq!(sr_rows.length(), 2);
+    assert!(sr_table.text_content().unwrap_or_default().contains("FCFA"));
+
+    set_series.set(ChartSeries::new("Vide", vec![]));
+    let empty = query_one(&host.0, ".ui-empty")?;
+    assert!(
+        empty
+            .text_content()
+            .unwrap_or_default()
+            .contains("Aucune vente")
+    );
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+struct TestRow {
+    id: &'static str,
+    label: &'static str,
+    amount_centimes: Option<i64>,
+}
+
+#[wasm_bindgen_test]
+fn ui_data_table_api_sort_pagination_and_states() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (sort_state, set_sort_state) = signal(None::<SortState>);
+    let (page_calls, set_page_calls) = signal(Vec::<String>::new());
+    let (retried, set_retried) = signal(false);
+
+    let rows = vec![
+        TestRow {
+            id: "r1",
+            label: "Z-Premier serveur",
+            amount_centimes: Some(5_000_000),
+        },
+        TestRow {
+            id: "r2",
+            label: "A-Second serveur",
+            amount_centimes: None,
+        },
+    ];
+    let (table_state, set_table_state) = signal(TableState::Ready(rows));
+
+    let _handle = mount_to(host.0.clone(), move || {
+        let cols = vec![
+            TableColumn::new("label", "Produit").sortable(),
+            TableColumn::new("amount", "Montant")
+                .with_align(ColumnAlign::Right)
+                .sortable(),
+        ];
+        view! {
+            <DataTable
+                caption="Test tableau"
+                columns=cols
+                state=table_state
+                key_fn=|r: &TestRow| r.id.to_owned()
+                row_cells=|r: &TestRow| {
+                    let amt = r.amount_centimes;
+                    vec![
+                        view! { <span>{r.label}</span> }.into_any(),
+                        view! { <MoneyDisplay centimes=Signal::stored(amt) /> }.into_any(),
+                    ]
+                }
+                sort=sort_state
+                on_sort=Callback::new(move |next| set_sort_state.set(Some(next)))
+                pagination=Signal::stored(Some(CursorPagination {
+                    has_prev: false,
+                    has_next: true,
+                    prev_cursor: None,
+                    next_cursor: Some(String::from("cur_2")),
+                    page_summary: Some(String::from("Page 1")),
+                }))
+                on_page=Callback::new(move |cur| {
+                    set_page_calls.update(|v| v.push(cur));
+                })
+            />
+        }
+    });
+
+    // Cliquer le tri ne réordonne jamais les lignes localement (seul on_sort est appelé)
+    let sort_btn = query_one(&host.0, "th button.ui-table-sort-btn")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast sort btn")?;
+    sort_btn.click();
+    assert_eq!(
+        sort_state.get_untracked(),
+        Some(SortState::new("label", SortDirection::Desc))
+    );
+    let rendered_rows = host
+        .0
+        .query_selector_all("tbody tr")
+        .map_err(|_| "query tbody tr")?;
+    assert_eq!(rendered_rows.length(), 2);
+    let first_key = rendered_rows
+        .item(0)
+        .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+        .and_then(|el| el.get_attribute("data-row-key"));
+    assert_eq!(first_key.as_deref(), Some("r1"));
+
+    // Pagination curseur
+    let next_btn = query_one(
+        &host.0,
+        "nav[aria-label='Pagination du tableau'] button:not(:disabled)",
+    )?
+    .dyn_into::<web_sys::HtmlElement>()
+    .map_err(|_| "cast next btn")?;
+    next_btn.click();
+    assert_eq!(page_calls.get_untracked(), vec![String::from("cur_2")]);
+
+    // États Loading / Empty / Error avec Réessayer
+    set_table_state.set(TableState::Loading { expected_rows: 3 });
+    let _skel = query_one(&host.0, ".ui-skel-table")?;
+
+    set_table_state.set(TableState::Empty {
+        title: "Vide".to_owned(),
+        description: "Aucune ligne".to_owned(),
+        illustration: EmptyIllustration::Catalogue,
+    });
+    let _empty = query_one(&host.0, ".ui-empty")?;
+
+    set_table_state.set(TableState::Error {
+        title: "Erreur".to_owned(),
+        message: "Réseau indisponible".to_owned(),
+        on_retry: Some(Callback::new(move |()| set_retried.set(true))),
+    });
+    let retry_btn = query_one(&host.0, ".ui-table-error-actions button")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast retry")?;
+    retry_btn.click();
+    assert!(retried.get_untracked());
     Ok(())
 }

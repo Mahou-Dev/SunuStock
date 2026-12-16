@@ -7,13 +7,16 @@
 pub mod a11y;
 pub mod badge;
 pub mod button;
+pub mod chart;
 pub mod controls;
 pub mod feedback;
 pub mod form;
 pub mod icons;
+pub mod kpi;
 pub mod money;
 pub mod overlay;
 pub mod surface;
+pub mod table;
 pub mod tabs;
 pub mod toast;
 pub mod tokens;
@@ -25,6 +28,10 @@ pub use a11y::{
 };
 pub use badge::{Badge, StatusPill, fallback_tone_label, resolve_pill_label};
 pub use button::{Button, ButtonVariant, IconButton};
+pub use chart::{
+    ChartGeometry, ChartPoint, ChartSeries, DirectLabel, LineAreaChart, PlottedPoint, YAxisTick,
+    build_chart_geometry, format_compact_fcfa_from_centimes, separate_vertical_labels,
+};
 pub use controls::{Checkbox, RadioGroup, RadioOption, Switch};
 pub use feedback::{AlertBanner, EmptyIllustration, EmptyState, OfflineBanner, OfflineState};
 pub use form::{
@@ -32,6 +39,10 @@ pub use form::{
     SearchField, Select, SelectOption, TextField, Textarea, evaluate_password_strength,
 };
 pub use icons::{Icon, IconKind};
+pub use kpi::{
+    DeltaTrend, KpiCard, KpiDelta, KpiHierarchy, KpiValue, delta_trend_arrow, format_bps_delta_fr,
+    format_bps_percent_fr,
+};
 pub use money::{
     FCFA_UNIT, MoneyDisplay, NARROW_NO_BREAK_SPACE, format_fcfa, format_fcfa_amount,
     format_fcfa_amount_i128, format_fcfa_i128, format_quantity_millis, round_centimes_to_fcfa,
@@ -40,6 +51,10 @@ pub use money::{
 pub use overlay::{ConfirmDialog, Dialog, DialogSize, Drawer, DrawerPlacement};
 pub use surface::{
     Divider, Skeleton, SkeletonKind, SurfacePadding, SurfacePanel, UrgencyEmptyLine,
+};
+pub use table::{
+    ColumnAlign, CursorPagination, DataTable, SortDirection, SortState, TableColumn, TableDensity,
+    TableState, aria_sort_value, next_sort_state,
 };
 pub use tabs::{TabItem, TabPanel, Tabs, TabsStyle, next_tab_index, tab_dom_id, tab_panel_dom_id};
 pub use toast::{

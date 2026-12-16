@@ -6,13 +6,16 @@
 use crate::api::storage::{STORAGE_KEY_DENSITY, STORAGE_KEY_THEME, get_preference, set_preference};
 use leptos::prelude::*;
 use sunustock_ui::{
-    AlertBanner, Badge, Button, ButtonVariant, Checkbox, ConfirmDialog, DensityMode, Dialog,
-    DialogSize, Divider, Drawer, DrawerPlacement, EmptyIllustration, EmptyState, Icon, IconButton,
-    IconKind, MAIN_CONTENT_ID, MoneyDisplay, NumberField, OfflineBanner, OfflineState,
-    PasswordField, PasswordPurpose, RadioGroup, RadioOption, SearchField, Select, SelectOption,
-    Size, Skeleton, SkeletonKind, SkipLink, StatusPill, SurfacePanel, Switch, TabItem, TabPanel,
-    Tabs, TabsStyle, TextField, Textarea, ThemeMode, ToastAction, ToastOptions, ToastProvider,
-    Tone, Tooltip, TooltipPlacement, UrgencyEmptyLine, format_quantity_millis, use_toast,
+    AlertBanner, Badge, Button, ButtonVariant, ChartPoint, ChartSeries, Checkbox, ColumnAlign,
+    ConfirmDialog, CursorPagination, DataTable, DeltaTrend, DensityMode, Dialog, DialogSize,
+    Divider, Drawer, DrawerPlacement, EmptyIllustration, EmptyState, Icon, IconButton, IconKind,
+    KpiCard, KpiDelta, KpiHierarchy, KpiValue, LineAreaChart, MAIN_CONTENT_ID, MoneyDisplay,
+    NumberField, OfflineBanner, OfflineState, PasswordField, PasswordPurpose, RadioGroup,
+    RadioOption, SearchField, Select, SelectOption, Size, Skeleton, SkeletonKind, SkipLink,
+    SortDirection, SortState, StatusPill, SurfacePanel, Switch, TabItem, TabPanel, TableColumn,
+    TableState, Tabs, TabsStyle, TextField, Textarea, ThemeMode, ToastAction, ToastOptions,
+    ToastProvider, Tone, Tooltip, TooltipPlacement, UrgencyEmptyLine, format_quantity_millis,
+    use_toast,
 };
 
 /// Marqueur exclusif à la vitrine dev ; utilisé par la garde CI pour prouver son absence
@@ -512,6 +515,311 @@ fn OverlaysAndToastsSection() -> impl IntoView {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DemoMovementRow {
+    id: &'static str,
+    product: &'static str,
+    reference: &'static str,
+    warehouse: &'static str,
+    operation: &'static str,
+    qty_millis: i64,
+    unit: &'static str,
+    amount_centimes: Option<i64>,
+    time_label: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DemoTableView {
+    Ready,
+    Loading,
+    Empty,
+    Error,
+}
+
+fn demo_movement_rows() -> Vec<DemoMovementRow> {
+    vec![
+        DemoMovementRow {
+            id: "m1",
+            product: "Ciment 32,5 R 50 kg",
+            reference: "Ticket VNT-2026-1084",
+            warehouse: "Boutique Escale",
+            operation: "Vente comptoir",
+            qty_millis: -12_000,
+            unit: "sacs",
+            amount_centimes: Some(5_580_000),
+            time_label: "14:42",
+        },
+        DemoMovementRow {
+            id: "m2",
+            product: "Fer à béton HA 12 mm (12 m)",
+            reference: "Bon BC-2026-0041",
+            warehouse: "Dépôt Boucotte",
+            operation: "Réception fournisseur",
+            qty_millis: 50_000,
+            unit: "u",
+            amount_centimes: Some(26_375_000),
+            time_label: "13:18",
+        },
+        DemoMovementRow {
+            id: "m3",
+            product: "Peinture Vinylique Mat 15 L",
+            reference: "Ticket VNT-2026-1083",
+            warehouse: "Boutique Escale",
+            operation: "Vente comptoir",
+            qty_millis: -3_000,
+            unit: "seaux",
+            amount_centimes: Some(7_455_000),
+            time_label: "12:55",
+        },
+        DemoMovementRow {
+            id: "m4",
+            product: "Couronne câble électrique 2,5 mm²",
+            reference: "Ticket VNT-2026-1082",
+            warehouse: "Dépôt Boucotte",
+            operation: "Vente comptoir",
+            qty_millis: -6_000,
+            unit: "rlx",
+            amount_centimes: Some(11_820_000),
+            time_label: "11:37",
+        },
+        DemoMovementRow {
+            id: "m5",
+            product: "Carreau grès 60×60 beige (casse manutention)",
+            reference: "Ajustement AJ-2026-0211",
+            warehouse: "Dépôt Boucotte",
+            operation: "Ajustement stock",
+            qty_millis: -2_000,
+            unit: "ctn",
+            amount_centimes: None,
+            time_label: "10:49",
+        },
+    ]
+}
+
+#[component]
+fn DataAndChartsSection() -> impl IntoView {
+    let (sort_state, set_sort_state) = signal(Some(SortState::new("time", SortDirection::Desc)));
+    let (page_cursor, set_page_cursor) = signal(String::from("page_1"));
+    let (table_view, set_table_view) = signal(DemoTableView::Ready);
+
+    let primary_series = Signal::stored(ChartSeries::new(
+        "Cette sem.",
+        vec![
+            ChartPoint::new("Mar 8", "Mardi 8 déc.", 86_400_000),
+            ChartPoint::new("Mer 9", "Mercredi 9 déc.", 92_150_000),
+            ChartPoint::new("Jeu 10", "Jeudi 10 déc.", 104_500_000),
+            ChartPoint::new("Ven 11", "Vendredi 11 déc.", 112_800_000),
+            ChartPoint::new("Sam 12", "Samedi 12 déc.", 141_280_000),
+            ChartPoint::new("Dim 13", "Dimanche 13 déc.", 112_450_000),
+            ChartPoint::new("Lun 14", "Lundi 14 déc.", 128_475_000),
+        ],
+    ));
+    let comparison_series = Signal::stored(Some(ChartSeries::new(
+        "Sem. préc.",
+        vec![
+            ChartPoint::new("Mar 8", "Mardi 1er déc.", 78_900_000),
+            ChartPoint::new("Mer 9", "Mercredi 2 déc.", 85_200_000),
+            ChartPoint::new("Jeu 10", "Jeudi 3 déc.", 82_100_000),
+            ChartPoint::new("Ven 11", "Vendredi 4 déc.", 98_400_000),
+            ChartPoint::new("Sam 12", "Samedi 5 déc.", 119_500_000),
+            ChartPoint::new("Dim 13", "Dimanche 6 déc.", 101_000_000),
+            ChartPoint::new("Lun 14", "Lundi 7 déc.", 102_300_000),
+        ],
+    )));
+
+    let columns = vec![
+        TableColumn::new("product", "Produit").mobile_priority(),
+        TableColumn::new("warehouse", "Dépôt"),
+        TableColumn::new("operation", "Opération"),
+        TableColumn::new("qty", "Quantité").with_align(ColumnAlign::Right),
+        TableColumn::new("amount", "Montant")
+            .with_align(ColumnAlign::Right)
+            .sortable(),
+        TableColumn::new("time", "Heure")
+            .with_align(ColumnAlign::Right)
+            .sortable(),
+    ];
+
+    let rows_static = demo_movement_rows();
+    let table_state = Signal::derive(move || match table_view.get() {
+        DemoTableView::Ready => TableState::Ready(rows_static.clone()),
+        DemoTableView::Loading => TableState::Loading { expected_rows: 4 },
+        DemoTableView::Empty => TableState::Empty {
+            title: "Aucun mouvement trouvé".to_owned(),
+            description: "Modifiez le filtre de dépôt ou de période pour afficher l'historique."
+                .to_owned(),
+            illustration: EmptyIllustration::SearchEmpty,
+        },
+        DemoTableView::Error => TableState::Error {
+            title: "Chargement impossible".to_owned(),
+            message: "Le serveur n'a pas répondu dans le délai imparti.".to_owned(),
+            on_retry: Some(Callback::new(move |()| {
+                set_table_view.set(DemoTableView::Ready);
+            })),
+        },
+    });
+
+    let pagination = Signal::derive(move || {
+        let cur = page_cursor.get();
+        let has_prev = cur != "page_1";
+        let has_next = cur == "page_1";
+        Some(CursorPagination {
+            has_prev,
+            has_next,
+            prev_cursor: Some(String::from("page_1")),
+            next_cursor: Some(String::from("cursor_2026_12_14_1049")),
+            page_summary: Some(format!("5 derniers mouvements · curseur {cur}")),
+        })
+    });
+
+    view! {
+        <div data-testid="b2b-section">
+            <SurfacePanel aria_label="Indicateurs et visualisation Lot B2b">
+            <h2 class="ds-section-title">"7. Données & Visualisation : KpiCard, LineAreaChart & DataTable (Lot B2b)"</h2>
+            <div class="ds-stack">
+                <div class="ds-b2b-hero-split">
+                    <div data-testid="b2b-kpi-hero">
+                        <KpiCard
+                            label="Ventes du jour"
+                            hierarchy=KpiHierarchy::Hero
+                            value=Signal::stored(KpiValue::Money(Some(128_475_000)))
+                            delta=Signal::stored(Some(KpiDelta::new(
+                                1420,
+                                "vs dimanche · 19 encaissements comptoir",
+                                DeltaTrend::Up,
+                                Some(true),
+                            )))
+                        />
+                    </div>
+                    <Divider vertical=true />
+                    <div class="ds-b2b-submetrics">
+                        <KpiCard
+                            label="Valeur du stock disponible"
+                            hierarchy=KpiHierarchy::Standard
+                            value=Signal::stored(KpiValue::Money(Some(4_861_230_000)))
+                            subtitle=Signal::stored(Some("2 dépôts · 1 rupture, 3 stocks bas".to_owned()))
+                        />
+                        <KpiCard
+                            label="Marge estimée sur 30 jours"
+                            hierarchy=KpiHierarchy::Standard
+                            value=Signal::stored(KpiValue::PercentBps(2340))
+                            subtitle=Signal::stored(Some("Réservée Admin / Gestionnaire".to_owned()))
+                        />
+                    </div>
+                </div>
+
+                <div data-testid="b2b-kpi-masked">
+                    <KpiCard
+                        label="Coût CUMP masqué (Vendeur)"
+                        hierarchy=KpiHierarchy::Compact
+                        value=Signal::stored(KpiValue::Money(None))
+                    />
+                </div>
+
+                <Divider />
+
+                <div data-testid="b2b-chart-wrap">
+                    <LineAreaChart
+                        title="Les ventes gagnent +14,2 % cette semaine, pic samedi à 1 412 800 FCFA"
+                        primary=primary_series
+                        comparison=comparison_series
+                    />
+                </div>
+
+                <Divider />
+
+                <div class="ds-flex-row">
+                    <Button
+                        variant=ButtonVariant::Secondary
+                        size=Size::Sm
+                        on_click=Callback::new(move |_| set_table_view.set(DemoTableView::Ready))
+                    >
+                        "État Prêt"
+                    </Button>
+                    <Button
+                        variant=ButtonVariant::Secondary
+                        size=Size::Sm
+                        on_click=Callback::new(move |_| set_table_view.set(DemoTableView::Loading))
+                    >
+                        "État Chargement"
+                    </Button>
+                    <Button
+                        variant=ButtonVariant::Secondary
+                        size=Size::Sm
+                        on_click=Callback::new(move |_| set_table_view.set(DemoTableView::Empty))
+                    >
+                        "État Vide"
+                    </Button>
+                    <span data-testid="b2b-table-state-error">
+                        <Button
+                            variant=ButtonVariant::Secondary
+                            size=Size::Sm
+                            on_click=Callback::new(move |_| set_table_view.set(DemoTableView::Error))
+                        >
+                            "État Erreur"
+                        </Button>
+                    </span>
+                </div>
+
+                <div class="ds-flex-row">
+                    <span class="ui-field-help" data-testid="b2b-sort-state">
+                        {move || match sort_state.get() {
+                            Some(s) => format!("Tri API demandé : {}:{}", s.column_key, match s.direction {
+                                SortDirection::Asc => "asc",
+                                SortDirection::Desc => "desc",
+                            }),
+                            None => "Tri API : aucun".to_owned(),
+                        }}
+                    </span>
+                    <span class="ui-field-help" data-testid="b2b-page-cursor">
+                        {move || format!("Curseur actif : {}", page_cursor.get())}
+                    </span>
+                </div>
+
+                <div data-testid="b2b-table-wrap">
+                    <DataTable
+                        caption="Cinq derniers mouvements de stock"
+                        columns=columns
+                        state=table_state
+                        key_fn=|row: &DemoMovementRow| row.id.to_owned()
+                        row_cells=|row: &DemoMovementRow| {
+                            let qty_txt = format_quantity_millis(row.qty_millis, row.unit);
+                            let amt = row.amount_centimes;
+                            vec![
+                                view! {
+                                    <div>
+                                        <strong>{row.product}</strong>
+                                        <span class="ds-b2b-cell-sub">{row.reference}</span>
+                                    </div>
+                                }
+                                .into_any(),
+                                view! { <span>{row.warehouse}</span> }.into_any(),
+                                view! { <span>{row.operation}</span> }.into_any(),
+                                view! { <span class="tnum">{qty_txt}</span> }.into_any(),
+                                view! {
+                                    {if let Some(c) = amt {
+                                        view! { <MoneyDisplay centimes=Signal::stored(Some(c)) /> }.into_any()
+                                    } else {
+                                        view! { <span class="ui-field-help">"Masqué"</span> }.into_any()
+                                    }}
+                                }
+                                .into_any(),
+                                view! { <span class="tnum">{row.time_label}</span> }.into_any(),
+                            ]
+                        }
+                        sort=sort_state
+                        on_sort=Callback::new(move |next| set_sort_state.set(Some(next)))
+                        pagination=pagination
+                        on_page=Callback::new(move |cursor| set_page_cursor.set(cursor))
+                        sticky_header=true
+                    />
+                </div>
+            </div>
+        </SurfacePanel>
+        </div>
+    }
+}
+
 #[component]
 fn DesignSystemShell() -> impl IntoView {
     let (initial_theme, initial_density) = apply_initial_query_preferences();
@@ -547,7 +855,7 @@ fn DesignSystemShell() -> impl IntoView {
         >
             <header class="ds-header">
                 <div>
-                    <h1 class="ds-title">"SunuStock — Design System (Lots B1 & B2a)"</h1>
+                    <h1 class="ds-title">"SunuStock — Design System (Lots B1, B2a & B2b)"</h1>
                     <p class="ds-subtitle">"Tokens Casamance, typographie Grand-Livre FCFA et composants accessibles"</p>
                 </div>
                 <div class="ds-toolbar">
@@ -570,6 +878,7 @@ fn DesignSystemShell() -> impl IntoView {
             <ControlsAndTabsSection />
             <FeedbackAndEmptySection />
             <OverlaysAndToastsSection />
+            <DataAndChartsSection />
         </main>
     }
 }
