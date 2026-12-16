@@ -1,10 +1,13 @@
 //! Tests navigateur `wasm-bindgen-test` exécutés sous moteur V8/Chromium réel.
 //!
 //! Ces tests valident le comportement réel des API Web (`crypto`, `localStorage`, DOM `data-theme`,
-//! `js_sys::Date`, `AbortController`) sous la cible `wasm32-unknown-unknown`.
+//! `js_sys::Date`, `AbortController`) ainsi que l'accessibilité (ARIA, clavier, stabilité largeur)
+//! des composants interactifs `sunustock-ui` sous la cible `wasm32-unknown-unknown`.
 
 #![cfg(target_arch = "wasm32")]
 
+use leptos::mount::mount_to;
+use leptos::prelude::*;
 use sunustock_app::api::error::{ApiClientError, map_problem_details};
 use sunustock_app::api::idempotency::generate_idempotency_key;
 use sunustock_app::api::storage::{
@@ -14,6 +17,12 @@ use sunustock_app::api::storage::{
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
 use sunustock_shared::ProblemDetails;
+use sunustock_ui::{
+    Badge, Button, ButtonVariant, Checkbox, MAIN_CONTENT_ID, PasswordField, PasswordPurpose,
+    RadioGroup, RadioOption, Select, SelectOption, SkipLink, StatusPill, Switch, TabItem, TabPanel,
+    Tabs, TextField, Tone,
+};
+use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -142,4 +151,423 @@ fn browser_problem_details_distinguishes_csrf_from_rbac() {
         map_problem_details(403, Some(rbac), "", None),
         ApiClientError::Forbidden(_)
     ));
+}
+
+// =============================================================================
+// Tests DOM des composants interactifs `sunustock-ui` (Amendements B1-4 & B1-5)
+// =============================================================================
+
+struct HostGuard(web_sys::HtmlElement);
+
+impl Drop for HostGuard {
+    fn drop(&mut self) {
+        self.0.remove();
+    }
+}
+
+fn mount_test_host() -> Result<(web_sys::Document, HostGuard), &'static str> {
+    let doc = web_sys::window()
+        .and_then(|w| w.document())
+        .ok_or("document indisponible")?;
+    let body = doc.body().ok_or("body indisponible")?;
+    let host = doc
+        .create_element("div")
+        .map_err(|_| "create_element div")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast HtmlElement")?;
+    body.append_child(&host).map_err(|_| "append_child host")?;
+    Ok((doc, HostGuard(host)))
+}
+
+fn query_one(root: &web_sys::Element, selector: &str) -> Result<web_sys::Element, &'static str> {
+    root.query_selector(selector)
+        .map_err(|_| "query_selector invalide")?
+        .ok_or("élément introuvable dans le DOM")
+}
+
+fn dispatch_key(target: &web_sys::EventTarget, key: &str) -> Result<(), &'static str> {
+    let init = web_sys::KeyboardEventInit::new();
+    init.set_key(key);
+    init.set_bubbles(true);
+    init.set_cancelable(true);
+    let ev = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init)
+        .map_err(|_| "KeyboardEvent::new")?;
+    target
+        .dispatch_event(&ev)
+        .map_err(|_| "dispatch_event keydown")?;
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_tabs_aria_and_keyboard_navigation() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (active, set_active) = signal(String::from("all"));
+    let _handle = mount_to(host.0.clone(), move || {
+        let items = vec![
+            TabItem::new("all", "Tout").with_count(5),
+            TabItem::new("disabled", "Inactif").disabled(true),
+            TabItem::new("sales", "Ventes"),
+            TabItem::new("adj", "Ajustements"),
+        ];
+        view! {
+            <Tabs
+                items=items
+                active=active
+                on_change=Callback::new(move |id| set_active.set(id))
+                aria_label="Opérations"
+                id_prefix="test-tabs"
+            />
+            <TabPanel id_prefix="test-tabs" active=active>
+                <p>{move || format!("Contenu: {}", active.get())}</p>
+            </TabPanel>
+        }
+    });
+
+    let tablist = query_one(&host.0, "[role='tablist']")?;
+    assert_eq!(
+        tablist.get_attribute("aria-label").as_deref(),
+        Some("Opérations")
+    );
+    let panel = query_one(&host.0, "[role='tabpanel']")?;
+    assert_eq!(panel.id(), "test-tabs-panel");
+    assert_eq!(
+        panel.get_attribute("aria-labelledby").as_deref(),
+        Some("test-tabs-tab-all")
+    );
+
+    let tabs = host
+        .0
+        .query_selector_all("[role='tab']")
+        .map_err(|_| "query_selector_all tab")?;
+    assert_eq!(tabs.length(), 4);
+    let first = tabs
+        .item(0)
+        .ok_or("tab 0")?
+        .dyn_into::<web_sys::Element>()
+        .map_err(|_| "cast Element")?;
+    assert_eq!(
+        first.get_attribute("aria-selected").as_deref(),
+        Some("true")
+    );
+    assert_eq!(
+        first.get_attribute("aria-controls").as_deref(),
+        Some("test-tabs-panel")
+    );
+
+    // ArrowRight depuis le 1er onglet saute l'onglet désactivé et active "sales"
+    dispatch_key(&first, "ArrowRight")?;
+    assert_eq!(active.get_untracked(), "sales");
+    assert_eq!(
+        panel.get_attribute("aria-labelledby").as_deref(),
+        Some("test-tabs-tab-sales")
+    );
+
+    let sales_tab = tabs.item(2).ok_or("tab 2")?;
+    dispatch_key(&sales_tab, "End")?;
+    assert_eq!(active.get_untracked(), "adj");
+
+    let adj_tab = tabs.item(3).ok_or("tab 3")?;
+    dispatch_key(&adj_tab, "Home")?;
+    assert_eq!(active.get_untracked(), "all");
+
+    dispatch_key(&first, "ArrowLeft")?;
+    assert_eq!(active.get_untracked(), "adj");
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_switch_aria_and_keyboard_toggle() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (checked, set_checked) = signal(false);
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <Switch
+                label="Alertes rupture"
+                checked=checked
+                on_toggle=Callback::new(move |v| set_checked.set(v))
+                hint=Some("Actif par dépôt".to_owned())
+            />
+        }
+    });
+
+    let sw = query_one(&host.0, "[role='switch']")?;
+    assert_eq!(sw.get_attribute("aria-checked").as_deref(), Some("false"));
+    assert!(sw.has_attribute("aria-labelledby"));
+    assert!(sw.has_attribute("aria-describedby"));
+
+    dispatch_key(&sw, " ")?;
+    assert!(checked.get_untracked());
+    assert_eq!(sw.get_attribute("aria-checked").as_deref(), Some("true"));
+
+    dispatch_key(&sw, "Enter")?;
+    assert!(!checked.get_untracked());
+    assert_eq!(sw.get_attribute("aria-checked").as_deref(), Some("false"));
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_checkbox_aria_and_toggle() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (checked, set_checked) = signal(false);
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <Checkbox
+                label="Inclure stock nul"
+                checked=checked
+                on_change=Callback::new(move |v| set_checked.set(v))
+                hint=Some("Inclut les articles épuisés".to_owned())
+            />
+        }
+    });
+
+    let input = query_one(&host.0, "input[type='checkbox']")?
+        .dyn_into::<web_sys::HtmlInputElement>()
+        .map_err(|_| "cast checkbox")?;
+    let label = query_one(&host.0, "label")?;
+    assert_eq!(
+        label.get_attribute("for").as_deref(),
+        Some(input.id().as_str())
+    );
+    assert!(input.has_attribute("aria-describedby"));
+
+    input.click();
+    assert!(checked.get_untracked());
+    assert!(input.checked());
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_radiogroup_aria_and_selection() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (selected, set_selected) = signal(String::from("cash"));
+    let _handle = mount_to(host.0.clone(), move || {
+        let opts = vec![
+            RadioOption::new("cash", "Espèces"),
+            RadioOption::new("wave", "Wave"),
+        ];
+        view! {
+            <RadioGroup
+                label="Paiement"
+                options=opts
+                selected=selected
+                on_change=Callback::new(move |v| set_selected.set(v))
+                tactile=true
+            />
+        }
+    });
+
+    let group = query_one(&host.0, "[role='radiogroup']")?;
+    let legend_id = group
+        .get_attribute("aria-labelledby")
+        .ok_or("aria-labelledby manquant")?;
+    let legend = query_one(&host.0, &format!("#{legend_id}"))?;
+    assert_eq!(legend.text_content().as_deref(), Some("Paiement"));
+
+    let wave = query_one(&host.0, "input[type='radio'][value='wave']")?
+        .dyn_into::<web_sys::HtmlInputElement>()
+        .map_err(|_| "cast radio")?;
+    wave.click();
+    assert_eq!(selected.get_untracked(), "wave");
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_select_aria_and_change() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (val, set_val) = signal(String::from("esc"));
+    let _handle = mount_to(host.0.clone(), move || {
+        let opts = vec![
+            SelectOption::new("esc", "Boutique Escale"),
+            SelectOption::new("bou", "Dépôt Boucotte"),
+        ];
+        view! {
+            <Select
+                label="Dépôt"
+                options=opts
+                value=val
+                on_change=Callback::new(move |v| set_val.set(v))
+                error=Some("Sélection obligatoire".to_owned())
+            />
+        }
+    });
+
+    let sel = query_one(&host.0, "select")?
+        .dyn_into::<web_sys::HtmlSelectElement>()
+        .map_err(|_| "cast select")?;
+    let label = query_one(&host.0, "label")?;
+    assert_eq!(
+        label.get_attribute("for").as_deref(),
+        Some(sel.id().as_str())
+    );
+    assert_eq!(sel.get_attribute("aria-invalid").as_deref(), Some("true"));
+    assert!(sel.has_attribute("aria-describedby"));
+
+    sel.set_value("bou");
+    let init = web_sys::EventInit::new();
+    init.set_bubbles(true);
+    let ev = web_sys::Event::new_with_event_init_dict("change", &init)
+        .map_err(|_| "Event::new change")?;
+    sel.dispatch_event(&ev).map_err(|_| "dispatch change")?;
+    assert_eq!(val.get_untracked(), "bou");
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_fields_and_password_purpose_aria() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (txt, set_txt) = signal(String::new());
+    let (pwd_in, set_pwd_in) = signal(String::new());
+    let (pwd_new, set_pwd_new) = signal(String::from("Boutique#26"));
+
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <TextField
+                label="Nom"
+                value=txt
+                on_input=Callback::new(move |v| set_txt.set(v))
+                error=Some("Champ requis".to_owned())
+            />
+            <div data-test="signin-wrap">
+                <PasswordField
+                    label="Connexion"
+                    value=pwd_in
+                    on_input=Callback::new(move |v| set_pwd_in.set(v))
+                    purpose=PasswordPurpose::SignIn
+                />
+            </div>
+            <div data-test="newpwd-wrap">
+                <PasswordField
+                    label="Nouveau"
+                    value=pwd_new
+                    on_input=Callback::new(move |v| set_pwd_new.set(v))
+                    purpose=PasswordPurpose::NewPassword
+                />
+            </div>
+        }
+    });
+
+    let tf_input = query_one(&host.0, "input[type='text']")?;
+    assert_eq!(
+        tf_input.get_attribute("aria-invalid").as_deref(),
+        Some("true")
+    );
+    let err_id = tf_input
+        .get_attribute("aria-describedby")
+        .ok_or("aria-describedby manquant")?;
+    let err_el = query_one(&host.0, &format!("#{err_id}"))?;
+    assert_eq!(err_el.get_attribute("role").as_deref(), Some("alert"));
+
+    // SignIn : aucune jauge, bascule œil fonctionnelle
+    let signin = query_one(&host.0, "[data-test='signin-wrap']")?;
+    assert!(
+        signin
+            .query_selector(".ui-pwd-meter")
+            .map_err(|_| "query meter")?
+            .is_none()
+    );
+    let signin_input = query_one(&signin, "input")?;
+    assert_eq!(
+        signin_input.get_attribute("autocomplete").as_deref(),
+        Some("current-password")
+    );
+    let eye = query_one(&signin, "button.ui-input-addon-btn")?
+        .dyn_into::<web_sys::HtmlButtonElement>()
+        .map_err(|_| "cast eye btn")?;
+    assert_eq!(eye.get_attribute("aria-pressed").as_deref(), Some("false"));
+    eye.click();
+    assert_eq!(eye.get_attribute("aria-pressed").as_deref(), Some("true"));
+    assert_eq!(signin_input.get_attribute("type").as_deref(), Some("text"));
+
+    // NewPassword : jauge indicative affichée
+    let newpwd = query_one(&host.0, "[data-test='newpwd-wrap']")?;
+    let meter = query_one(&newpwd, ".ui-pwd-meter")?;
+    let meter_text = meter.text_content().unwrap_or_default().to_lowercase();
+    assert!(meter_text.contains("indicatif"));
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_button_preserves_width_in_loading_state() -> Result<(), &'static str> {
+    let (doc, host) = mount_test_host()?;
+    let stylesheet = doc
+        .create_element("style")
+        .map_err(|_| "create_element style")?;
+    stylesheet.set_text_content(Some(include_str!("../../ui/styles/ui.css")));
+    doc.head()
+        .ok_or("head indisponible")?
+        .append_child(&stylesheet)
+        .map_err(|_| "append_child style")?;
+
+    let (loading, set_loading) = signal(false);
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <Button variant=ButtonVariant::Primary loading=loading>
+                "Enregistrer le bon"
+            </Button>
+        }
+    });
+
+    let btn = query_one(&host.0, "button.ui-btn")?
+        .dyn_into::<web_sys::HtmlButtonElement>()
+        .map_err(|_| "cast button")?;
+    let w_idle = btn.get_bounding_client_rect().width();
+    assert!(w_idle > 20.0);
+    assert_eq!(btn.get_attribute("aria-busy").as_deref(), Some("false"));
+
+    set_loading.set(true);
+    let w_loading = btn.get_bounding_client_rect().width();
+    stylesheet.remove();
+    assert!(
+        (w_loading - w_idle).abs() < 0.5,
+        "w_idle={w_idle} w_loading={w_loading}"
+    );
+    assert_eq!(btn.get_attribute("aria-busy").as_deref(), Some("true"));
+    assert!(btn.disabled());
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_status_pill_and_badge_never_use_color_alone() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let _handle = mount_to(host.0.clone(), || {
+        view! {
+            <Badge tone=Tone::Danger dot=true>"Rupture"</Badge>
+            <StatusPill tone=Tone::Warning label="J-7" dot=true />
+            <StatusPill tone=Tone::Danger label="   " dot=true />
+        }
+    });
+
+    let badges = host
+        .0
+        .query_selector_all(".ui-badge")
+        .map_err(|_| "query_selector_all .ui-badge")?;
+    assert_eq!(badges.length(), 3);
+    for idx in 0..badges.length() {
+        let el = badges
+            .item(idx)
+            .ok_or("badge manquant")?
+            .dyn_into::<web_sys::Element>()
+            .map_err(|_| "cast badge")?;
+        let text = el.text_content().unwrap_or_default();
+        assert_ne!(text.trim(), "", "badge #{idx} sans texte");
+        let dot = query_one(&el, ".ui-badge-dot")?;
+        assert_eq!(dot.get_attribute("aria-hidden").as_deref(), Some("true"));
+    }
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn ui_skip_link_targets_main_content() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let _handle = mount_to(host.0.clone(), || {
+        view! {
+            <SkipLink />
+            <main id=MAIN_CONTENT_ID tabindex="-1">"Contenu"</main>
+        }
+    });
+
+    let link = query_one(&host.0, "a.ui-skip-link")?;
+    assert_eq!(link.get_attribute("href").as_deref(), Some("#main-content"));
+    assert_ne!(link.text_content().unwrap_or_default().trim(), "");
+    Ok(())
 }

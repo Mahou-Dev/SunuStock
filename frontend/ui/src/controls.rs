@@ -14,6 +14,8 @@ pub fn Switch(
 ) -> impl IntoView {
     let label_id = next_ui_id("switch-lbl");
     let label_id_attr = label_id.clone();
+    let hint_id = format!("{label_id}-hint");
+    let hint_id_attr = hint_id.clone();
 
     let trigger = move || {
         if !disabled.get_untracked() {
@@ -29,6 +31,7 @@ pub fn Switch(
                 class=move || if checked.get() { "ui-switch is-checked" } else { "ui-switch" }
                 aria-checked=move || if checked.get() { "true" } else { "false" }
                 aria-labelledby=label_id_attr
+                aria-describedby=move || hint.get().map(|_| hint_id_attr.clone())
                 disabled=move || disabled.get()
                 on:click=move |_| trigger()
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| {
@@ -44,7 +47,7 @@ pub fn Switch(
             <div class="ui-control-copy">
                 <span id=label_id class="ui-control-label">{move || label.get()}</span>
                 {move || hint.get().map(|h| view! {
-                    <span class="ui-field-help">{h}</span>
+                    <span id=hint_id.clone() class="ui-field-help">{h}</span>
                 })}
             </div>
         </div>
@@ -62,6 +65,8 @@ pub fn Checkbox(
 ) -> impl IntoView {
     let id = next_ui_id("check");
     let label_for = id.clone();
+    let hint_id = format!("{id}-hint");
+    let hint_id_attr = hint_id.clone();
 
     view! {
         <label for=label_for class="ui-checkbox-row">
@@ -71,12 +76,13 @@ pub fn Checkbox(
                 class="ui-checkbox"
                 prop:checked=move || checked.get()
                 disabled=move || disabled.get()
+                aria-describedby=move || hint.get().map(|_| hint_id_attr.clone())
                 on:change=move |ev| on_change.run(event_target_checked(&ev))
             />
             <span class="ui-control-copy">
                 <span class="ui-control-label">{move || label.get()}</span>
                 {move || hint.get().map(|h| view! {
-                    <span class="ui-field-help">{h}</span>
+                    <span id=hint_id.clone() class="ui-field-help">{h}</span>
                 })}
             </span>
         </label>
@@ -123,6 +129,8 @@ pub fn RadioGroup(
     #[prop(optional, into)] disabled: Signal<bool>,
 ) -> impl IntoView {
     let group_id = next_ui_id("radio");
+    let legend_id = format!("{group_id}-legend");
+    let legend_ref = legend_id.clone();
     let group_cls = if tactile {
         "ui-radio-group ui-radio-group--tactile"
     } else {
@@ -131,8 +139,8 @@ pub fn RadioGroup(
 
     view! {
         <fieldset class="ui-fieldset">
-            <legend class="ui-field-label">{label}</legend>
-            <div class=group_cls role="radiogroup">
+            <legend id=legend_id class="ui-field-label">{label}</legend>
+            <div class=group_cls role="radiogroup" aria-labelledby=legend_ref>
                 {move || {
                     let opts = options.get();
                     let cur = selected.get();

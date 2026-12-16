@@ -315,7 +315,8 @@ async fn isolates_api_docs_and_missing_static_assets_as_problem_json()
         "application/problem+json"
     );
 
-    // 2. Routes /api/*, /api-docs/* et /swagger-ui* (quand OPENAPI_ENABLED=false) -> 404 ProblemDetails
+    // 2. Routes /api/*, /api-docs/*, /swagger-ui* (quand OPENAPI_ENABLED=false)
+    //    et /design-system* (vitrine réservée au dev) -> 404 ProblemDetails
     for (method, path) in [
         (Method::GET, "/api"),
         (Method::GET, "/api/v1/inconnue"),
@@ -323,6 +324,8 @@ async fn isolates_api_docs_and_missing_static_assets_as_problem_json()
         (Method::GET, "/api-docs/openapi.json"),
         (Method::GET, "/swagger-ui"),
         (Method::GET, "/swagger-ui/index.html"),
+        (Method::GET, "/design-system"),
+        (Method::GET, "/design-system/buttons"),
     ] {
         let (st, hdrs, body) = send(&app, method, path, None).await?;
         assert_eq!(st, StatusCode::NOT_FOUND, "{path} doit retourner 404");
@@ -378,5 +381,51 @@ async fn openapi_csp_exception_is_strictly_bounded_to_swagger_ui_when_enabled()
         );
     }
 
+    Ok(())
+}
+
+#[test]
+fn rg01_shared_matches_domain_on_all_cases() -> Result<(), Box<dyn std::error::Error>> {
+    let cases = [
+        0_i64,
+        49,
+        50,
+        -49,
+        -50,
+        999,
+        1_000,
+        -999,
+        -1_000,
+        150_049,
+        150_050,
+        -250_050,
+        125_000_050,
+        128_475_000,
+        i64::MAX / 2,
+        i64::MIN / 2,
+    ];
+    for centimes in cases {
+        let domain_round = sunustock_domain::round_centimes_to_fcfa(centimes)?;
+        let shared_round =
+            sunustock_shared::money::round_centimes_to_fcfa(centimes).ok_or("shared overflow")?;
+        assert_eq!(domain_round, shared_round, "centimes={centimes}");
+
+        let domain_fmt = sunustock_domain::format_fcfa(centimes)?;
+        let shared_fmt = sunustock_shared::money::format_fcfa(centimes);
+        assert_eq!(
+            domain_fmt.replace('\u{00A0}', " "),
+            shared_fmt.replace('\u{202F}', " "),
+            "centimes={centimes}"
+        );
+    }
+
+    for millis in [0_i64, 50_000, 1_250_500, -3_250, 1_005, -1_000_250] {
+        let domain_qty = sunustock_domain::format_quantity_fr(millis);
+        let shared_qty = sunustock_shared::money::format_quantity_millis_fr(
+            millis,
+            sunustock_shared::money::NO_BREAK_SPACE,
+        );
+        assert_eq!(domain_qty, shared_qty, "millis={millis}");
+    }
     Ok(())
 }

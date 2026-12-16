@@ -7,11 +7,16 @@ use crate::api::storage::{STORAGE_KEY_DENSITY, STORAGE_KEY_THEME, get_preference
 use leptos::prelude::*;
 use sunustock_ui::{
     AlertBanner, Badge, Button, ButtonVariant, Checkbox, DensityMode, Divider, EmptyIllustration,
-    EmptyState, Icon, IconButton, IconKind, MoneyDisplay, NumberField, OfflineBanner, OfflineState,
-    PasswordField, RadioGroup, RadioOption, SearchField, Select, SelectOption, Size, Skeleton,
-    SkeletonKind, StatusPill, SurfacePanel, Switch, TabItem, Tabs, TabsStyle, TextField, Textarea,
-    ThemeMode, Tone, UrgencyEmptyLine, format_quantity_millis,
+    EmptyState, Icon, IconButton, IconKind, MAIN_CONTENT_ID, MoneyDisplay, NumberField,
+    OfflineBanner, OfflineState, PasswordField, PasswordPurpose, RadioGroup, RadioOption,
+    SearchField, Select, SelectOption, Size, Skeleton, SkeletonKind, SkipLink, StatusPill,
+    SurfacePanel, Switch, TabItem, TabPanel, Tabs, TabsStyle, TextField, Textarea, ThemeMode, Tone,
+    UrgencyEmptyLine, format_quantity_millis,
 };
+
+/// Marqueur exclusif à la vitrine dev ; utilisé par la garde CI pour prouver son absence
+/// du `.wasm` et du binaire API de production (Amendement B1-1).
+pub const DESIGN_SYSTEM_BUILD_MARKER: &str = "SUNUSTOCK_DEV_ONLY_DESIGN_SYSTEM_MARKER_B1";
 
 /// Détecte l'accès à `/design-system` ou `?view=design-system`.
 #[must_use]
@@ -108,7 +113,9 @@ fn ButtonsAndBadgesSection() -> impl IntoView {
                     <Button variant=ButtonVariant::Ghost>"Voir tout"</Button>
                     <Button variant=ButtonVariant::Danger>"Supprimer"</Button>
                     <Button variant=ButtonVariant::Primary loading=true>"Validation"</Button>
-                    <Button variant=ButtonVariant::Secondary loading=loading on_click=Callback::new(move |_| set_loading.update(|v| *v = !*v))>"Tester"</Button>
+                    <span data-testid="ds-loading-wrap">
+                        <Button variant=ButtonVariant::Secondary loading=loading on_click=Callback::new(move |_| set_loading.update(|v| *v = !*v))>"Tester"</Button>
+                    </span>
                     <Button variant=ButtonVariant::Secondary disabled=true>"Désactivé"</Button>
                     <IconButton
                         icon=IconKind::Bell
@@ -135,6 +142,7 @@ fn ButtonsAndBadgesSection() -> impl IntoView {
 #[component]
 fn FormsSection() -> impl IntoView {
     let (email, set_email) = signal(String::from("admin@sunustock.sn"));
+    let (signin_pwd, set_signin_pwd) = signal(String::new());
     let (pwd, set_pwd) = signal(String::from("Boutique#26"));
     let (qty, set_qty) = signal(String::from("15 000"));
     let (search, set_search) = signal(String::new());
@@ -168,11 +176,16 @@ fn FormsSection() -> impl IntoView {
                         error=Some("Champ requis : saisissez le nom du produit.".to_owned())
                     />
                     <PasswordField
-                        label="Nouveau mot de passe"
+                        label="Mot de passe de connexion (sans jauge)"
+                        value=signin_pwd
+                        on_input=Callback::new(move |v| set_signin_pwd.set(v))
+                        purpose=PasswordPurpose::SignIn
+                    />
+                    <PasswordField
+                        label="Nouveau mot de passe (création / changement)"
                         value=pwd
                         on_input=Callback::new(move |v| set_pwd.set(v))
-                        autocomplete="new-password"
-                        show_strength=true
+                        purpose=PasswordPurpose::NewPassword
                         email_for_policy=Signal::derive(move || Some(email.get()))
                     />
                 </div>
@@ -240,7 +253,17 @@ fn ControlsAndTabsSection() -> impl IntoView {
                     active=active_tab
                     on_change=Callback::new(move |id| set_active_tab.set(id))
                     aria_label="Filtrer par opération"
+                    id_prefix="ds-mov-tabs"
                 />
+                <TabPanel id_prefix="ds-mov-tabs" active=active_tab>
+                    <p class="ui-field-help">
+                        {move || match active_tab.get().as_str() {
+                            "sales" => "Filtre actif : sorties de caisse comptoir.",
+                            "receptions" => "Filtre actif : réceptions de bons de commande.",
+                            _ => "Filtre actif : tous les mouvements du dépôt.",
+                        }}
+                    </p>
+                </TabPanel>
                 <Tabs
                     items=seg_items
                     active=seg_tab
@@ -343,7 +366,15 @@ pub fn DesignSystemPage() -> impl IntoView {
     };
 
     view! {
-        <main class="ds-shell" data-app-mounted="true" data-design-system="lot-b1">
+        <SkipLink />
+        <main
+            id=MAIN_CONTENT_ID
+            tabindex="-1"
+            class="ds-shell"
+            data-app-mounted="true"
+            data-design-system="lot-b1"
+            data-ds-marker=DESIGN_SYSTEM_BUILD_MARKER
+        >
             <header class="ds-header">
                 <div>
                     <h1 class="ds-title">"SunuStock — Design System (Lot B1)"</h1>

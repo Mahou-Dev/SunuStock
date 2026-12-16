@@ -86,8 +86,9 @@ pub fn Skeleton(
     };
 
     view! {
-        <div class="ui-skel-wrap" aria-busy="true" aria-label=aria_label>
-            {body}
+        <div class="ui-skel-wrap" role="status" aria-busy="true">
+            <span class="ui-sr-only">{aria_label}</span>
+            <div aria-hidden="true">{body}</div>
         </div>
     }
 }

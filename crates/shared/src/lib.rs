@@ -5,6 +5,7 @@ pub mod analytics;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
+pub mod money;
 pub mod payments;
 pub mod problem;
 pub mod purchasing;
@@ -41,6 +42,11 @@ pub use catalog::{
     CreateCategoryRequest, CreateProductRequest, PhotoUploadForm, ProductDto, ProductListResponse,
     ProductPhotoResponse, ProductsQueryParams, UpdateCategoryRequest, UpdateProductRequest,
     WarehouseDto, WarehouseFilterQuery, WarehouseListResponse,
+};
+pub use money::{
+    FCFA_UNIT, NARROW_NO_BREAK_SPACE, NO_BREAK_SPACE, format_fcfa, format_fcfa_amount,
+    format_fcfa_amount_i128, format_fcfa_i128, format_grouped_i128, format_quantity_millis_fr,
+    format_quantity_millis_with_unit, round_centimes_to_fcfa, round_centimes_to_fcfa_i128,
 };
 pub use payments::{
     DisputePaymentRequest, InitiatePaymentRequest, PaymentHistoryResponse,

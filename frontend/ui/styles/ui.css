@@ -31,7 +31,7 @@
   gap: 0.28em;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   line-height: 1.08;
 }
@@ -848,4 +848,92 @@
 
 .ui-empty-actions {
   margin-top: var(--space-1);
+}
+
+/* ==========================================================================
+   Accessibilité transversale (amendements B1-5)
+   ========================================================================== */
+
+/* Lien d'évitement : hors écran, visible au focus clavier */
+.ui-skip-link {
+  position: absolute;
+  left: var(--space-3);
+  top: -100px;
+  z-index: 1000;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary);
+  color: var(--color-primary-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.ui-skip-link:focus,
+.ui-skip-link:focus-visible {
+  top: var(--space-3);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ui-tabpanel:focus-visible,
+a:focus-visible,
+[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Mode contraste élevé Windows (forced-colors) : bordures et focus explicites */
+@media (forced-colors: active) {
+  .ui-btn,
+  .ui-icon-btn,
+  .ui-input-addon-btn,
+  .ui-tab,
+  .ui-switch {
+    border: 1px solid ButtonText;
+    forced-color-adjust: auto;
+  }
+
+  .ui-input,
+  .ui-textarea,
+  .ui-select,
+  .ui-radio-item,
+  .ui-badge,
+  .ui-alert,
+  .ui-surface {
+    border: 1px solid CanvasText;
+  }
+
+  .ui-btn:disabled,
+  .ui-icon-btn:disabled {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+
+  .ui-tabs--underline .ui-tab.is-active,
+  .ui-radio-item.is-selected,
+  .ui-switch.is-checked {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+  }
+
+  .ui-switch-thumb,
+  .ui-badge-dot,
+  .ui-pwd-bar.is-danger,
+  .ui-pwd-bar.is-warning,
+  .ui-pwd-bar.is-success {
+    background-color: CanvasText;
+  }
+
+  .ui-btn:focus-visible,
+  .ui-icon-btn:focus-visible,
+  .ui-input:focus-visible,
+  .ui-textarea:focus-visible,
+  .ui-select:focus-visible,
+  .ui-switch:focus-visible,
+  .ui-tab:focus-visible,
+  .ui-skip-link:focus-visible,
+  a:focus-visible {
+    outline: 3px solid Highlight;
+  }
 }

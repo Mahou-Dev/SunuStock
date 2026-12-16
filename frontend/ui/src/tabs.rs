@@ -68,7 +68,37 @@ pub fn next_tab_index(disabled: &[bool], current: usize, key: &str) -> Option<us
     }
 }
 
-/// Barre d'onglets `role="tablist"` accessible au clavier.
+/// Identifiant DOM stable d'un onglet (`{prefix}-tab-{item_id}`), réutilisable par `TabPanel`.
+#[must_use]
+pub fn tab_dom_id(prefix: &str, item_id: &str) -> String {
+    format!("{prefix}-tab-{item_id}")
+}
+
+/// Identifiant DOM du panneau unique associé à une barre d'onglets (`{prefix}-panel`).
+#[must_use]
+pub fn tab_panel_dom_id(prefix: &str) -> String {
+    format!("{prefix}-panel")
+}
+
+fn focus_element_by_id(id: String) {
+    #[cfg(target_arch = "wasm32")]
+    request_animation_frame(move || {
+        use leptos::wasm_bindgen::JsCast;
+        if let Some(el) = document()
+            .get_element_by_id(&id)
+            .and_then(|e| e.dyn_into::<leptos::web_sys::HtmlElement>().ok())
+        {
+            let _ = el.focus();
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    drop(id);
+}
+
+/// Barre d'onglets `role="tablist"` accessible au clavier (focus itinérant WAI-ARIA).
+///
+/// Chaque onglet référence le panneau `tab_panel_dom_id(id_prefix)` via `aria-controls` ;
+/// la page affiche ce panneau avec [`TabPanel`] (même `id_prefix`).
 #[component]
 pub fn Tabs(
     #[prop(into)] items: Signal<Vec<TabItem>>,
@@ -76,8 +106,10 @@ pub fn Tabs(
     on_change: Callback<String>,
     #[prop(default = TabsStyle::Underline)] variant: TabsStyle,
     #[prop(into)] aria_label: String,
+    #[prop(optional, into)] id_prefix: Option<String>,
 ) -> impl IntoView {
-    let prefix = next_ui_id("tabs");
+    let prefix = id_prefix.unwrap_or_else(|| next_ui_id("tabs"));
+    let panel_id = tab_panel_dom_id(&prefix);
     let root_cls = match variant {
         TabsStyle::Underline => "ui-tabs ui-tabs--underline",
         TabsStyle::Segmented => "ui-tabs ui-tabs--segmented",
@@ -93,10 +125,11 @@ pub fn Tabs(
                 list.into_iter().enumerate().map(|(idx, item)| {
                     let item_id = item.id.clone();
                     let click_id = item_id.clone();
-                    let dom_id = format!("{prefix}-tab-{idx}");
+                    let dom_id = tab_dom_id(&prefix, &item_id);
                     let is_active = current_id == item_id;
                     let items_snapshot = items.get_untracked();
                     let flags = disabled_flags.clone();
+                    let key_prefix = prefix.clone();
 
                     view! {
                         <button
@@ -105,6 +138,7 @@ pub fn Tabs(
                             role="tab"
                             class=move || if is_active { "ui-tab is-active" } else { "ui-tab" }
                             aria-selected=if is_active { "true" } else { "false" }
+                            aria-controls=panel_id.clone()
                             tabindex=if is_active { "0" } else { "-1" }
                             disabled=item.disabled
                             on:click=move |_| {
@@ -119,6 +153,7 @@ pub fn Tabs(
                                 {
                                     ev.prevent_default();
                                     on_change.run(target.id.clone());
+                                    focus_element_by_id(tab_dom_id(&key_prefix, &target.id));
                                 }
                             }
                         >
@@ -130,6 +165,27 @@ pub fn Tabs(
                     }
                 }).collect_view()
             }}
+        </div>
+    }
+}
+
+/// Panneau `role="tabpanel"` relié à l'onglet actif (`aria-labelledby`).
+#[component]
+pub fn TabPanel(
+    #[prop(into)] id_prefix: String,
+    #[prop(into)] active: Signal<String>,
+    children: Children,
+) -> impl IntoView {
+    let panel_id = tab_panel_dom_id(&id_prefix);
+    view! {
+        <div
+            id=panel_id
+            role="tabpanel"
+            class="ui-tabpanel"
+            tabindex="0"
+            aria-labelledby=move || tab_dom_id(&id_prefix, &active.get())
+        >
+            {children()}
         </div>
     }
 }
@@ -148,5 +204,11 @@ mod tests {
         assert_eq!(next_tab_index(&disabled, 2, "Home"), Some(0));
         assert_eq!(next_tab_index(&disabled, 0, "End"), Some(3));
         assert_eq!(next_tab_index(&disabled, 0, "Enter"), None);
+    }
+
+    #[test]
+    fn tab_and_panel_ids_are_stable_and_linked() {
+        assert_eq!(tab_dom_id("mov", "sales"), "mov-tab-sales");
+        assert_eq!(tab_panel_dom_id("mov"), "mov-panel");
     }
 }

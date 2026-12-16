@@ -43,6 +43,13 @@ pub fn is_swagger_ui_path(path: &str) -> bool {
     path == "/swagger-ui" || path.starts_with("/swagger-ui/")
 }
 
+/// Indique si le chemin cible une route réservée au développement (`/design-system`),
+/// qui doit toujours retourner `404` en production même en repli SPA (Amendement B1-1).
+#[must_use]
+pub fn is_dev_only_blocked_path(path: &str) -> bool {
+    path == "/design-system" || path.starts_with("/design-system/")
+}
+
 /// Détermine si un chemin pointe vers un asset empreint d'un hash hexadécimal (`>= 8` car.).
 ///
 /// Reconnaît les formats Trunk (`<nom>-<hash16>.js`, `<nom>-<hash16>_bg.wasm`, `<nom>-<hash12>.css`).
@@ -200,7 +207,7 @@ pub(crate) async fn serve_frontend_fallback(dist_dir: PathBuf, req: Request<Body
     let path = uri.path().to_owned();
     let headers = req.headers().clone();
 
-    if is_api_or_docs_path(&path) {
+    if is_api_or_docs_path(&path) || is_dev_only_blocked_path(&path) {
         return ApiError::not_found("Route introuvable.").into_response();
     }
 
@@ -309,6 +316,10 @@ mod tests {
         assert!(!is_api_or_docs_path("/login"));
         assert!(!is_api_or_docs_path("/catalog/123"));
         assert!(!is_api_or_docs_path("/api-status"));
+
+        assert!(is_dev_only_blocked_path("/design-system"));
+        assert!(is_dev_only_blocked_path("/design-system/buttons"));
+        assert!(!is_dev_only_blocked_path("/design-system-info"));
 
         assert!(has_static_asset_extension("/missing-12345678.wasm"));
         assert!(has_static_asset_extension("/fonts/missing.woff2"));

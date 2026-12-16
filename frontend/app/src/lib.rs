@@ -10,7 +10,7 @@ use crate::api::time::current_dakar_timestamp;
 use crate::session::{SessionManager, SessionState};
 use leptos::prelude::*;
 use sunustock_shared::HealthResponse;
-use sunustock_ui::UI_CRATE_VERSION;
+use sunustock_ui::{MAIN_CONTENT_ID, SkipLink, UI_CRATE_VERSION};
 
 /// Vérifie la disponibilité du DTO `HealthResponse` de `sunustock-shared` sans feature `openapi`.
 #[must_use]
@@ -256,7 +256,10 @@ pub fn App() -> impl IntoView {
     };
 
     view! {
+        <SkipLink />
         <main
+            id=MAIN_CONTENT_ID
+            tabindex="-1"
             class="lot-a-shell"
             data-app-mounted="true"
             data-session-state=move || session_state.get().as_data_attr()

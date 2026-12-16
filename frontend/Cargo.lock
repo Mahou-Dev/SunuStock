@@ -1533,6 +1533,7 @@ name = "sunustock-ui"
 version = "0.1.0"
 dependencies = [
  "leptos",
+ "sunustock-shared",
 ]
 
 [[package]]

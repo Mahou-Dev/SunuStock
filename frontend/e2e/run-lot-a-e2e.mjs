@@ -310,6 +310,24 @@ async function main() {
       `Permissions-Policy inattendue: ${docHeaders["permissions-policy"]}`,
     );
 
+    const dsResp = await fetch(`${baseUrl}/design-system`);
+    assert.equal(dsResp.status, 404, "/design-system doit retourner 404 en production");
+    assert.ok(
+      (dsResp.headers.get("content-type") || "").includes("application/problem+json"),
+      "404 /design-system doit être en application/problem+json",
+    );
+    await dsResp.arrayBuffer();
+
+    await tab1.goto(`${baseUrl}/?view=design-system`, { waitUntil: "domcontentloaded" });
+    await tab1.waitForSelector('main[data-app-mounted="true"]', { timeout: 10000 });
+    const hasDesignSystem = await tab1.evaluate(() => ({
+      hasAttr: Boolean(document.querySelector("[data-design-system]")),
+      hasMarker: Boolean(document.querySelector("[data-ds-marker]")),
+    }));
+    assert.equal(hasDesignSystem.hasAttr, false, "?view=design-system ne doit rien monter en prod");
+    assert.equal(hasDesignSystem.hasMarker, false, "Le marqueur vitrine doit être absent en prod");
+    await tab1.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+
     await tab1.waitForSelector('main[data-app-mounted="true"]', { timeout: 10000 });
     await tab1.waitForSelector('[data-testid="session-unauthenticated"]', { timeout: 10000 });
 
