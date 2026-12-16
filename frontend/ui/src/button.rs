@@ -35,11 +35,14 @@ pub fn Button(
     #[prop(default = "button")] button_type: &'static str,
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional, into)] loading: Signal<bool>,
+    #[prop(optional)] block: bool,
+    #[prop(optional)] test_id: Option<&'static str>,
     #[prop(optional)] on_click: Option<Callback<leptos::ev::MouseEvent>>,
     children: Children,
 ) -> impl IntoView {
+    let block_cls = if block { " ui-btn--block" } else { "" };
     let base = format!(
-        "ui-btn {} ui-btn--{}",
+        "ui-btn {} ui-btn--{}{block_cls}",
         variant.css_class(),
         size.css_suffix()
     );
@@ -47,6 +50,7 @@ pub fn Button(
     view! {
         <button
             type=button_type
+            data-testid=test_id
             class=move || {
                 if loading.get() {
                     format!("{base} is-loading")

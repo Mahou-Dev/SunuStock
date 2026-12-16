@@ -132,6 +132,10 @@
   font-size: var(--text-h3);
 }
 
+.ui-btn--block {
+  width: 100%;
+}
+
 .ui-icon-btn--sm {
   width: 36px;
   height: 36px;
@@ -2112,6 +2116,7 @@ a:focus-visible,
 
 .ui-topbar-select {
   max-width: 190px;
+  min-width: 0;
   min-height: 38px;
   padding: 0 var(--space-2);
   border: 1px solid var(--border-strong);
@@ -2121,11 +2126,30 @@ a:focus-visible,
   font: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ui-topbar-select:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+@media (max-width: 1023px) {
+  .ui-topbar-search-text {
+    display: none;
+  }
+
+  .ui-topbar-search-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .ui-topbar-select {
+    max-width: 150px;
+  }
 }
 
 @media (max-width: 639px) {
@@ -2136,17 +2160,6 @@ a:focus-visible,
 
   .ui-topbar-actions {
     gap: var(--space-1);
-  }
-
-  .ui-topbar-search-text {
-    display: none;
-  }
-
-  .ui-topbar-search-btn {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0;
-    justify-content: center;
   }
 
   .ui-topbar-select {

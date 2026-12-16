@@ -205,6 +205,18 @@ impl ApiClient {
             .await
     }
 
+    /// Changement de son propre mot de passe (`POST /api/v1/auth/change-password`).
+    ///
+    /// Note : aucune tentative de rejeu `401` sur cette route d'authentification.
+    pub async fn change_password(
+        &self,
+        req: &sunustock_shared::ChangePasswordRequest,
+    ) -> Result<(), ApiClientError> {
+        let bearer = self.auth.as_ref().and_then(|a| a.current_access_token());
+        self.post_empty_with_bearer("/auth/change-password", req, bearer.as_deref())
+            .await
+    }
+
     /// Profil et permissions effectives de l'utilisateur connecté (`GET /api/v1/auth/me`).
     pub async fn me(&self, signal: Option<CancelSignal>) -> Result<MeResponse, ApiClientError> {
         let mut opts = RequestOptions::authenticated();

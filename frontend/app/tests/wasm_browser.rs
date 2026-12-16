@@ -15,6 +15,7 @@ use sunustock_app::api::storage::{
     set_preference,
 };
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
+use sunustock_app::pages::{ForbiddenPage, LoginPage, NotFoundPage, ServerErrorPage};
 use sunustock_app::routes::{UserRole, nav_entries_for_role};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
 use sunustock_shared::ProblemDetails;
@@ -1100,4 +1101,125 @@ fn app_routes_and_logout_cleanup_hooks_integration() {
 
     mgr.handle_cross_tab_message(CrossTabMessage::LoggedOut { reason: None });
     assert_eq!(hits.get(), 1);
+}
+
+#[wasm_bindgen_test]
+fn lot_c_login_page_aria_and_no_strength_meter() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (submitted, set_submitted) = signal(Option::<(String, String)>::None);
+    let (err, set_err) = signal(Option::<String>::None);
+    let (locked, set_locked) = signal(false);
+
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <LoginPage
+                on_submit=Callback::new(move |creds| set_submitted.set(Some(creds)))
+                submitting=Signal::stored(false)
+                error_message=err
+                account_locked=locked
+                theme=Signal::stored(ThemeMode::Light)
+                on_toggle_theme=Callback::new(|()| {})
+                offline_state=Signal::stored(OfflineState::Online)
+            />
+        }
+    });
+
+    let email = query_one(&host.0, "#login-email")?
+        .dyn_into::<web_sys::HtmlInputElement>()
+        .map_err(|_| "cast email")?;
+    let pwd = query_one(&host.0, "#login-password")?
+        .dyn_into::<web_sys::HtmlInputElement>()
+        .map_err(|_| "cast pwd")?;
+    assert_eq!(
+        email.get_attribute("autocomplete").as_deref(),
+        Some("email")
+    );
+    assert_eq!(
+        pwd.get_attribute("autocomplete").as_deref(),
+        Some("current-password")
+    );
+    assert!(
+        host.0
+            .query_selector(".ui-pwd-meter")
+            .map_err(|_| "query pwd meter")?
+            .is_none()
+    );
+
+    set_locked.set(true);
+    set_err.set(Some("Compte bloqué.".to_owned()));
+    let banner = query_one(&host.0, "[data-testid='auth-error'] [role='alert']")?;
+    let txt = banner.text_content().unwrap_or_default();
+    assert!(txt.contains("Compte temporairement verrouillé"));
+    assert!(txt.contains("Compte bloqué."));
+
+    email.set_value("admin@sunustock.sn");
+    let init = web_sys::EventInit::new();
+    init.set_bubbles(true);
+    let ev_e = web_sys::Event::new_with_event_init_dict("input", &init).map_err(|_| "ev_e")?;
+    email.dispatch_event(&ev_e).map_err(|_| "dispatch e")?;
+
+    pwd.set_value("Secret#2026");
+    let ev_p = web_sys::Event::new_with_event_init_dict("input", &init).map_err(|_| "ev_p")?;
+    pwd.dispatch_event(&ev_p).map_err(|_| "dispatch p")?;
+
+    let submit_btn = query_one(&host.0, "[data-testid='login-submit']")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast submit")?;
+    submit_btn.click();
+    assert_eq!(
+        submitted.get_untracked(),
+        Some(("admin@sunustock.sn".to_owned(), "Secret#2026".to_owned()))
+    );
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+fn lot_c_error_pages_403_404_500_render_and_actions() -> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (home_hits, set_home_hits) = signal(0_u32);
+    let (retry_hits, set_retry_hits) = signal(0_u32);
+
+    let _handle = mount_to(host.0.clone(), move || {
+        view! {
+            <ForbiddenPage
+                attempted_path="/admin"
+                on_go_home=Callback::new(move |()| set_home_hits.update(|v| *v += 1))
+            />
+            <NotFoundPage
+                attempted_path="/inconnu"
+                on_go_home=Callback::new(move |()| set_home_hits.update(|v| *v += 1))
+            />
+            <ServerErrorPage
+                on_retry=Callback::new(move |()| set_retry_hits.update(|v| *v += 1))
+                on_go_home=Callback::new(move |()| set_home_hits.update(|v| *v += 1))
+            />
+        }
+    });
+
+    assert!(
+        query_one(&host.0, "[data-testid='page-403']")?
+            .text_content()
+            .unwrap_or_default()
+            .contains("403")
+    );
+    assert!(
+        query_one(&host.0, "[data-testid='page-404']")?
+            .text_content()
+            .unwrap_or_default()
+            .contains("404")
+    );
+    let p500 = query_one(&host.0, "[data-testid='page-500']")?;
+    assert!(p500.text_content().unwrap_or_default().contains("500"));
+
+    query_one(&p500, "[data-testid='error-retry']")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast retry")?
+        .click();
+    query_one(&p500, "[data-testid='error-go-home']")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .map_err(|_| "cast home")?
+        .click();
+    assert_eq!(retry_hits.get_untracked(), 1);
+    assert_eq!(home_hits.get_untracked(), 1);
+    Ok(())
 }

@@ -273,6 +273,7 @@ fn ShellSidebar(
                 <button
                     type="button"
                     class="ui-sidebar-link ui-sidebar-logout"
+                    data-testid="btn-logout"
                     aria-label="Se déconnecter"
                     title="Se déconnecter"
                     on:click=move |_| on_logout.run(())
@@ -402,6 +403,7 @@ fn ShellTopbar(
                 <button
                     type="button"
                     class="ui-topbar-icon-btn"
+                    data-testid="btn-toggle-theme"
                     aria-pressed=move || if theme.get() == ThemeMode::Dark { "true" } else { "false" }
                     aria-label=move || match theme.get() {
                         ThemeMode::Light => "Mode clair actif — passer en mode sombre",
@@ -615,6 +617,8 @@ pub fn AppShell(
     #[prop(into)] offline_state: Signal<OfflineState>,
     on_logout: Callback<()>,
     #[prop(optional)] on_change_password: Option<Callback<()>>,
+    #[prop(optional, into)] main_session_state: Signal<Option<&'static str>>,
+    #[prop(optional, into)] main_user_email: Signal<Option<String>>,
     #[prop(optional)] page_actions: Option<Children>,
     children: Children,
 ) -> impl IntoView {
@@ -671,7 +675,14 @@ pub fn AppShell(
                     </div>
                 })}
 
-                <main id=MAIN_CONTENT_ID tabindex="-1" class="ui-shell-main">
+                <main
+                    id=MAIN_CONTENT_ID
+                    tabindex="-1"
+                    class="ui-shell-main"
+                    data-app-mounted="true"
+                    data-session-state=move || main_session_state.get()
+                    data-user-email=move || main_user_email.get()
+                >
                     {rendered_page_actions.map(|actions| view! {
                         <div class="ui-shell-page-actions">{actions}</div>
                     })}

@@ -202,6 +202,18 @@ impl SessionManager {
         self.broadcast(&CrossTabMessage::LoggedOut { reason: None });
     }
 
+    /// Purge la session locale et notifie les autres onglets après un changement de mot de passe
+    /// réussi (le serveur vient de révoquer la famille de jetons refresh).
+    pub fn complete_password_change_logout(&self) {
+        let reason = String::from(
+            "Mot de passe modifié. Connectez-vous à nouveau avec votre nouveau mot de passe.",
+        );
+        self.clear_local_session(Some(reason.clone()));
+        self.broadcast(&CrossTabMessage::LoggedOut {
+            reason: Some(reason),
+        });
+    }
+
     /// Remplace volontairement le jeton en RAM par une valeur invalide (diagnostic E2E `401 + rejeu`).
     pub fn overwrite_access_token_for_diagnostic(&self, fake_token: &str) {
         let mut guard = self.inner.borrow_mut();

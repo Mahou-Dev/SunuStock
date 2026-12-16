@@ -218,8 +218,9 @@ pub fn TextField(
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional)] readonly: bool,
     #[prop(optional)] required: bool,
+    #[prop(optional)] input_id: Option<&'static str>,
 ) -> impl IntoView {
-    let field_id = next_ui_id("tf");
+    let field_id = input_id.map_or_else(|| next_ui_id("tf"), str::to_owned);
     let err_id = format!("{field_id}-err");
     let help_id = format!("{field_id}-help");
     let err_id_desc = err_id.clone();
@@ -360,10 +361,11 @@ pub fn PasswordField(
     #[prop(optional, into)] error: Signal<Option<String>>,
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional)] required: bool,
+    #[prop(optional)] input_id: Option<&'static str>,
 ) -> impl IntoView {
     let show_strength = purpose.shows_strength_meter();
     let autocomplete = purpose.autocomplete();
-    let field_id = next_ui_id("pf");
+    let field_id = input_id.map_or_else(|| next_ui_id("pf"), str::to_owned);
     let err_id = format!("{field_id}-err");
     let meter_id = format!("{field_id}-meter");
     let (revealed, set_revealed) = signal(false);

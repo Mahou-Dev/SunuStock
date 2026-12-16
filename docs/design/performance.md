@@ -1,4 +1,4 @@
-# Performance & Budget Frontend WASM (`Lots A & B1`)
+# Performance & Budget Frontend WASM (`Lots A, B & C`)
 
 Ce document consigne les mesures réelles du bundle client `SunuStock` (`frontend/app`, cible `wasm32-unknown-unknown`, profil `release`).
 
@@ -9,7 +9,7 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 | Cible WASM compressé (premier chargement) | **<= 350 KiB** (`358 400 o`) | `frontend/wasm-budget.json` |
 | Plafond dur CI (gzip -9) | **<= 500 KiB** (`512 000 o`) | `scripts/check-wasm-budget.py` |
 | Tolérance de régression par PR | **<= +10 %** par rapport à la baseline | `scripts/check-wasm-budget.py` |
-| Lighthouse mobile (3G, `/login`) | **>= 90** (prévu au **Lot C** sur l'écran complet) | Critère FE6 |
+| Lighthouse mobile (3G, `/login`) | **>= 90** (mesure CDP 3G simulée au **Lot C** ; CLI `lighthouse` absente localement) | Critère FE6 |
 
 ## 2. Mesures réelles observées (`trunk build --release`)
 
@@ -23,22 +23,33 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 | **B1 Projection (tous composants `sunustock-ui` liés)** via build `--features design-system` *(hors prod)* | `519 514 o` (`507.3 KiB`) | `211 454 o` (`206.5 KiB`) | `170 940 o` (`166.9 KiB`) | `59.0 %` (`41.3 %` du plafond `500 KiB`) | Historique |
 | **B2a Projection (B1 + `Dialog`, `Drawer`, `Toast`, `Tooltip` liés)** via build `--features design-system` *(hors prod)* | `600 686 o` (`586.6 KiB`) | `245 536 o` (`239.8 KiB`) | `197 403 o` (`192.8 KiB`) | `68.5 %` (`48.0 %` du plafond `500 KiB`) | Historique |
 | **B2b Projection (B1 + B2a + `KpiCard`, `LineAreaChart`, `DataTable` liés)** via build `--features design-system` *(hors prod)* | `757 281 o` (`739.5 KiB`) | `311 805 o` (`304.5 KiB`) | `246 718 o` (`240.9 KiB`) | `87.0 %` (`60.9 %` du plafond `500 KiB`) | Historique |
-| **B2c Projection (B1 + B2a + B2b + `AppShell` liés)** via build `--features design-system` *(hors prod)* | **`875 602 o` (`855.1 KiB`)** | **`356 949 o` (`348.6 KiB`)** | **`279 731 o` (`273.2 KiB`)** | **`99.6 %`** (`69.7 %` du plafond `500 KiB`) | **Projection mesurée** |
+| **B2c Projection (B1 + B2a + B2b + `AppShell` liés)** via build `--features design-system` *(hors prod)* | `875 602 o` (`855.1 KiB`) | `356 949 o` (`348.6 KiB`) | `279 731 o` (`273.2 KiB`) | `99.6 %` (`69.7 %` du plafond `500 KiB`) | Historique |
+| **Lot C Production (`sunustock-app` complet : `LoginPage`, `ChangePasswordDialog`, `AppShell`, `WorkspaceRouteView`, pages `403`/`404`/`500`, routeur History zéro dépendance)** | **`631 148 o` (`616.4 KiB`)** | **`256 554 o` (`250.5 KiB`)** | **`206 292 o` (`201.5 KiB`)** | **`71.6 %`** (`50.1 %` du plafond `500 KiB`) | **Baseline `wasm-budget.json`** |
 
-> **Note importante sur le budget au Lot C :** en production actuelle, la vitrine `/design-system` est compilée uniquement avec `--features design-system` et les composants `sunustock-ui` non appelés par le harnais Lot A sont éliminés par LTO. La projection ci-dessus (`211 454 o` gzip-9, soit `+89 746 o` / `+73.7 %` par rapport à la baseline Lot A) montre la marge confortable restante sous la cible `350 KiB` (`146 946 o` disponibles). Lorsque les pages métier du Lot C lieront effectivement `sunustock-ui`, la `baseline_gzip_bytes` de `frontend/wasm-budget.json` devra être réévaluée explicitement dans cette PR (sinon le garde-fou `+10 %` déclenchera volontairement).
+> **Décision routeur & budget au Lot C :** le routeur SPA (`frontend/app/src/router.rs`) s'appuie directement sur `web_sys::History` + `popstate` sans dépendance externe (`leptos_router` non ajouté), ce qui évite tout surcoût de graphe de routes en WASM. Le build de production du Lot C reste à **`250.5 KiB` en `gzip -9`** (`101 846 o` sous la cible `350 KiB`), et la baseline de `frontend/wasm-budget.json` a été réévaluée en conséquence dans cette PR.
 
-> **Routeur (`leptos_router`) :** son coût éventuel sera mesuré séparément avant adoption lors de la livraison B2c/Lot C ; aucune valeur n'est extrapolée ici.
-
-### Détail des artefacts de production (`frontend/dist/` après amendements B1)
+### Détail des artefacts de production (`frontend/dist/` — Lot C)
 
 | Artefact | Rôle / Cache (`ADR-0007`) | Brut | `gzip -9` | `brotli q=11` |
 |---|---|---:|---:|---:|
-| `sunustock-app-48f2eb88730e8435_bg.wasm` | Logique applicative WASM (`immutable`) | `293 241 o` | `121 949 o` | `102 167 o` |
-| `sunustock-app-b1dd0abe253f072f.js` | Glue JS générée par `wasm-bindgen 0.2.130` (`immutable`) | `22 776 o` | `5 988 o` | `5 189 o` |
-| `app-8512b593d6318e1c.css` | `tokens.css` + Tailwind CSS v4 + `ui.css` minifiés (`immutable`) | `27 466 o` | `6 270 o` | `5 505 o` |
-| `index.html` | Document d'entrée (`no-cache, must-revalidate`) | `1 090 o` | `718 o` | `593 o` |
+| `sunustock-app-bbe06e5b53c719d2_bg.wasm` | Logique applicative WASM (`immutable`) | `631 148 o` | `256 554 o` | `206 292 o` |
+| `sunustock-app-6450b8d1170f3da3.js` | Glue JS générée par `wasm-bindgen 0.2.130` (`immutable`) | `26 696 o` | `6 849 o` | `5 885 o` |
+| `app-1b9afd857edbb212.css` | `tokens.css` + Tailwind CSS v4 + `ui.css` + `app.css` minifiés (`immutable`) | `60 330 o` | `11 107 o` | `9 824 o` |
+| `index.html` | Document d'entrée (`no-cache, must-revalidate`) | `1 090 o` | `714 o` | `592 o` |
 | `theme-init.js` | Pré-application thème sans `'unsafe-inline'` (`max-age=86400`) | `827 o` | `433 o` | `342 o` |
-| `boot-5e3e9b20daf6b699.js` | Amorçage externalisé SHA-384 (`immutable`) | `252 o` | `210 o` | `179 o` |
+| `boot-5eb3e68124177280.js` | Amorçage externalisé SHA-384 (`immutable`) | `252 o` | `213 o` | `179 o` |
+
+### Mesures réseau 3G simulé (`/login` — Lot C)
+
+Le binaire CLI `lighthouse` n'est pas installé dans cet environnement local (seul Chromium + `playwright-core` est présent) ; aucun score Lighthouse n'est donc inventé. Les temps de chargement ci-dessous ont été relevés par `frontend/e2e/verify-lot-c.mjs` via CDP (`Network.emulateNetworkConditions` : `1,6 Mbps` descendant, `750 Kbps` montant, latence `150 ms`, cache désactivé) sur `sunustock-api` servant `frontend/dist/` en viewport mobile `360×800` :
+
+| Métrique CDP (`/login` 3G simulée) | Valeur mesurée |
+|---|---:|
+| Transfert réseau total (`transferSize`) | `298 639 o` (`291.6 KiB`) |
+| `domContentLoaded` | `560 ms` |
+| `load` | `702 ms` |
+| `First Contentful Paint` (`FCP`) | `2 004 ms` |
+| Montage WASM interactif (`session-unauthenticated`) | `2 041 ms` |
 
 ### Polices auto-hébergées (2 fichiers WOFF2 — JetBrains Mono retirée)
 
