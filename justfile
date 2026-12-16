@@ -84,6 +84,7 @@ build-frontend:
 lint-frontend:
     cargo fmt --manifest-path frontend/Cargo.toml --all -- --check
     cargo clippy --manifest-path frontend/Cargo.toml --target wasm32-unknown-unknown --all-targets -- -D warnings
+    cargo clippy --manifest-path frontend/Cargo.toml --features sunustock-app/design-system --target wasm32-unknown-unknown --all-targets -- -D warnings
     cargo test --manifest-path frontend/Cargo.toml
     python3 scripts/check-frontend-inline-styles.py
     python3 scripts/check-design-tokens-contrast.py
