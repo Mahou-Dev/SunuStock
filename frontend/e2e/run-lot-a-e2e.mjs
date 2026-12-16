@@ -310,6 +310,24 @@ async function main() {
       `Permissions-Policy inattendue: ${docHeaders["permissions-policy"]}`,
     );
 
+    const dsResp = await fetch(`${baseUrl}/design-system`);
+    assert.equal(dsResp.status, 404, "/design-system doit retourner 404 en production");
+    assert.ok(
+      (dsResp.headers.get("content-type") || "").includes("application/problem+json"),
+      "404 /design-system doit être en application/problem+json",
+    );
+    await dsResp.arrayBuffer();
+
+    await tab1.goto(`${baseUrl}/?view=design-system`, { waitUntil: "domcontentloaded" });
+    await tab1.waitForSelector('main[data-app-mounted="true"]', { timeout: 10000 });
+    const hasDesignSystem = await tab1.evaluate(() => ({
+      hasAttr: Boolean(document.querySelector("[data-design-system]")),
+      hasMarker: Boolean(document.querySelector("[data-ds-marker]")),
+    }));
+    assert.equal(hasDesignSystem.hasAttr, false, "?view=design-system ne doit rien monter en prod");
+    assert.equal(hasDesignSystem.hasMarker, false, "Le marqueur vitrine doit être absent en prod");
+    await tab1.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+
     await tab1.waitForSelector('main[data-app-mounted="true"]', { timeout: 10000 });
     await tab1.waitForSelector('[data-testid="session-unauthenticated"]', { timeout: 10000 });
 
@@ -409,15 +427,44 @@ async function main() {
     };
     isolatedTab.on("response", replayListener);
 
-    await isolatedTab.click('[data-testid="btn-sim-401"]');
+    let firstWhCall = true;
+    await isolatedTab.route("**/api/v1/warehouses", async (route) => {
+      if (firstWhCall) {
+        firstWhCall = false;
+        await route.fulfill({
+          status: 401,
+          contentType: "application/problem+json",
+          body: JSON.stringify({
+            type: "about:blank",
+            title: "Non autorisé",
+            status: 401,
+            detail: "Jeton d'accès expiré (simulation E2E 401).",
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await isolatedTab.waitForSelector('[data-testid="btn-refresh-warehouses"]', { timeout: 10000 });
+    await isolatedTab.click('[data-testid="btn-refresh-warehouses"]');
     await isolatedTab.waitForFunction(
       () => {
-        const el = document.querySelector('[data-testid="diagnostic-output"]');
-        return el && (el.textContent || "").includes("Rejeu 401 réussi");
+        const list = document.querySelector('[data-testid="workspace-warehouse-list"]');
+        return Boolean(list && list.querySelectorAll("li").length > 0);
       },
       null,
       { timeout: 10000 },
     );
+    await isolatedTab.waitForFunction(
+      () => {
+        const btn = document.querySelector('[data-testid="btn-refresh-warehouses"]');
+        return Boolean(btn && !btn.hasAttribute("disabled"));
+      },
+      null,
+      { timeout: 10000 },
+    );
+    await isolatedTab.unroute("**/api/v1/warehouses");
     isolatedTab.off("response", replayListener);
 
     const wh401 = replayEvents.findIndex((e) => e.path === "/api/v1/warehouses" && e.status === 401);

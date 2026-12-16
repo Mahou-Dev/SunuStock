@@ -30,6 +30,19 @@ web-sys.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test.workspace = true
+web-sys = { workspace = true, features = [
+    "DomRect",
+    "Event",
+    "EventInit",
+    "HtmlButtonElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlSelectElement",
+    "KeyboardEvent",
+    "KeyboardEventInit",
+    "Node",
+    "NodeList",
+] }
 
 [lints]
 workspace = true

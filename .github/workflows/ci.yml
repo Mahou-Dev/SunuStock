@@ -280,4 +280,5 @@ jobs:
           npm --prefix frontend/e2e ci --no-fund --no-audit
           node --input-type=module -e 'import fs from "node:fs"; import pg from "./frontend/e2e/node_modules/pg/lib/index.js"; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query(fs.readFileSync("scripts/seed.sql", "utf8")); await c.end();'
           cargo build --bin sunustock-api
+          python3 scripts/check-prod-no-design-system.py --api-bin target/debug/sunustock-api
           node frontend/e2e/run-lot-a-e2e.mjs

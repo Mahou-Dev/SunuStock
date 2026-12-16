@@ -9,6 +9,18 @@ repository.workspace = true
 
 [dependencies]
 leptos.workspace = true
+sunustock-shared.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+web-sys = { workspace = true, features = [
+    "DomTokenList",
+    "Element",
+    "HtmlElement",
+    "KeyboardEvent",
+    "Node",
+    "NodeList",
+] }
 
 [lints]
 workspace = true

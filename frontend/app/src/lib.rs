@@ -1,16 +1,32 @@
-//! Point d'entrée de l'application Leptos CSR `SunuStock` (socle Lot A).
+//! Point d'entrée de l'application Leptos CSR `SunuStock` (socle complet Lots A, B et C).
 
 pub mod api;
 #[cfg(feature = "design-system")]
 pub mod design_system_preview;
+pub mod i18n;
+pub mod layouts;
+pub mod pages;
+pub mod router;
+pub mod routes;
 pub mod session;
 
+use crate::api::error::ApiClientError;
 use crate::api::storage::{STORAGE_KEY_THEME, get_preference, set_preference};
-use crate::api::time::current_dakar_timestamp;
+use crate::layouts::use_browser_offline_state;
+use crate::pages::{
+    ChangePasswordDialog, ForbiddenPage, LoginPage, NotFoundPage, ServerErrorPage,
+    WorkspaceRouteView,
+};
+use crate::router::{ResolvedView, resolve_view, use_spa_path};
+use crate::routes::{UserRole, nav_entries_for_role, resolve_warehouse_choices};
 use crate::session::{SessionManager, SessionState};
 use leptos::prelude::*;
-use sunustock_shared::HealthResponse;
-use sunustock_ui::UI_CRATE_VERSION;
+use std::rc::Rc;
+use sunustock_shared::{HealthResponse, UserDto, WarehouseDto};
+use sunustock_ui::{
+    AppShell, MAIN_CONTENT_ID, Skeleton, SkeletonKind, SkipLink, SurfacePanel, ThemeMode,
+    ToastProvider, UI_CRATE_VERSION, WarehouseChoice, use_toast,
+};
 
 /// Vérifie la disponibilité du DTO `HealthResponse` de `sunustock-shared` sans feature `openapi`.
 #[must_use]
@@ -22,7 +38,7 @@ pub fn empty_health_probe() -> HealthResponse {
     }
 }
 
-fn spawn_client_task<F>(fut: F)
+pub(crate) fn spawn_client_task<F>(fut: F)
 where
     F: std::future::Future<Output = ()> + 'static,
 {
@@ -33,205 +49,257 @@ where
     drop(fut);
 }
 
-fn initial_theme() -> String {
+fn initial_theme() -> ThemeMode {
     if let Some(saved) = get_preference(STORAGE_KEY_THEME) {
-        return saved;
+        return match saved.as_str() {
+            "dark" => ThemeMode::Dark,
+            _ => ThemeMode::Light,
+        };
     }
     #[cfg(target_arch = "wasm32")]
     if let Some(attr) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
         .and_then(|el| el.get_attribute("data-theme"))
-        && matches!(attr.as_str(), "light" | "dark")
+        && attr == "dark"
     {
-        return attr;
+        return ThemeMode::Dark;
     }
-    "light".to_owned()
+    ThemeMode::Light
 }
 
-#[component]
-fn UnauthenticatedLoginView(
-    session_sv: StoredValue<SessionManager, LocalStorage>,
-    session_reason: Option<String>,
-    set_diag_msg: WriteSignal<String>,
-) -> impl IntoView {
-    let (email, set_email) = signal(String::new());
-    let (password, set_password) = signal(String::new());
-    let (submitting, set_submitting) = signal(false);
-    let (login_error, set_login_error) = signal(session_reason);
+#[derive(Clone, Copy)]
+struct AuthenticatedStateSignals {
+    warehouses: RwSignal<Vec<WarehouseDto>>,
+    warehouses_loading: RwSignal<bool>,
+    warehouses_error: RwSignal<Option<String>>,
+    warehouses_server_error: RwSignal<bool>,
+    active_warehouse: RwSignal<String>,
+    loaded_for_user: RwSignal<Option<String>>,
+    pwd_dialog_open: RwSignal<bool>,
+}
 
-    let on_login_submit = move |ev: leptos::ev::SubmitEvent| {
-        ev.prevent_default();
-        if submitting.get_untracked() {
-            return;
+impl AuthenticatedStateSignals {
+    fn new() -> Self {
+        Self {
+            warehouses: RwSignal::new(Vec::new()),
+            warehouses_loading: RwSignal::new(false),
+            warehouses_error: RwSignal::new(None),
+            warehouses_server_error: RwSignal::new(false),
+            active_warehouse: RwSignal::new(String::from("all")),
+            loaded_for_user: RwSignal::new(None),
+            pwd_dialog_open: RwSignal::new(false),
         }
-        let mail = email.get_untracked();
-        let pwd = password.get_untracked();
-        let mgr = session_sv.get_value();
+    }
 
-        set_submitting.set(true);
-        set_login_error.set(None);
-        spawn_client_task(async move {
-            match mgr.login(&mail, &pwd).await {
-                Ok(user) => {
-                    set_password.set(String::new());
-                    set_diag_msg.set(format!("Session ouverte pour {} (RAM).", user.email));
-                }
-                Err(err) => {
-                    set_login_error.set(Some(err.user_message()));
-                }
-            }
-            set_submitting.set(false);
-        });
-    };
-
-    view! {
-        <section data-testid="session-unauthenticated">
-            {move || login_error.get().map(|msg| view! {
-                <div role="alert" class="lot-a-alert" data-testid="auth-error">
-                    {msg}
-                </div>
-            })}
-            <form class="lot-a-form" on:submit=on_login_submit>
-                <div class="lot-a-field">
-                    <label for="login-email">"Adresse e-mail"</label>
-                    <input
-                        id="login-email"
-                        class="lot-a-input"
-                        type="email"
-                        autocomplete="email"
-                        required=true
-                        prop:value=move || email.get()
-                        on:input=move |ev| set_email.set(event_target_value(&ev))
-                    />
-                </div>
-                <div class="lot-a-field">
-                    <label for="login-password">"Mot de passe"</label>
-                    <input
-                        id="login-password"
-                        class="lot-a-input"
-                        type="password"
-                        autocomplete="current-password"
-                        required=true
-                        prop:value=move || password.get()
-                        on:input=move |ev| set_password.set(event_target_value(&ev))
-                    />
-                </div>
-                <button
-                    type="submit"
-                    class="lot-a-btn lot-a-btn-primary"
-                    data-testid="login-submit"
-                    disabled=move || submitting.get()
-                >
-                    {move || if submitting.get() { "Connexion..." } else { "Se connecter" }}
-                </button>
-            </form>
-        </section>
+    fn reset_all(&self) {
+        self.warehouses.set(Vec::new());
+        self.warehouses_loading.set(false);
+        self.warehouses_error.set(None);
+        self.warehouses_server_error.set(false);
+        self.active_warehouse.set(String::from("all"));
+        self.loaded_for_user.set(None);
+        self.pwd_dialog_open.set(false);
     }
 }
 
-#[component]
-fn AuthenticatedDiagnosticView(
+fn fetch_warehouses_for_session(
     session_sv: StoredValue<SessionManager, LocalStorage>,
-    user: sunustock_shared::UserDto,
-    diag_msg: ReadSignal<String>,
-    set_diag_msg: WriteSignal<String>,
+    signals: AuthenticatedStateSignals,
+    role: Option<UserRole>,
+) {
+    let client = session_sv.with_value(SessionManager::api_client);
+    signals.warehouses_loading.set(true);
+    signals.warehouses_error.set(None);
+    signals.warehouses_server_error.set(false);
+
+    spawn_client_task(async move {
+        match client.warehouses(None).await {
+            Ok(res) => {
+                let items = res.items;
+                if let Some(r) = role {
+                    let choices = resolve_warehouse_choices(r, &items);
+                    let cur = signals.active_warehouse.get_untracked();
+                    if !choices.iter().any(|c| c.id == cur)
+                        && let Some(first) = choices.first()
+                    {
+                        signals.active_warehouse.set(first.id.clone());
+                    }
+                }
+                signals.warehouses.set(items);
+            }
+            Err(err) => {
+                let is_srv = matches!(
+                    err,
+                    ApiClientError::ServiceUnavailable { .. } | ApiClientError::ServerError { .. }
+                );
+                signals.warehouses_server_error.set(is_srv);
+                signals.warehouses_error.set(Some(err.user_message()));
+            }
+        }
+        signals.warehouses_loading.set(false);
+    });
+}
+
+#[component]
+fn AuthenticatedAppShell(
+    user: UserDto,
+    session_sv: StoredValue<SessionManager, LocalStorage>,
+    signals: AuthenticatedStateSignals,
+    current_path: ReadSignal<String>,
+    navigate: Callback<String>,
+    theme: ReadSignal<ThemeMode>,
+    on_toggle_theme: Callback<()>,
+    offline_state: ReadSignal<sunustock_ui::OfflineState>,
 ) -> impl IntoView {
-    let on_load_warehouses = move |_| {
-        let client = session_sv.with_value(SessionManager::api_client);
-        spawn_client_task(async move {
-            match client.warehouses(None).await {
-                Ok(res) => {
-                    let names: Vec<String> = res.items.into_iter().map(|w| w.name).collect();
-                    set_diag_msg.set(format!(
-                        "Dépôts chargés ({}) : {}",
-                        names.len(),
-                        names.join(", ")
-                    ));
-                }
-                Err(err) => {
-                    set_diag_msg.set(format!("Erreur dépôts : {}", err.user_message()));
-                }
-            }
-        });
-    };
+    let role_opt = UserRole::parse(&user.role);
+    let user_id_key = user.id.to_string();
+    let user_email = user.email.clone();
+    let user_name = user.full_name.clone();
+    let role_label = role_opt
+        .map_or("Rôle non reconnu", UserRole::label_fr)
+        .to_owned();
+    let toast = use_toast();
 
-    let on_simulate_401 = move |_| {
-        let mgr = session_sv.get_value();
-        spawn_client_task(async move {
-            // Invalide uniquement le jeton d'accès en RAM, puis appelle une route métier hors `/auth/*` (Amendement 5).
-            mgr.overwrite_access_token_for_diagnostic("invalid.stale.jwt");
-            let client = mgr.api_client();
-            match client.warehouses(None).await {
-                Ok(res) => {
-                    set_diag_msg.set(format!(
-                        "Rejeu 401 réussi : {} dépôt(s) après renouvellement unique.",
-                        res.items.len()
-                    ));
-                }
-                Err(err) => {
-                    set_diag_msg.set(format!("Échec rejeu 401 : {}", err.user_message()));
-                }
-            }
-        });
-    };
+    if signals.loaded_for_user.get_untracked().as_deref() != Some(user_id_key.as_str()) {
+        signals.loaded_for_user.set(Some(user_id_key));
+        fetch_warehouses_for_session(session_sv, signals, role_opt);
+    }
 
-    let on_logout = move |_| {
+    let nav_items = Signal::derive(move || {
+        role_opt.map_or_else(Vec::new, |role| nav_entries_for_role(role, 0))
+    });
+    let warehouse_choices = Signal::derive(move || {
+        role_opt.map_or_else(Vec::<WarehouseChoice>::new, |role| {
+            resolve_warehouse_choices(role, &signals.warehouses.get())
+        })
+    });
+
+    let on_refresh_warehouses = Callback::new(move |()| {
+        fetch_warehouses_for_session(session_sv, signals, role_opt);
+    });
+    let on_logout = Callback::new(move |()| {
         let mgr = session_sv.get_value();
         spawn_client_task(async move {
             mgr.logout().await;
-            set_diag_msg.set(String::from("Déconnexion propagée."));
+            if let Some(t) = toast {
+                t.info("Session fermée.");
+            }
         });
-    };
+    });
+    let on_go_home = Callback::new(move |()| navigate.run(String::from("/")));
+
+    let user_for_view = user.clone();
+    let email_for_shell = Some(user_email.clone());
 
     view! {
-        <section data-testid="session-authenticated">
-            <p data-testid="session-user">
-                {format!("Connecté : {} ({}, rôle {:?})", user.full_name, user.email, user.role)}
-            </p>
-            <div class="lot-a-actions">
-                <button
-                    type="button"
-                    class="lot-a-btn lot-a-btn-primary"
-                    data-testid="btn-load-warehouses"
-                    on:click=on_load_warehouses
-                >
-                    "Charger les dépôts"
-                </button>
-                <button
-                    type="button"
-                    class="lot-a-btn"
-                    data-testid="btn-sim-401"
-                    on:click=on_simulate_401
-                >
-                    "Simuler 401 + rejeu"
-                </button>
-                <button
-                    type="button"
-                    class="lot-a-btn"
-                    data-testid="btn-logout"
-                    on:click=on_logout
-                >
-                    "Se déconnecter"
-                </button>
-            </div>
-            <pre class="lot-a-diag" data-testid="diagnostic-output">
-                {move || diag_msg.get()}
-            </pre>
-        </section>
+        <AppShell
+            nav_items=nav_items
+            active_route=current_path
+            on_navigate=navigate
+            warehouses=warehouse_choices
+            active_warehouse=signals.active_warehouse.read_only()
+            on_warehouse_change=Callback::new(move |id| signals.active_warehouse.set(id))
+            unread_alerts=Signal::stored(0_u32)
+            on_open_alerts=Callback::new(move |()| navigate.run(String::from("/alerts")))
+            user_display_name=Signal::stored(user_name)
+            user_role_label=Signal::stored(role_label)
+            theme=theme
+            on_toggle_theme=on_toggle_theme
+            offline_state=offline_state
+            on_logout=on_logout
+            on_change_password=Callback::new(move |()| signals.pwd_dialog_open.set(true))
+            main_session_state=Signal::stored(Some("authenticated"))
+            main_user_email=Signal::stored(email_for_shell)
+        >
+            {move || {
+                let path_now = current_path.get();
+                if signals.warehouses_server_error.get() && path_now == "/" {
+                    return view! {
+                        <ServerErrorPage
+                            detail=signals.warehouses_error.get()
+                            on_retry=on_refresh_warehouses
+                            on_go_home=on_go_home
+                        />
+                    }
+                    .into_any();
+                }
+
+                match resolve_view(&path_now, role_opt) {
+                    ResolvedView::Login => view! {
+                        <NotFoundPage attempted_path=path_now on_go_home=on_go_home />
+                    }
+                    .into_any(),
+                    ResolvedView::Authorized(route) => {
+                        let Some(role) = role_opt else {
+                            return view! {
+                                <ForbiddenPage attempted_path=path_now on_go_home=on_go_home />
+                            }
+                            .into_any();
+                        };
+                        view! {
+                            <WorkspaceRouteView
+                                route=route
+                                user=user_for_view.clone()
+                                role=role
+                                warehouses=signals.warehouses.read_only()
+                                warehouses_loading=signals.warehouses_loading.read_only()
+                                warehouses_error=signals.warehouses_error.read_only()
+                                active_warehouse=signals.active_warehouse.read_only()
+                                on_refresh_warehouses=on_refresh_warehouses
+                                on_navigate=navigate
+                            />
+                        }
+                        .into_any()
+                    }
+                    ResolvedView::Forbidden { attempted_path } => view! {
+                        <ForbiddenPage attempted_path=attempted_path on_go_home=on_go_home />
+                    }
+                    .into_any(),
+                    ResolvedView::NotFound { attempted_path } => view! {
+                        <NotFoundPage attempted_path=attempted_path on_go_home=on_go_home />
+                    }
+                    .into_any(),
+                    ResolvedView::ServerError => view! {
+                        <ServerErrorPage
+                            detail=signals.warehouses_error.get()
+                            on_retry=on_refresh_warehouses
+                            on_go_home=on_go_home
+                        />
+                    }
+                    .into_any(),
+                }
+            }}
+        </AppShell>
+
+        <ChangePasswordDialog
+            open=signals.pwd_dialog_open.read_only()
+            on_close=Callback::new(move |()| signals.pwd_dialog_open.set(false))
+            session_sv=session_sv
+            user_email=Signal::stored(Some(user_email))
+        />
     }
 }
 
-/// Harnais technique minimal du socle (Lot A : session en mémoire, client HTTP, CSRF, 401, multi-onglets).
-/// Les composants design system et écrans métier relèvent exclusivement des lots B et C.
 #[component]
-pub fn App() -> impl IntoView {
-    let probe = empty_health_probe();
+fn RootAppShell() -> impl IntoView {
     let session_sv = StoredValue::new_local(SessionManager::new());
     let session_state = session_sv.with_value(SessionManager::state);
+    let auth_signals = AuthenticatedStateSignals::new();
 
-    let (diag_msg, set_diag_msg) = signal(String::from("Prêt (session en mémoire uniquement)."));
+    session_sv.with_value(|mgr| {
+        mgr.register_logout_cleanup(Rc::new(move || {
+            auth_signals.reset_all();
+        }));
+    });
+
+    let (current_path, navigate) = use_spa_path();
+    let (offline_state, _set_offline_state) = use_browser_offline_state();
     let (theme, set_theme) = signal(initial_theme());
+
+    let (login_submitting, set_login_submitting) = signal(false);
+    let (login_error, set_login_error) = signal(Option::<String>::None);
+    let (account_locked, set_account_locked) = signal(false);
 
     Effect::new(move |started: Option<bool>| {
         if started.unwrap_or(false) {
@@ -244,68 +312,96 @@ pub fn App() -> impl IntoView {
         true
     });
 
-    let on_toggle_theme = move |_| {
-        let next = if theme.get_untracked() == "dark" {
-            "light"
-        } else {
-            "dark"
-        };
-        if set_preference(STORAGE_KEY_THEME, next).is_ok() {
-            set_theme.set(next.to_owned());
+    let on_toggle_theme = Callback::new(move |()| {
+        let next = theme.get_untracked().toggled();
+        if set_preference(STORAGE_KEY_THEME, next.as_data_attr()).is_ok() {
+            set_theme.set(next);
         }
-    };
+    });
+
+    let on_login_submit = Callback::new(move |(email, password): (String, String)| {
+        let mgr = session_sv.get_value();
+        set_login_submitting.set(true);
+        set_login_error.set(None);
+        set_account_locked.set(false);
+        spawn_client_task(async move {
+            match mgr.login(&email, &password).await {
+                Ok(_) => {
+                    set_login_error.set(None);
+                    set_account_locked.set(false);
+                }
+                Err(err) => {
+                    set_account_locked.set(matches!(err, ApiClientError::AccountLocked(_)));
+                    set_login_error.set(Some(err.user_message()));
+                }
+            }
+            set_login_submitting.set(false);
+        });
+    });
 
     view! {
-        <main
-            class="lot-a-shell"
-            data-app-mounted="true"
-            data-session-state=move || session_state.get().as_data_attr()
-            data-user-email=move || match session_state.get() {
-                SessionState::Authenticated(u) => Some(u.email),
-                SessionState::Bootstrapping | SessionState::Unauthenticated(_) => None,
-            }
-            data-dakar-time=current_dakar_timestamp()
-        >
-            <header class="lot-a-header">
-                <div>
-                    <h1>"SunuStock — Socle Lot A"</h1>
-                    <p class="lot-a-subtitle">
-                        {format!("Client WASM v{} ({})", probe.version, probe.service)}
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    class="lot-a-btn"
-                    data-testid="btn-toggle-theme"
-                    on:click=on_toggle_theme
+        {move || match session_state.get() {
+            SessionState::Bootstrapping => view! {
+                <SkipLink />
+                <main
+                    id=MAIN_CONTENT_ID
+                    tabindex="-1"
+                    class="boot-shell"
+                    data-app-mounted="true"
+                    data-session-state="bootstrapping"
                 >
-                    {move || if theme.get() == "dark" { "Thème : sombre" } else { "Thème : clair" }}
-                </button>
-            </header>
+                    <div class="boot-card" data-testid="session-bootstrapping">
+                        <SurfacePanel aria_label="Initialisation de la session">
+                            <Skeleton
+                                kind=SkeletonKind::Card
+                                aria_label="Vérification de la session en cours"
+                            />
+                        </SurfacePanel>
+                    </div>
+                </main>
+            }
+            .into_any(),
+            SessionState::Unauthenticated(session_reason) => {
+                let effective_error = Signal::derive(move || {
+                    login_error.get().or_else(|| session_reason.clone())
+                });
+                view! {
+                    <LoginPage
+                        on_submit=on_login_submit
+                        submitting=login_submitting
+                        error_message=effective_error
+                        account_locked=account_locked
+                        theme=theme
+                        on_toggle_theme=on_toggle_theme
+                        offline_state=offline_state
+                    />
+                }
+                .into_any()
+            }
+            SessionState::Authenticated(user) => view! {
+                <AuthenticatedAppShell
+                    user=user
+                    session_sv=session_sv
+                    signals=auth_signals
+                    current_path=current_path
+                    navigate=navigate
+                    theme=theme
+                    on_toggle_theme=on_toggle_theme
+                    offline_state=offline_state
+                />
+            }
+            .into_any(),
+        }}
+    }
+}
 
-            {move || match session_state.get() {
-                SessionState::Bootstrapping => view! {
-                    <section data-testid="session-bootstrapping">
-                        <p>"Vérification silencieuse de la session en cours..."</p>
-                    </section>
-                }.into_any(),
-                SessionState::Unauthenticated(session_reason) => view! {
-                    <UnauthenticatedLoginView
-                        session_sv=session_sv
-                        session_reason=session_reason
-                        set_diag_msg=set_diag_msg
-                    />
-                }.into_any(),
-                SessionState::Authenticated(user) => view! {
-                    <AuthenticatedDiagnosticView
-                        session_sv=session_sv
-                        user=user
-                        diag_msg=diag_msg
-                        set_diag_msg=set_diag_msg
-                    />
-                }.into_any(),
-            }}
-        </main>
+/// Application racine `SunuStock` encapsulée dans `ToastProvider`.
+#[component]
+pub fn App() -> impl IntoView {
+    view! {
+        <ToastProvider>
+            <RootAppShell />
+        </ToastProvider>
     }
 }
 

@@ -68,7 +68,37 @@ pub fn next_tab_index(disabled: &[bool], current: usize, key: &str) -> Option<us
     }
 }
 
-/// Barre d'onglets `role="tablist"` accessible au clavier.
+/// Identifiant DOM stable d'un onglet (`{prefix}-tab-{item_id}`), réutilisable par `TabPanel`.
+#[must_use]
+pub fn tab_dom_id(prefix: &str, item_id: &str) -> String {
+    format!("{prefix}-tab-{item_id}")
+}
+
+/// Identifiant DOM du panneau unique associé à une barre d'onglets (`{prefix}-panel`).
+#[must_use]
+pub fn tab_panel_dom_id(prefix: &str) -> String {
+    format!("{prefix}-panel")
+}
+
+fn focus_element_by_id(id: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use leptos::wasm_bindgen::JsCast;
+        if let Some(el) = document()
+            .get_element_by_id(id)
+            .and_then(|e| e.dyn_into::<leptos::web_sys::HtmlElement>().ok())
+        {
+            let _ = el.focus();
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = id;
+}
+
+/// Barre d'onglets `role="tablist"` accessible au clavier (focus itinérant WAI-ARIA).
+///
+/// Chaque onglet référence le panneau `tab_panel_dom_id(id_prefix)` via `aria-controls` ;
+/// la page affiche ce panneau avec [`TabPanel`] (même `id_prefix`).
 #[component]
 pub fn Tabs(
     #[prop(into)] items: Signal<Vec<TabItem>>,
@@ -76,8 +106,10 @@ pub fn Tabs(
     on_change: Callback<String>,
     #[prop(default = TabsStyle::Underline)] variant: TabsStyle,
     #[prop(into)] aria_label: String,
+    #[prop(optional, into)] id_prefix: Option<String>,
 ) -> impl IntoView {
-    let prefix = next_ui_id("tabs");
+    let prefix = id_prefix.unwrap_or_else(|| next_ui_id("tabs"));
+    let panel_id = tab_panel_dom_id(&prefix);
     let root_cls = match variant {
         TabsStyle::Underline => "ui-tabs ui-tabs--underline",
         TabsStyle::Segmented => "ui-tabs ui-tabs--segmented",
@@ -87,25 +119,46 @@ pub fn Tabs(
         <div class=root_cls role="tablist" aria-label=aria_label>
             {move || {
                 let list = items.get();
-                let current_id = active.get();
                 let disabled_flags: Vec<bool> = list.iter().map(|t| t.disabled).collect();
 
                 list.into_iter().enumerate().map(|(idx, item)| {
                     let item_id = item.id.clone();
+                    let id_cls = item_id.clone();
+                    let id_aria = item_id.clone();
+                    let id_tabindex = item_id.clone();
                     let click_id = item_id.clone();
-                    let dom_id = format!("{prefix}-tab-{idx}");
-                    let is_active = current_id == item_id;
+                    let dom_id = tab_dom_id(&prefix, &item_id);
                     let items_snapshot = items.get_untracked();
                     let flags = disabled_flags.clone();
+                    let key_prefix = prefix.clone();
 
                     view! {
                         <button
                             id=dom_id
                             type="button"
                             role="tab"
-                            class=move || if is_active { "ui-tab is-active" } else { "ui-tab" }
-                            aria-selected=if is_active { "true" } else { "false" }
-                            tabindex=if is_active { "0" } else { "-1" }
+                            class=move || {
+                                if active.with(|cur| cur == &id_cls) {
+                                    "ui-tab is-active"
+                                } else {
+                                    "ui-tab"
+                                }
+                            }
+                            aria-selected=move || {
+                                if active.with(|cur| cur == &id_aria) {
+                                    "true"
+                                } else {
+                                    "false"
+                                }
+                            }
+                            aria-controls=panel_id.clone()
+                            tabindex=move || {
+                                if active.with(|cur| cur == &id_tabindex) {
+                                    "0"
+                                } else {
+                                    "-1"
+                                }
+                            }
                             disabled=item.disabled
                             on:click=move |_| {
                                 if !item.disabled {
@@ -119,6 +172,7 @@ pub fn Tabs(
                                 {
                                     ev.prevent_default();
                                     on_change.run(target.id.clone());
+                                    focus_element_by_id(&tab_dom_id(&key_prefix, &target.id));
                                 }
                             }
                         >
@@ -130,6 +184,27 @@ pub fn Tabs(
                     }
                 }).collect_view()
             }}
+        </div>
+    }
+}
+
+/// Panneau `role="tabpanel"` relié à l'onglet actif (`aria-labelledby`).
+#[component]
+pub fn TabPanel(
+    #[prop(into)] id_prefix: String,
+    #[prop(into)] active: Signal<String>,
+    children: Children,
+) -> impl IntoView {
+    let panel_id = tab_panel_dom_id(&id_prefix);
+    view! {
+        <div
+            id=panel_id
+            role="tabpanel"
+            class="ui-tabpanel"
+            tabindex="0"
+            aria-labelledby=move || tab_dom_id(&id_prefix, &active.get())
+        >
+            {children()}
         </div>
     }
 }
@@ -148,5 +223,11 @@ mod tests {
         assert_eq!(next_tab_index(&disabled, 2, "Home"), Some(0));
         assert_eq!(next_tab_index(&disabled, 0, "End"), Some(3));
         assert_eq!(next_tab_index(&disabled, 0, "Enter"), None);
+    }
+
+    #[test]
+    fn tab_and_panel_ids_are_stable_and_linked() {
+        assert_eq!(tab_dom_id("mov", "sales"), "mov-tab-sales");
+        assert_eq!(tab_panel_dom_id("mov"), "mov-panel");
     }
 }

@@ -28,7 +28,38 @@ const TRIVIAL_PASSWORDS: [&str; 20] = [
     "welcome123",
 ];
 
-/// État calculé de la robustesse d'un mot de passe vis-à-vis de la politique backend (`OWASP ASVS L1`).
+/// Contexte d'usage d'un `PasswordField` : la jauge n'existe que pour un nouveau mot de passe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PasswordPurpose {
+    /// Connexion : aucune jauge, `autocomplete="current-password"`.
+    #[default]
+    SignIn,
+    /// Création ou changement de mot de passe : jauge indicative, `autocomplete="new-password"`.
+    NewPassword,
+}
+
+impl PasswordPurpose {
+    /// Valeur `autocomplete` normalisée (WHATWG).
+    #[must_use]
+    pub const fn autocomplete(self) -> &'static str {
+        match self {
+            Self::SignIn => "current-password",
+            Self::NewPassword => "new-password",
+        }
+    }
+
+    /// La jauge de robustesse n'est jamais affichée à la connexion.
+    #[must_use]
+    pub const fn shows_strength_meter(self) -> bool {
+        matches!(self, Self::NewPassword)
+    }
+}
+
+/// Mention affichée sous la jauge : la politique réelle est vérifiée par l'API.
+pub const PASSWORD_METER_DISCLAIMER: &str =
+    "Indicatif : la règle définitive est vérifiée par le serveur à l'enregistrement.";
+
+/// État calculé (indicatif) de la robustesse d'un mot de passe, aligné sur la politique backend connue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PasswordStrength {
     /// Niveau visuel `0..=4` (`0` = vide, `1` = Faible, `2` = Moyen, `3` = Bon, `4` = Robuste).
@@ -187,8 +218,9 @@ pub fn TextField(
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional)] readonly: bool,
     #[prop(optional)] required: bool,
+    #[prop(optional)] input_id: Option<&'static str>,
 ) -> impl IntoView {
-    let field_id = next_ui_id("tf");
+    let field_id = input_id.map_or_else(|| next_ui_id("tf"), str::to_owned);
     let err_id = format!("{field_id}-err");
     let help_id = format!("{field_id}-help");
     let err_id_desc = err_id.clone();
@@ -306,28 +338,34 @@ fn PasswordStrengthMeter(meter_id: String, strength: Memo<PasswordStrength>) -> 
             <p class="ui-field-help">
                 {move || {
                     let s = strength.get();
-                    format!("Niveau : {} — {}", s.label, s.guidance)
+                    format!("Niveau indicatif : {} — {}", s.label, s.guidance)
                 }}
             </p>
+            <p class="ui-field-help">{PASSWORD_METER_DISCLAIMER}</p>
         </div>
     }
 }
 
-/// Champ mot de passe avec bascule Afficher/Masquer (`aria-pressed`) et jauge de robustesse optionnelle.
+/// Champ mot de passe avec bascule Afficher/Masquer (`aria-pressed`).
+///
+/// La jauge indicative n'apparaît qu'avec `purpose = PasswordPurpose::NewPassword`,
+/// jamais sur l'écran de connexion.
 #[allow(clippy::too_many_arguments)]
 #[component]
 pub fn PasswordField(
     #[prop(into)] label: Signal<String>,
     #[prop(into)] value: Signal<String>,
     on_input: Callback<String>,
-    #[prop(default = "current-password")] autocomplete: &'static str,
-    #[prop(optional)] show_strength: bool,
+    #[prop(default = PasswordPurpose::SignIn)] purpose: PasswordPurpose,
     #[prop(optional, into)] email_for_policy: Signal<Option<String>>,
     #[prop(optional, into)] error: Signal<Option<String>>,
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional)] required: bool,
+    #[prop(optional)] input_id: Option<&'static str>,
 ) -> impl IntoView {
-    let field_id = next_ui_id("pf");
+    let show_strength = purpose.shows_strength_meter();
+    let autocomplete = purpose.autocomplete();
+    let field_id = input_id.map_or_else(|| next_ui_id("pf"), str::to_owned);
     let err_id = format!("{field_id}-err");
     let meter_id = format!("{field_id}-meter");
     let (revealed, set_revealed) = signal(false);
@@ -591,5 +629,15 @@ mod tests {
             evaluate_password_strength("Ziguinchor@Caisse#2026", Some("admin@sunustock.sn"));
         assert!(strong.meets_policy);
         assert_eq!(strong.level, 4);
+    }
+
+    #[test]
+    fn strength_meter_only_for_new_password_and_marked_indicative() {
+        assert!(!PasswordPurpose::SignIn.shows_strength_meter());
+        assert!(!PasswordPurpose::default().shows_strength_meter());
+        assert!(PasswordPurpose::NewPassword.shows_strength_meter());
+        assert_eq!(PasswordPurpose::SignIn.autocomplete(), "current-password");
+        assert_eq!(PasswordPurpose::NewPassword.autocomplete(), "new-password");
+        assert!(PASSWORD_METER_DISCLAIMER.starts_with("Indicatif"));
     }
 }

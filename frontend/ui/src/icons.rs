@@ -30,6 +30,12 @@ pub enum IconKind {
     Minus,
     Refresh,
     Logout,
+    Menu,
+    FileText,
+    Shield,
+    MoreHorizontal,
+    PanelLeftClose,
+    PanelLeftOpen,
 }
 
 const fn pixel_size(size: Size) -> &'static str {
@@ -40,8 +46,8 @@ const fn pixel_size(size: Size) -> &'static str {
     }
 }
 
-fn render_paths(kind: IconKind) -> AnyView {
-    match kind {
+fn render_nav_paths(kind: IconKind) -> Option<AnyView> {
+    let view = match kind {
         IconKind::Dashboard => view! {
             <rect x="3" y="3" width="7" height="9" rx="1" />
             <rect x="14" y="3" width="7" height="5" rx="1" />
@@ -75,11 +81,52 @@ fn render_paths(kind: IconKind) -> AnyView {
             <path d="M2 10h20" />
         }
         .into_any(),
+        IconKind::FileText => view! {
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+            <path d="M14 2v6h6M8 13h8M8 17h6" />
+        }
+        .into_any(),
+        IconKind::Shield => view! {
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+            <path d="m9 12 2 2 4-4" />
+        }
+        .into_any(),
         IconKind::Search => view! {
             <circle cx="11" cy="11" r="8" />
             <path d="m21 21-4.3-4.3" />
         }
         .into_any(),
+        IconKind::Logout => view! {
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+        }
+        .into_any(),
+        IconKind::Menu => view! { <path d="M4 6h16M4 12h16M4 18h16" /> }.into_any(),
+        IconKind::MoreHorizontal => view! {
+            <circle cx="5" cy="12" r="1.5" />
+            <circle cx="12" cy="12" r="1.5" />
+            <circle cx="19" cy="12" r="1.5" />
+        }
+        .into_any(),
+        IconKind::PanelLeftClose => view! {
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M9 3v18M16 9l-3 3 3 3" />
+        }
+        .into_any(),
+        IconKind::PanelLeftOpen => view! {
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M9 3v18M13 9l3 3-3 3" />
+        }
+        .into_any(),
+        _ => return None,
+    };
+    Some(view)
+}
+
+fn render_paths(kind: IconKind) -> AnyView {
+    if let Some(nav) = render_nav_paths(kind) {
+        return nav;
+    }
+    match kind {
         IconKind::Sun => view! {
             <circle cx="12" cy="12" r="4" />
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
@@ -134,10 +181,7 @@ fn render_paths(kind: IconKind) -> AnyView {
             <path d="M16 16h5v5" />
         }
         .into_any(),
-        IconKind::Logout => view! {
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
-        }
-        .into_any(),
+        _ => view! { <path d="" /> }.into_any(),
     }
 }
 
