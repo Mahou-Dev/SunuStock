@@ -13,13 +13,14 @@ use std::rc::Rc;
 #[cfg(target_arch = "wasm32")]
 use sunustock_shared::ProblemDetails;
 use sunustock_shared::{
-    AlertDto, AlertListResponse, AnalyticsSummaryResponse, AuthTokensResponse,
-    CancelTransferRequest, CategoryTreeResponse, CreateProductRequest, CreateSaleRequest,
-    CreateTransferRequest, HealthResponse, LoginRequest, MeResponse, ProductDto,
-    ProductListResponse, ProductPhotoResponse, PurchaseOrderListResponse, ReceiveTransferRequest,
+    AlertDto, AlertListResponse, AlertRuleDto, AlertRuleListResponse, AnalyticsSummaryResponse,
+    AuthTokensResponse, CancelTransferRequest, CategoryTreeResponse, CreateAlertRuleRequest,
+    CreateProductRequest, CreateSaleRequest, CreateTransferRequest, HealthResponse, LoginRequest,
+    MeResponse, NotificationListResponse, NotificationOutboxDto, ProductDto, ProductListResponse,
+    ProductPhotoResponse, PurchaseOrderListResponse, ReceiveTransferRequest,
     RecordStockOutputRequest, SaleDto, SalesAnalyticsResponse, StockLevelListResponse,
     StockMovementListResponse, StockMutationResponse, TransferDto, TransferListResponse,
-    UpdateProductRequest, WarehouseListResponse,
+    UpdateAlertRuleRequest, UpdateProductRequest, WarehouseListResponse,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -86,6 +87,25 @@ pub struct StockMovementsFilters<'a> {
     pub movement_type: Option<&'a str>,
     pub warehouse_id: Option<&'a str>,
     pub product_id: Option<&'a str>,
+    pub limit: u32,
+    pub cursor: Option<&'a str>,
+}
+
+/// Filtres et pagination curseur pour `GET /api/v1/alerts`.
+#[derive(Debug, Clone, Default)]
+pub struct AlertsListFilters<'a> {
+    pub status: Option<&'a str>,
+    pub alert_type: Option<&'a str>,
+    pub warehouse_id: Option<&'a str>,
+    pub limit: u32,
+    pub cursor: Option<&'a str>,
+}
+
+/// Filtres et pagination curseur pour `GET /api/v1/notifications`.
+#[derive(Debug, Clone, Default)]
+pub struct NotificationsListFilters<'a> {
+    pub status: Option<&'a str>,
+    pub channel: Option<&'a str>,
     pub limit: u32,
     pub cursor: Option<&'a str>,
 }
@@ -235,13 +255,17 @@ impl ApiClient {
         if let Some(sig) = signal {
             opts = opts.with_signal(sig);
         }
-        self.get_json("/health", opts).await
+        let text = self.get_text_with_opts("/health", opts).await?;
+        parse_json_response(&text)
     }
 
     /// Authentification email/mot de passe (`POST /api/v1/auth/login`).
     pub async fn login(&self, req: &LoginRequest) -> Result<AuthTokensResponse, ApiClientError> {
-        self.post_json("/auth/login", req, RequestOptions::public())
-            .await
+        let body = serialize_json_body(req)?;
+        let text = self
+            .post_serialized_text("/auth/login", body, RequestOptions::public())
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Rotation du refresh token via cookie `HttpOnly` (`POST /api/v1/auth/refresh`).
@@ -249,8 +273,11 @@ impl ApiClient {
     /// Note : envoie obligatoirement `X-Requested-With` et un corps `{}` JSON valide (`OptionalApiJson`).
     pub async fn refresh_session(&self) -> Result<AuthTokensResponse, ApiClientError> {
         let empty = sunustock_shared::RefreshRequest::default();
-        self.post_json("/auth/refresh", &empty, RequestOptions::public())
-            .await
+        let body = serialize_json_body(&empty)?;
+        let text = self
+            .post_serialized_text("/auth/refresh", body, RequestOptions::public())
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Déconnexion et révocation du cookie `HttpOnly` (`POST /api/v1/auth/logout`).
@@ -274,11 +301,8 @@ impl ApiClient {
 
     /// Profil et permissions effectives de l'utilisateur connecté (`GET /api/v1/auth/me`).
     pub async fn me(&self, signal: Option<CancelSignal>) -> Result<MeResponse, ApiClientError> {
-        let mut opts = RequestOptions::authenticated();
-        if let Some(sig) = signal {
-            opts = opts.with_signal(sig);
-        }
-        self.get_json("/auth/me", opts).await
+        let text = self.get_auth_text("/auth/me", signal).await?;
+        parse_json_response(&text)
     }
 
     /// Liste des dépôts accessibles à l'utilisateur courant (`GET /api/v1/warehouses`).
@@ -288,7 +312,8 @@ impl ApiClient {
         &self,
         signal: Option<CancelSignal>,
     ) -> Result<WarehouseListResponse, ApiClientError> {
-        self.get_authenticated("/warehouses", signal).await
+        let text = self.get_auth_text("/warehouses", signal).await?;
+        parse_json_response(&text)
     }
 
     /// Synthèse temps réel du tableau de bord (`GET /api/v1/analytics/summary`).
@@ -298,7 +323,8 @@ impl ApiClient {
         signal: Option<CancelSignal>,
     ) -> Result<AnalyticsSummaryResponse, ApiClientError> {
         let route = append_warehouse_query("/analytics/summary", warehouse_id);
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Série temporelle du chiffre d'affaires (`GET /api/v1/analytics/sales`).
@@ -315,7 +341,8 @@ impl ApiClient {
             route.push_str("&warehouse_id=");
             route.push_str(wh);
         }
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Liste des alertes (`GET /api/v1/alerts`).
@@ -340,7 +367,8 @@ impl ApiClient {
             route.push_str("&warehouse_id=");
             route.push_str(wh);
         }
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Arbre des catégories du catalogue (`GET /api/v1/categories`).
@@ -348,7 +376,8 @@ impl ApiClient {
         &self,
         signal: Option<CancelSignal>,
     ) -> Result<CategoryTreeResponse, ApiClientError> {
-        self.get_authenticated("/categories", signal).await
+        let text = self.get_auth_text("/categories", signal).await?;
+        parse_json_response(&text)
     }
 
     /// Recherche paginée des produits (`GET /api/v1/products`).
@@ -389,7 +418,8 @@ impl ApiClient {
             route.push_str(&percent_encode_component(cur));
         }
         let route = append_warehouse_query(&route, filters.warehouse_id);
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Détail d'un produit (`GET /api/v1/products/{id}`).
@@ -400,7 +430,8 @@ impl ApiClient {
         signal: Option<CancelSignal>,
     ) -> Result<ProductDto, ApiClientError> {
         let route = append_warehouse_query(&format!("/products/{id}"), warehouse_id);
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Crée un produit dans le catalogue (`POST /api/v1/products`).
@@ -413,7 +444,9 @@ impl ApiClient {
         if let Some(sig) = signal {
             opts = opts.with_signal(sig);
         }
-        self.post_json("/products", req, opts).await
+        let body = serialize_json_body(req)?;
+        let text = self.post_serialized_text("/products", body, opts).await?;
+        parse_json_response(&text)
     }
 
     /// Met à jour un produit (`PATCH /api/v1/products/{id}`).
@@ -442,8 +475,10 @@ impl ApiClient {
         id: &str,
         signal: Option<CancelSignal>,
     ) -> Result<ProductDto, ApiClientError> {
-        self.post_no_body(&format!("/products/{id}/archive"), signal)
-            .await
+        let text = self
+            .post_auth_no_body_text(&format!("/products/{id}/archive"), signal)
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Restaure un produit archivé (`POST /api/v1/products/{id}/restore`).
@@ -452,22 +487,8 @@ impl ApiClient {
         id: &str,
         signal: Option<CancelSignal>,
     ) -> Result<ProductDto, ApiClientError> {
-        self.post_no_body(&format!("/products/{id}/restore"), signal)
-            .await
-    }
-
-    async fn post_no_body<R: DeserializeOwned>(
-        &self,
-        route: &str,
-        signal: Option<CancelSignal>,
-    ) -> Result<R, ApiClientError> {
-        let full_path = self.url(route);
-        let mut opts = RequestOptions::authenticated();
-        if let Some(sig) = signal {
-            opts = opts.with_signal(sig);
-        }
         let text = self
-            .send_text_with_401_retry(HttpAction::PostNoBody, &full_path, opts)
+            .post_auth_no_body_text(&format!("/products/{id}/restore"), signal)
             .await?;
         parse_json_response(&text)
     }
@@ -598,7 +619,8 @@ impl ApiClient {
         let encoded = percent_encode_component(code.trim());
         let route =
             append_warehouse_query(&format!("/products/by-barcode/{encoded}"), warehouse_id);
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Enregistre une vente comptoir FEFO avec `Idempotency-Key` explicite (`POST /api/v1/stock/sales`).
@@ -613,7 +635,11 @@ impl ApiClient {
         if let Some(sig) = signal {
             opts = opts.with_signal(sig);
         }
-        self.post_json("/stock/sales", payload, opts).await
+        let body = serialize_json_body(payload)?;
+        let text = self
+            .post_serialized_text("/stock/sales", body, opts)
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Acquitte une alerte ouverte (`POST /api/v1/alerts/{id}/acknowledge`).
@@ -622,13 +648,8 @@ impl ApiClient {
         alert_id: &str,
         signal: Option<CancelSignal>,
     ) -> Result<AlertDto, ApiClientError> {
-        let mut opts = RequestOptions::authenticated();
-        if let Some(sig) = signal {
-            opts = opts.with_signal(sig);
-        }
-        let full_path = self.url(&format!("/alerts/{alert_id}/acknowledge"));
         let text = self
-            .send_text_with_401_retry(HttpAction::PostNoBody, &full_path, opts)
+            .post_auth_no_body_text(&format!("/alerts/{alert_id}/acknowledge"), signal)
             .await?;
         parse_json_response(&text)
     }
@@ -645,7 +666,8 @@ impl ApiClient {
             route.push_str("&status=");
             route.push_str(st);
         }
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Derniers mouvements de stock (`GET /api/v1/stock/movements`).
@@ -665,7 +687,8 @@ impl ApiClient {
             route.push_str("&warehouse_id=");
             route.push_str(wh);
         }
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Télécharge l'état d'inventaire valorisé au format `pdf` ou `xlsx` (`GET /api/v1/reports/inventory.{ext}`).
@@ -706,7 +729,8 @@ impl ApiClient {
         } else {
             format!("/stock/levels?{}", params.join("&"))
         };
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Consulte le grand livre des mouvements paginé par curseur (`GET /api/v1/stock/movements`).
@@ -733,7 +757,8 @@ impl ApiClient {
             route.push_str("&cursor=");
             route.push_str(&percent_encode_component(cur));
         }
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Enregistre une sortie casse ou vol (`POST /api/v1/stock/outputs`) avec `Idempotency-Key`.
@@ -744,7 +769,11 @@ impl ApiClient {
     ) -> Result<StockMutationResponse, ApiClientError> {
         let mut opts = RequestOptions::authenticated();
         opts.idempotency_key = Some(idempotency_key.to_owned());
-        self.post_json("/stock/outputs", payload, opts).await
+        let body = serialize_json_body(payload)?;
+        let text = self
+            .post_serialized_text("/stock/outputs", body, opts)
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Enregistre un ajustement manuel (`POST /api/v1/stock/adjustments`).
@@ -752,12 +781,11 @@ impl ApiClient {
         &self,
         payload: &P,
     ) -> Result<StockMutationResponse, ApiClientError> {
-        self.post_json(
-            "/stock/adjustments",
-            payload,
-            RequestOptions::authenticated(),
-        )
-        .await
+        let body = serialize_json_body(payload)?;
+        let text = self
+            .post_serialized_text("/stock/adjustments", body, RequestOptions::authenticated())
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Liste les transferts inter-dépôts (`GET /api/v1/transfers`).
@@ -779,7 +807,8 @@ impl ApiClient {
         } else {
             format!("/transfers?{}", params.join("&"))
         };
-        self.get_authenticated(&route, signal).await
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
     }
 
     /// Crée un transfert inter-dépôts en transit (`POST /api/v1/transfers`).
@@ -787,8 +816,11 @@ impl ApiClient {
         &self,
         payload: &CreateTransferRequest,
     ) -> Result<TransferDto, ApiClientError> {
-        self.post_json("/transfers", payload, RequestOptions::authenticated())
-            .await
+        let body = serialize_json_body(payload)?;
+        let text = self
+            .post_serialized_text("/transfers", body, RequestOptions::authenticated())
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Réceptionne un transfert en transit (`POST /api/v1/transfers/{id}/receive`).
@@ -797,12 +829,15 @@ impl ApiClient {
         id: &str,
         payload: &ReceiveTransferRequest,
     ) -> Result<TransferDto, ApiClientError> {
-        self.post_json(
-            &format!("/transfers/{id}/receive"),
-            payload,
-            RequestOptions::authenticated(),
-        )
-        .await
+        let body = serialize_json_body(payload)?;
+        let text = self
+            .post_serialized_text(
+                &format!("/transfers/{id}/receive"),
+                body,
+                RequestOptions::authenticated(),
+            )
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Annule un transfert en transit (`POST /api/v1/transfers/{id}/cancel`).
@@ -811,12 +846,15 @@ impl ApiClient {
         id: &str,
         payload: &CancelTransferRequest,
     ) -> Result<TransferDto, ApiClientError> {
-        self.post_json(
-            &format!("/transfers/{id}/cancel"),
-            payload,
-            RequestOptions::authenticated(),
-        )
-        .await
+        let body = serialize_json_body(payload)?;
+        let text = self
+            .post_serialized_text(
+                &format!("/transfers/{id}/cancel"),
+                body,
+                RequestOptions::authenticated(),
+            )
+            .await?;
+        parse_json_response(&text)
     }
 
     /// Télécharge l'export Excel des mouvements (`GET /api/v1/reports/stock-movements.xlsx`).
@@ -842,16 +880,166 @@ impl ApiClient {
             .await
     }
 
-    async fn get_authenticated<R: DeserializeOwned>(
+    /// Liste paginée par curseur des alertes (`GET /api/v1/alerts`).
+    pub async fn list_alerts_page(
+        &self,
+        filters: &AlertsListFilters<'_>,
+        signal: Option<CancelSignal>,
+    ) -> Result<AlertListResponse, ApiClientError> {
+        let limit = filters.limit.clamp(1, 100);
+        let mut route = format!("/alerts?limit={limit}");
+        if let Some(st) = filters.status {
+            route.push_str("&status=");
+            route.push_str(&percent_encode_component(st));
+        }
+        if let Some(at) = filters.alert_type {
+            route.push_str("&alert_type=");
+            route.push_str(&percent_encode_component(at));
+        }
+        if let Some(wh) = filters.warehouse_id {
+            route.push_str("&warehouse_id=");
+            route.push_str(&percent_encode_component(wh));
+        }
+        if let Some(cursor) = filters.cursor {
+            route.push_str("&cursor=");
+            route.push_str(&percent_encode_component(cursor));
+        }
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
+    }
+
+    /// Liste les règles d'alerte configurées (`GET /api/v1/alert-rules`).
+    pub async fn list_alert_rules(
+        &self,
+        signal: Option<CancelSignal>,
+    ) -> Result<AlertRuleListResponse, ApiClientError> {
+        let text = self.get_auth_text("/alert-rules", signal).await?;
+        parse_json_response(&text)
+    }
+
+    /// Crée une règle d'alerte (`POST /api/v1/alert-rules`).
+    pub async fn create_alert_rule(
+        &self,
+        payload: &CreateAlertRuleRequest,
+    ) -> Result<AlertRuleDto, ApiClientError> {
+        let body = serialize_json_body(payload)?;
+        let text = self
+            .post_serialized_text("/alert-rules", body, RequestOptions::authenticated())
+            .await?;
+        parse_json_response(&text)
+    }
+
+    /// Met à jour partiellement une règle d'alerte (`PATCH /api/v1/alert-rules/{id}`).
+    pub async fn update_alert_rule(
+        &self,
+        rule_id: &str,
+        payload: &UpdateAlertRuleRequest,
+    ) -> Result<AlertRuleDto, ApiClientError> {
+        let serialized = serde_json::to_string(payload)
+            .map_err(|err| ApiClientError::Deserialization(err.to_string()))?;
+        let full_path = self.url(&format!("/alert-rules/{rule_id}"));
+        let text = self
+            .send_text_with_401_retry(
+                HttpAction::PatchJson(serialized),
+                &full_path,
+                RequestOptions::authenticated(),
+            )
+            .await?;
+        parse_json_response(&text)
+    }
+
+    /// Supprime une règle d'alerte (`DELETE /api/v1/alert-rules/{id}`).
+    pub async fn delete_alert_rule(&self, rule_id: &str) -> Result<(), ApiClientError> {
+        let full_path = self.url(&format!("/alert-rules/{rule_id}"));
+        self.send_text_with_401_retry(
+            HttpAction::DeleteNoBody,
+            &full_path,
+            RequestOptions::authenticated(),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Liste paginée de la file d'envoi de notifications (`GET /api/v1/notifications`, Admin).
+    pub async fn list_notifications(
+        &self,
+        filters: &NotificationsListFilters<'_>,
+        signal: Option<CancelSignal>,
+    ) -> Result<NotificationListResponse, ApiClientError> {
+        let limit = filters.limit.clamp(1, 100);
+        let mut route = format!("/notifications?limit={limit}");
+        if let Some(st) = filters.status {
+            route.push_str("&status=");
+            route.push_str(&percent_encode_component(st));
+        }
+        if let Some(ch) = filters.channel {
+            route.push_str("&channel=");
+            route.push_str(&percent_encode_component(ch));
+        }
+        if let Some(cursor) = filters.cursor {
+            route.push_str("&cursor=");
+            route.push_str(&percent_encode_component(cursor));
+        }
+        let text = self.get_auth_text(&route, signal).await?;
+        parse_json_response(&text)
+    }
+
+    /// Relance une notification en échec définitif (`POST /api/v1/notifications/{id}/retry`).
+    pub async fn retry_notification(
+        &self,
+        notif_id: &str,
+    ) -> Result<NotificationOutboxDto, ApiClientError> {
+        let text = self
+            .post_auth_no_body_text(&format!("/notifications/{notif_id}/retry"), None)
+            .await?;
+        parse_json_response(&text)
+    }
+
+    async fn get_auth_text(
         &self,
         route: &str,
         signal: Option<CancelSignal>,
-    ) -> Result<R, ApiClientError> {
+    ) -> Result<String, ApiClientError> {
         let mut opts = RequestOptions::authenticated();
         if let Some(sig) = signal {
             opts = opts.with_signal(sig);
         }
-        self.get_json(route, opts).await
+        self.get_text_with_opts(route, opts).await
+    }
+
+    async fn get_text_with_opts(
+        &self,
+        route: &str,
+        opts: RequestOptions,
+    ) -> Result<String, ApiClientError> {
+        let full_path = self.url(route);
+        self.send_text_with_401_retry(HttpAction::Get, &full_path, opts)
+            .await
+    }
+
+    async fn post_auth_no_body_text(
+        &self,
+        route: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<String, ApiClientError> {
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        let full_path = self.url(route);
+        self.send_text_with_401_retry(HttpAction::PostNoBody, &full_path, opts)
+            .await
+    }
+
+    async fn post_serialized_text(
+        &self,
+        route: &str,
+        serialized: String,
+        opts: RequestOptions,
+    ) -> Result<String, ApiClientError> {
+        let full_path = self.url(route);
+        self.send_text_with_401_retry(HttpAction::PostJson(serialized), &full_path, opts)
+            .await
     }
 
     /// Requête `GET` typée avec prise en charge `AbortSignal`, Bearer RAM et rejeu `401` unique.
@@ -860,10 +1048,7 @@ impl ApiClient {
         route: &str,
         opts: RequestOptions,
     ) -> Result<R, ApiClientError> {
-        let full_path = self.url(route);
-        let text = self
-            .send_text_with_401_retry(HttpAction::Get, &full_path, opts)
-            .await?;
+        let text = self.get_text_with_opts(route, opts).await?;
         parse_json_response(&text)
     }
 
@@ -874,12 +1059,8 @@ impl ApiClient {
         body: &B,
         opts: RequestOptions,
     ) -> Result<R, ApiClientError> {
-        let full_path = self.url(route);
-        let serialized = serde_json::to_string(body)
-            .map_err(|err| ApiClientError::Deserialization(err.to_string()))?;
-        let text = self
-            .send_text_with_401_retry(HttpAction::PostJson(serialized), &full_path, opts)
-            .await?;
+        let serialized = serialize_json_body(body)?;
+        let text = self.post_serialized_text(route, serialized, opts).await?;
         parse_json_response(&text)
     }
 
@@ -1133,6 +1314,10 @@ impl ApiClient {
             ))
         }
     }
+}
+
+fn serialize_json_body<B: Serialize>(body: &B) -> Result<String, ApiClientError> {
+    serde_json::to_string(body).map_err(|err| ApiClientError::Deserialization(err.to_string()))
 }
 
 fn parse_json_response<R: DeserializeOwned>(text: &str) -> Result<R, ApiClientError> {

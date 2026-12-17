@@ -437,6 +437,7 @@ pub fn App() -> impl IntoView {
 
 /// Monte l'application Leptos dans `<body>` avec hook de panic console.
 pub fn mount_app() {
+    #[cfg(debug_assertions)]
     console_error_panic_hook::set_once();
     #[cfg(feature = "design-system")]
     if design_system_preview::is_design_system_route() {

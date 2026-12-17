@@ -10,6 +10,11 @@ use crate::api::client::{StockLevelsFilters, StockMovementsFilters, trigger_brow
 use crate::api::error::ApiClientError;
 use crate::api::idempotency::generate_idempotency_key;
 use crate::api::time::{dakar_today_ymd, format_iso_utc_dakar, format_ymd, parse_ymd, shift_ymd};
+use crate::pages::alerts::{
+    LabeledDynSelectProps, LabeledInputProps, build_cursor_pagination, render_dyn_filter_select,
+    render_filter_select, render_labeled_dyn_select, render_labeled_static_select,
+    render_labeled_text_input, render_modal_form_footer,
+};
 use crate::pages::dashboard::{
     AbortSlot, abort_and_replace_controller, compute_movement_amount_centimes,
     filter_warehouse_param, movement_type_presentation,
@@ -28,10 +33,10 @@ use sunustock_shared::{
     WarehouseDto,
 };
 use sunustock_ui::{
-    Button, ButtonVariant, ColumnAlign, ConfirmDialog, CursorPagination, DataTable, Dialog,
-    DialogSize, Drawer, DrawerPlacement, EmptyIllustration, EmptyState, Icon, IconKind,
-    MoneyDisplay, Size, StatusPill, SurfacePanel, TabItem, TabPanel, TableColumn, TableDensity,
-    TableState, Tabs, TabsStyle, ToastContext, Tone, use_toast,
+    Button, ButtonVariant, ColumnAlign, ConfirmDialog, DataTable, Dialog, DialogSize, Drawer,
+    DrawerPlacement, EmptyIllustration, EmptyState, Icon, IconKind, MoneyDisplay, Size, StatusPill,
+    SurfacePanel, TabItem, TabPanel, TableColumn, TableDensity, TableState, Tabs, TabsStyle,
+    ToastContext, Tone, use_toast,
 };
 use uuid::Uuid;
 
@@ -946,40 +951,32 @@ fn render_levels_toolbar(
                         signals.levels.update(|s| s.search = val);
                     }
                 />
-                <select
-                    class="ui-select products-filter-select"
-                    aria-label="Filtrer par catégorie"
-                    data-testid="stock-levels-category"
-                    prop:value=move || signals.levels.get().category_filter
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
+                {render_dyn_filter_select(
+                    "Filtrer par catégorie",
+                    "stock-levels-category",
+                    Signal::derive(move || signals.levels.get().category_filter),
+                    "Toutes catégories",
+                    Signal::derive(move || signals.categories.get()),
+                    Callback::new(move |val| {
                         signals.levels.update(|s| s.category_filter = val);
                         load_stock_levels(session_sv, signals, wh_param.get_untracked());
-                    }
-                >
-                    <option value="">"Toutes catégories"</option>
-                    {move || {
-                        signals.categories.get().into_iter().map(|(id, name)| {
-                            view! { <option value=id>{name}</option> }
-                        }).collect_view()
-                    }}
-                </select>
-                <select
-                    class="ui-select products-filter-select"
-                    aria-label="Filtrer par statut de stock"
-                    data-testid="stock-levels-status"
-                    prop:value=move || signals.levels.get().status_filter
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
+                    }),
+                )}
+                {render_filter_select(
+                    "Filtrer par statut de stock",
+                    "stock-levels-status",
+                    Signal::derive(move || signals.levels.get().status_filter),
+                    &[
+                        ("", "Tous les statuts"),
+                        ("ok", "En stock"),
+                        ("low", "Stock bas"),
+                        ("out_of_stock", "Rupture"),
+                    ],
+                    Callback::new(move |val| {
                         signals.levels.update(|s| s.status_filter = val);
                         load_stock_levels(session_sv, signals, wh_param.get_untracked());
-                    }
-                >
-                    <option value="">"Tous les statuts"</option>
-                    <option value="ok">"En stock"</option>
-                    <option value="low">"Stock bas"</option>
-                    <option value="out_of_stock">"Rupture"</option>
-                </select>
+                    }),
+                )}
             </div>
         </div>
     }
@@ -1070,31 +1067,30 @@ fn render_ledger_toolbar(
     view! {
         <div class="stock-toolbar">
             <div class="products-filters stock-filters--compact">
-                <select
-                    class="ui-select products-filter-select"
-                    aria-label="Filtrer par type de mouvement"
-                    data-testid="stock-movements-type"
-                    prop:value=move || signals.ledger.get().movement_type
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
+                {render_filter_select(
+                    "Filtrer par type de mouvement",
+                    "stock-movements-type",
+                    Signal::derive(move || signals.ledger.get().movement_type),
+                    &[
+                        ("", "Tous les mouvements"),
+                        ("sale", "Ventes"),
+                        ("reception", "Réceptions"),
+                        ("adjustment", "Ajustements"),
+                        ("breakage", "Casses"),
+                        ("theft", "Vols"),
+                        ("transfer_out", "Transferts sortants"),
+                        ("transfer_in", "Transferts entrants"),
+                        ("customer_return", "Retours clients"),
+                    ],
+                    Callback::new(move |val| {
                         signals.ledger.update(|s| {
                             s.movement_type = val;
                             s.current_cursor = None;
                             s.history.clear();
                         });
                         load_movements_ledger(session_sv, signals, wh_param.get_untracked());
-                    }
-                >
-                    <option value="">"Tous les mouvements"</option>
-                    <option value="sale">"Ventes"</option>
-                    <option value="reception">"Réceptions"</option>
-                    <option value="adjustment">"Ajustements"</option>
-                    <option value="breakage">"Casses"</option>
-                    <option value="theft">"Vols"</option>
-                    <option value="transfer_out">"Transferts sortants"</option>
-                    <option value="transfer_in">"Transferts entrants"</option>
-                    <option value="customer_return">"Retours clients"</option>
-                </select>
+                    }),
+                )}
             </div>
             <div class="stock-toolbar-actions">
                 <Button
@@ -1182,16 +1178,12 @@ fn render_ledger_tab_content(
 
     let pagination = Signal::derive(move || {
         let s = signals.ledger.get();
-        if s.items.is_empty() && s.history.is_empty() {
-            return None;
-        }
-        Some(CursorPagination {
-            has_prev: !s.history.is_empty(),
-            has_next: s.has_more && s.next_cursor.is_some(),
-            prev_cursor: Some(String::from(PREV_PAGE_SENTINEL)),
-            next_cursor: s.next_cursor,
-            page_summary: Some(format!("Page {}", s.history.len() + 1)),
-        })
+        build_cursor_pagination(
+            s.items.is_empty(),
+            s.history.len(),
+            s.has_more,
+            s.next_cursor,
+        )
     });
 
     view! {
@@ -1261,22 +1253,21 @@ fn render_transfers_tab_content(
         <SurfacePanel aria_label="Transferts inter-dépôts">
             <div class="stock-toolbar">
                 <div class="products-filters stock-filters--compact">
-                    <select
-                        class="ui-select products-filter-select"
-                        aria-label="Filtrer les transferts par statut"
-                        data-testid="stock-transfers-status"
-                        prop:value=move || signals.transfers.get().status_filter
-                        on:change=move |ev| {
-                            let val = event_target_value(&ev);
+                    {render_filter_select(
+                        "Filtrer les transferts par statut",
+                        "stock-transfers-status",
+                        Signal::derive(move || signals.transfers.get().status_filter),
+                        &[
+                            ("", "Tous les statuts"),
+                            ("in_transit", "En transit"),
+                            ("received", "Réceptionné"),
+                            ("cancelled", "Annulé"),
+                        ],
+                        Callback::new(move |val| {
                             signals.transfers.update(|s| s.status_filter = val);
                             load_transfers(session_sv, signals, wh_param.get_untracked());
-                        }
-                    >
-                        <option value="">"Tous les statuts"</option>
-                        <option value="in_transit">"En transit"</option>
-                        <option value="received">"Réceptionné"</option>
-                        <option value="cancelled">"Annulé"</option>
-                    </select>
+                        }),
+                    )}
                 </div>
                 <div class="stock-toolbar-actions">
                     <Button
@@ -1481,44 +1472,38 @@ fn render_adj_new_batch_row(
 ) -> AnyView {
     view! {
         <div class="products-form-row">
-            <div class="products-field">
-                <label class="ui-label" for="adj-bn">"Numéro de lot *"</label>
-                <input
-                    id="adj-bn"
-                    type="text"
-                    class="ui-input"
-                    placeholder="LOT-2026-01"
-                    data-testid="adj-batch-number"
-                    prop:value=batch_num_val
-                    on:input=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::Adjustment(f)) = m {
-                                f.batch_number = val;
-                            }
-                        });
-                    }
-                />
-            </div>
-            <div class="products-field">
-                <label class="ui-label" for="adj-exp">"Péremption (AAAA-MM-JJ) *"</label>
-                <input
-                    id="adj-exp"
-                    type="text"
-                    class="ui-input tnum"
-                    placeholder="2027-06-30"
-                    data-testid="adj-expiry"
-                    prop:value=expiry_val
-                    on:input=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::Adjustment(f)) = m {
-                                f.expiry_date = val;
-                            }
-                        });
-                    }
-                />
-            </div>
+            {render_labeled_text_input(LabeledInputProps {
+                id: "adj-bn",
+                label: "Numéro de lot *",
+                test_id: "adj-batch-number",
+                inputmode: None,
+                placeholder: Some("LOT-2026-01"),
+                numeric_class: false,
+                value: Signal::stored(batch_num_val),
+                on_input: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Adjustment(f)) = m {
+                            f.batch_number = val;
+                        }
+                    });
+                }),
+            })}
+            {render_labeled_text_input(LabeledInputProps {
+                id: "adj-exp",
+                label: "Péremption (AAAA-MM-JJ) *",
+                test_id: "adj-expiry",
+                inputmode: None,
+                placeholder: Some("2027-06-30"),
+                numeric_class: true,
+                value: Signal::stored(expiry_val),
+                on_input: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Adjustment(f)) = m {
+                            f.expiry_date = val;
+                        }
+                    });
+                }),
+            })}
         </div>
     }
     .into_any()
@@ -1537,60 +1522,51 @@ fn render_adj_batch_fields(
 
     view! {
         <div class="products-form-grid">
-            {(!batches.is_empty()).then(|| view! {
-                <div class="products-field">
-                    <label class="ui-label" for="adj-batch">"Lot ciblé (optionnel)"</label>
-                    <select
-                        id="adj-batch"
-                        class="ui-select"
-                        data-testid="adj-batch"
-                        prop:value=batch_id_val
-                        on:change=move |ev| {
-                            let val = event_target_value(&ev);
-                            signals.modal.update(|m| {
-                                if let Some(StockModal::Adjustment(f)) = m {
-                                    f.batch_id = val;
-                                }
-                            });
-                        }
-                    >
-                        <option value="">"Automatique / Nouveau lot"</option>
-                        {batches.into_iter().map(|b| {
-                            let id = b.batch_id.to_string();
-                            let lbl = format!(
-                                "{} (exp. {})",
-                                b.batch_number,
-                                format_expiry_text(b.expiry_date)
-                            );
-                            view! { <option value=id>{lbl}</option> }
-                        }).collect_view()}
-                    </select>
-                </div>
+            {(!batches.is_empty()).then(|| {
+                let batch_opts = batches
+                    .into_iter()
+                    .map(|b| {
+                        (
+                            b.batch_id.to_string(),
+                            format!("{} (exp. {})", b.batch_number, format_expiry_text(b.expiry_date)),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                render_labeled_dyn_select(LabeledDynSelectProps {
+                    id: "adj-batch",
+                    label: "Lot ciblé (optionnel)",
+                    test_id: "adj-batch",
+                    empty_option: Some("Automatique / Nouveau lot"),
+                    value: Signal::stored(batch_id_val),
+                    options: Signal::stored(batch_opts),
+                    on_change: Callback::new(move |val| {
+                        signals.modal.update(|m| {
+                            if let Some(StockModal::Adjustment(f)) = m {
+                                f.batch_id = val;
+                            }
+                        });
+                    }),
+                })
             })}
 
             {show_new_batch.then(|| render_adj_new_batch_row(batch_num_val, expiry_val, signals))}
 
-            <div class="products-field">
-                <label class="ui-label" for="adj-reason">
-                    "Motif justificatif (min. 5 caractères, RG-17) *"
-                </label>
-                <input
-                    id="adj-reason"
-                    type="text"
-                    class="ui-input"
-                    placeholder="Correction suite contrôle physique"
-                    data-testid="adj-reason"
-                    prop:value=reason_val
-                    on:input=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::Adjustment(f)) = m {
-                                f.reason = val;
-                            }
-                        });
-                    }
-                />
-            </div>
+            {render_labeled_text_input(LabeledInputProps {
+                id: "adj-reason",
+                label: "Motif justificatif (min. 5 caractères, RG-17) *",
+                test_id: "adj-reason",
+                inputmode: None,
+                placeholder: Some("Correction suite contrôle physique"),
+                numeric_class: false,
+                value: Signal::stored(reason_val),
+                on_input: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Adjustment(f)) = m {
+                            f.reason = val;
+                        }
+                    });
+                }),
+            })}
         </div>
     }
     .into_any()
@@ -1603,53 +1579,51 @@ fn render_adj_target_row(
     warehouses: Signal<Vec<WarehouseDto>>,
     signals: StockSignals,
 ) -> AnyView {
+    let wh_opts = Signal::derive(move || {
+        warehouses
+            .get()
+            .into_iter()
+            .map(|w| (w.id.to_string(), format!("{} — {}", w.code, w.name)))
+            .collect::<Vec<_>>()
+    });
+    let prod_opts = products
+        .into_iter()
+        .map(|(id, label, _)| (id, label))
+        .collect::<Vec<_>>();
     view! {
         <div class="products-form-row">
-            <div class="products-field">
-                <label class="ui-label" for="adj-wh">"Dépôt *"</label>
-                <select
-                    id="adj-wh"
-                    class="ui-select"
-                    data-testid="adj-warehouse"
-                    prop:value=wh_id
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::Adjustment(f)) = m {
-                                f.warehouse_id = val;
-                                f.batch_id.clear();
-                            }
-                        });
-                    }
-                >
-                    {move || warehouses.get().into_iter().map(|w| {
-                        let id = w.id.to_string();
-                        view! { <option value=id>{format!("{} — {}", w.code, w.name)}</option> }
-                    }).collect_view()}
-                </select>
-            </div>
-            <div class="products-field">
-                <label class="ui-label" for="adj-prod">"Article *"</label>
-                <select
-                    id="adj-prod"
-                    class="ui-select"
-                    data-testid="adj-product"
-                    prop:value=prod_id
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::Adjustment(f)) = m {
-                                f.product_id = val;
-                                f.batch_id.clear();
-                            }
-                        });
-                    }
-                >
-                    {products.into_iter().map(|(id, label, _)| {
-                        view! { <option value=id>{label}</option> }
-                    }).collect_view()}
-                </select>
-            </div>
+            {render_labeled_dyn_select(LabeledDynSelectProps {
+                id: "adj-wh",
+                label: "Dépôt *",
+                test_id: "adj-warehouse",
+                empty_option: None,
+                value: Signal::stored(wh_id),
+                options: wh_opts,
+                on_change: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Adjustment(f)) = m {
+                            f.warehouse_id = val;
+                            f.batch_id.clear();
+                        }
+                    });
+                }),
+            })}
+            {render_labeled_dyn_select(LabeledDynSelectProps {
+                id: "adj-prod",
+                label: "Article *",
+                test_id: "adj-product",
+                empty_option: None,
+                value: Signal::stored(prod_id),
+                options: Signal::stored(prod_opts),
+                on_change: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Adjustment(f)) = m {
+                            f.product_id = val;
+                            f.batch_id.clear();
+                        }
+                    });
+                }),
+            })}
         </div>
     }
     .into_any()
@@ -1691,68 +1665,50 @@ fn render_adjustment_modal(
             {target_row}
 
             <div class="products-form-row">
-                <div class="products-field">
-                    <label class="ui-label" for="adj-dir">"Sens *"</label>
-                    <select
-                        id="adj-dir"
-                        class="ui-select"
-                        data-testid="adj-direction"
-                        prop:value=form.direction
-                        on:change=move |ev| {
-                            let val = event_target_value(&ev);
-                            signals.modal.update(|m| {
-                                if let Some(StockModal::Adjustment(f)) = m {
-                                    f.direction = val;
-                                }
-                            });
-                        }
-                    >
-                        <option value="increase">"Entrée (+)"</option>
-                        <option value="decrease">"Sortie (−)"</option>
-                    </select>
-                </div>
-                <div class="products-field">
-                    <label class="ui-label" for="adj-qty">"Quantité *"</label>
-                    <input
-                        id="adj-qty"
-                        type="text"
-                        inputmode="decimal"
-                        class="ui-input tnum"
-                        data-testid="adj-quantity"
-                        prop:value=form.quantity
-                        on:input=move |ev| {
-                            let val = event_target_value(&ev);
-                            signals.modal.update(|m| {
-                                if let Some(StockModal::Adjustment(f)) = m {
-                                    f.quantity = val;
-                                }
-                            });
-                        }
-                    />
-                </div>
+                {render_labeled_static_select(
+                    "adj-dir",
+                    "Sens *",
+                    "adj-direction",
+                    form.direction,
+                    &[("increase", "Entrée (+)"), ("decrease", "Sortie (−)")],
+                    Callback::new(move |val| {
+                        signals.modal.update(|m| {
+                            if let Some(StockModal::Adjustment(f)) = m {
+                                f.direction = val;
+                            }
+                        });
+                    }),
+                )}
+                {render_labeled_text_input(LabeledInputProps {
+                    id: "adj-qty",
+                    label: "Quantité *",
+                    test_id: "adj-quantity",
+                    inputmode: Some("decimal"),
+                    placeholder: None,
+                    numeric_class: true,
+                    value: Signal::stored(form.quantity),
+                    on_input: Callback::new(move |val| {
+                        signals.modal.update(|m| {
+                            if let Some(StockModal::Adjustment(f)) = m {
+                                f.quantity = val;
+                            }
+                        });
+                    }),
+                })}
             </div>
 
             {batch_fields}
 
             {error.map(|msg| view! { <p class="ui-field-error" role="alert">{msg}</p> })}
 
-            <footer class="ui-dialog-footer">
-                <Button
-                    variant=ButtonVariant::Secondary
-                    disabled=submitting
-                    on_click=Callback::new(move |_| signals.modal.set(None))
-                >
-                    "Annuler"
-                </Button>
-                <Button
-                    variant=ButtonVariant::Primary
-                    button_type="submit"
-                    loading=submitting
-                    test_id="btn-submit-adjustment"
-                >
-                    "Enregistrer l'ajustement"
-                </Button>
-            </footer>
+            {render_modal_form_footer(
+                submitting,
+                "Annuler",
+                "Enregistrer l'ajustement",
+                ButtonVariant::Primary,
+                "btn-submit-adjustment",
+                Callback::new(move |()| signals.modal.set(None)),
+            )}
         </form>
     }
     .into_any()
@@ -1769,55 +1725,49 @@ fn render_output_details_fields(
 
     view! {
         <div class="products-form-grid">
-            {(!batches.is_empty()).then(|| view! {
-                <div class="products-field">
-                    <label class="ui-label" for="out-batch">"Lot ciblé (FEFO si vide)"</label>
-                    <select
-                        id="out-batch"
-                        class="ui-select"
-                        data-testid="out-batch"
-                        prop:value=batch_val
-                        on:change=move |ev| {
-                            let val = event_target_value(&ev);
-                            signals.modal.update(|m| {
-                                if let Some(StockModal::Output(f)) = m {
-                                    f.batch_id = val;
-                                }
-                            });
-                        }
-                    >
-                        <option value="">"Allocation FEFO automatique"</option>
-                        {batches.into_iter().map(|b| {
-                            let id = b.batch_id.to_string();
-                            let lbl = format!(
-                                "{} (exp. {})",
-                                b.batch_number,
-                                format_expiry_text(b.expiry_date)
-                            );
-                            view! { <option value=id>{lbl}</option> }
-                        }).collect_view()}
-                    </select>
-                </div>
-            })}
-
-            <div class="products-field">
-                <label class="ui-label" for="out-reason">"Catégorie de motif *"</label>
-                <input
-                    id="out-reason"
-                    type="text"
-                    class="ui-input"
-                    data-testid="out-reason"
-                    prop:value=reason_val
-                    on:input=move |ev| {
-                        let val = event_target_value(&ev);
+            {(!batches.is_empty()).then(|| {
+                let batch_opts = batches
+                    .into_iter()
+                    .map(|b| {
+                        (
+                            b.batch_id.to_string(),
+                            format!("{} (exp. {})", b.batch_number, format_expiry_text(b.expiry_date)),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                render_labeled_dyn_select(LabeledDynSelectProps {
+                    id: "out-batch",
+                    label: "Lot ciblé (FEFO si vide)",
+                    test_id: "out-batch",
+                    empty_option: Some("Allocation FEFO automatique"),
+                    value: Signal::stored(batch_val),
+                    options: Signal::stored(batch_opts),
+                    on_change: Callback::new(move |val| {
                         signals.modal.update(|m| {
                             if let Some(StockModal::Output(f)) = m {
-                                f.reason = val;
+                                f.batch_id = val;
                             }
                         });
-                    }
-                />
-            </div>
+                    }),
+                })
+            })}
+
+            {render_labeled_text_input(LabeledInputProps {
+                id: "out-reason",
+                label: "Catégorie de motif *",
+                test_id: "out-reason",
+                inputmode: None,
+                placeholder: None,
+                numeric_class: false,
+                value: Signal::stored(reason_val),
+                on_input: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Output(f)) = m {
+                            f.reason = val;
+                        }
+                    });
+                }),
+            })}
 
             <div class="products-field">
                 <label class="ui-label" for="out-comment">
@@ -1851,53 +1801,51 @@ fn render_output_target_row(
     warehouses: Signal<Vec<WarehouseDto>>,
     signals: StockSignals,
 ) -> AnyView {
+    let wh_opts = Signal::derive(move || {
+        warehouses
+            .get()
+            .into_iter()
+            .map(|w| (w.id.to_string(), format!("{} — {}", w.code, w.name)))
+            .collect::<Vec<_>>()
+    });
+    let prod_opts = products
+        .into_iter()
+        .map(|(id, label, _)| (id, label))
+        .collect::<Vec<_>>();
     view! {
         <div class="products-form-row">
-            <div class="products-field">
-                <label class="ui-label" for="out-wh">"Dépôt *"</label>
-                <select
-                    id="out-wh"
-                    class="ui-select"
-                    data-testid="out-warehouse"
-                    prop:value=wh_id
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::Output(f)) = m {
-                                f.warehouse_id = val;
-                                f.batch_id.clear();
-                            }
-                        });
-                    }
-                >
-                    {move || warehouses.get().into_iter().map(|w| {
-                        let id = w.id.to_string();
-                        view! { <option value=id>{format!("{} — {}", w.code, w.name)}</option> }
-                    }).collect_view()}
-                </select>
-            </div>
-            <div class="products-field">
-                <label class="ui-label" for="out-prod">"Article *"</label>
-                <select
-                    id="out-prod"
-                    class="ui-select"
-                    data-testid="out-product"
-                    prop:value=prod_id
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::Output(f)) = m {
-                                f.product_id = val;
-                                f.batch_id.clear();
-                            }
-                        });
-                    }
-                >
-                    {products.into_iter().map(|(id, label, _)| {
-                        view! { <option value=id>{label}</option> }
-                    }).collect_view()}
-                </select>
-            </div>
+            {render_labeled_dyn_select(LabeledDynSelectProps {
+                id: "out-wh",
+                label: "Dépôt *",
+                test_id: "out-warehouse",
+                empty_option: None,
+                value: Signal::stored(wh_id),
+                options: wh_opts,
+                on_change: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Output(f)) = m {
+                            f.warehouse_id = val;
+                            f.batch_id.clear();
+                        }
+                    });
+                }),
+            })}
+            {render_labeled_dyn_select(LabeledDynSelectProps {
+                id: "out-prod",
+                label: "Article *",
+                test_id: "out-product",
+                empty_option: None,
+                value: Signal::stored(prod_id),
+                options: Signal::stored(prod_opts),
+                on_change: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::Output(f)) = m {
+                            f.product_id = val;
+                            f.batch_id.clear();
+                        }
+                    });
+                }),
+            })}
         </div>
     }
     .into_any()
@@ -1934,68 +1882,50 @@ fn render_output_modal(
             {target_row}
 
             <div class="products-form-row">
-                <div class="products-field">
-                    <label class="ui-label" for="out-type">"Nature de la perte *"</label>
-                    <select
-                        id="out-type"
-                        class="ui-select"
-                        data-testid="out-type"
-                        prop:value=form.output_type
-                        on:change=move |ev| {
-                            let val = event_target_value(&ev);
-                            signals.modal.update(|m| {
-                                if let Some(StockModal::Output(f)) = m {
-                                    f.output_type = val;
-                                }
-                            });
-                        }
-                    >
-                        <option value="breakage">"Casse"</option>
-                        <option value="theft">"Vol / Écart"</option>
-                    </select>
-                </div>
-                <div class="products-field">
-                    <label class="ui-label" for="out-qty">"Quantité perdue *"</label>
-                    <input
-                        id="out-qty"
-                        type="text"
-                        inputmode="decimal"
-                        class="ui-input tnum"
-                        data-testid="out-quantity"
-                        prop:value=form.quantity
-                        on:input=move |ev| {
-                            let val = event_target_value(&ev);
-                            signals.modal.update(|m| {
-                                if let Some(StockModal::Output(f)) = m {
-                                    f.quantity = val;
-                                }
-                            });
-                        }
-                    />
-                </div>
+                {render_labeled_static_select(
+                    "out-type",
+                    "Nature de la perte *",
+                    "out-type",
+                    form.output_type,
+                    &[("breakage", "Casse"), ("theft", "Vol / Écart")],
+                    Callback::new(move |val| {
+                        signals.modal.update(|m| {
+                            if let Some(StockModal::Output(f)) = m {
+                                f.output_type = val;
+                            }
+                        });
+                    }),
+                )}
+                {render_labeled_text_input(LabeledInputProps {
+                    id: "out-qty",
+                    label: "Quantité perdue *",
+                    test_id: "out-quantity",
+                    inputmode: Some("decimal"),
+                    placeholder: None,
+                    numeric_class: true,
+                    value: Signal::stored(form.quantity),
+                    on_input: Callback::new(move |val| {
+                        signals.modal.update(|m| {
+                            if let Some(StockModal::Output(f)) = m {
+                                f.quantity = val;
+                            }
+                        });
+                    }),
+                })}
             </div>
 
             {details}
 
             {error.map(|msg| view! { <p class="ui-field-error" role="alert">{msg}</p> })}
 
-            <footer class="ui-dialog-footer">
-                <Button
-                    variant=ButtonVariant::Secondary
-                    disabled=submitting
-                    on_click=Callback::new(move |_| signals.modal.set(None))
-                >
-                    "Annuler"
-                </Button>
-                <Button
-                    variant=ButtonVariant::Danger
-                    button_type="submit"
-                    loading=submitting
-                    test_id="btn-submit-output"
-                >
-                    "Confirmer la sortie"
-                </Button>
-            </footer>
+            {render_modal_form_footer(
+                submitting,
+                "Annuler",
+                "Confirmer la sortie",
+                ButtonVariant::Danger,
+                "btn-submit-output",
+                Callback::new(move |()| signals.modal.set(None)),
+            )}
         </form>
     }
     .into_any()
@@ -2072,53 +2002,45 @@ fn render_transfer_warehouses_row(
     warehouses: Signal<Vec<WarehouseDto>>,
     signals: StockSignals,
 ) -> AnyView {
+    let wh_opts = Signal::derive(move || {
+        warehouses
+            .get()
+            .into_iter()
+            .map(|w| (w.id.to_string(), format!("{} — {}", w.code, w.name)))
+            .collect::<Vec<_>>()
+    });
     view! {
         <div class="products-form-row">
-            <div class="products-field">
-                <label class="ui-label" for="tr-src">"Dépôt source *"</label>
-                <select
-                    id="tr-src"
-                    class="ui-select"
-                    data-testid="tr-source-wh"
-                    prop:value=src_wh
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::NewTransfer(f)) = m {
-                                f.source_warehouse_id = val;
-                            }
-                        });
-                    }
-                >
-                    {move || warehouses.get().into_iter().map(|w| {
-                        let id = w.id.to_string();
-                        view! { <option value=id>{format!("{} — {}", w.code, w.name)}</option> }
-                    }).collect_view()}
-                </select>
-            </div>
-            <div class="products-field">
-                <label class="ui-label" for="tr-dst">"Dépôt destination *"</label>
-                <select
-                    id="tr-dst"
-                    class="ui-select"
-                    data-testid="tr-dest-wh"
-                    prop:value=dst_wh
-                    on:change=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::NewTransfer(f)) = m {
-                                f.destination_warehouse_id = val;
-                            }
-                        });
-                    }
-                >
-                    <option value="">"Choisir la destination…"</option>
-                    {move || warehouses.get().into_iter().map(|w| {
-                        let id = w.id.to_string();
-                        view! { <option value=id>{format!("{} — {}", w.code, w.name)}</option> }
-                    }).collect_view()}
-                </select>
-            </div>
+            {render_labeled_dyn_select(LabeledDynSelectProps {
+                id: "tr-src",
+                label: "Dépôt source *",
+                test_id: "tr-source-wh",
+                empty_option: None,
+                value: Signal::stored(src_wh),
+                options: wh_opts,
+                on_change: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::NewTransfer(f)) = m {
+                            f.source_warehouse_id = val;
+                        }
+                    });
+                }),
+            })}
+            {render_labeled_dyn_select(LabeledDynSelectProps {
+                id: "tr-dst",
+                label: "Dépôt destination *",
+                test_id: "tr-dest-wh",
+                empty_option: Some("Choisir la destination…"),
+                value: Signal::stored(dst_wh),
+                options: wh_opts,
+                on_change: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::NewTransfer(f)) = m {
+                            f.destination_warehouse_id = val;
+                        }
+                    });
+                }),
+            })}
         </div>
     }
     .into_any()
@@ -2181,45 +2103,33 @@ fn render_new_transfer_modal(
                 }).collect_view()}
             </div>
 
-            <div class="products-field">
-                <label class="ui-label" for="tr-notes">"Notes logistiques (optionnel)"</label>
-                <input
-                    id="tr-notes"
-                    type="text"
-                    class="ui-input"
-                    placeholder="Réapprovisionnement rayon Boucotte"
-                    data-testid="tr-notes"
-                    prop:value=form.notes
-                    on:input=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::NewTransfer(f)) = m {
-                                f.notes = val;
-                            }
-                        });
-                    }
-                />
-            </div>
+            {render_labeled_text_input(LabeledInputProps {
+                id: "tr-notes",
+                label: "Notes logistiques (optionnel)",
+                test_id: "tr-notes",
+                inputmode: None,
+                placeholder: Some("Réapprovisionnement rayon Boucotte"),
+                numeric_class: false,
+                value: Signal::stored(form.notes),
+                on_input: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::NewTransfer(f)) = m {
+                            f.notes = val;
+                        }
+                    });
+                }),
+            })}
 
             {error.map(|msg| view! { <p class="ui-field-error" role="alert">{msg}</p> })}
 
-            <footer class="ui-dialog-footer">
-                <Button
-                    variant=ButtonVariant::Secondary
-                    disabled=submitting
-                    on_click=Callback::new(move |_| signals.modal.set(None))
-                >
-                    "Annuler"
-                </Button>
-                <Button
-                    variant=ButtonVariant::Primary
-                    button_type="submit"
-                    loading=submitting
-                    test_id="btn-submit-transfer"
-                >
-                    "Expédier le transfert"
-                </Button>
-            </footer>
+            {render_modal_form_footer(
+                submitting,
+                "Annuler",
+                "Expédier le transfert",
+                ButtonVariant::Primary,
+                "btn-submit-transfer",
+                Callback::new(move |()| signals.modal.set(None)),
+            )}
         </form>
     }
     .into_any()
@@ -2244,45 +2154,31 @@ fn render_cancel_transfer_modal(
             <p class="products-detail-desc">
                 {format!("Le stock réservé sur {} sera immédiatement restitué au dépôt source.", form.reference)}
             </p>
-            <div class="products-field">
-                <label class="ui-label" for="tr-cancel-reason">
-                    "Motif d'annulation (min. 5 caractères) *"
-                </label>
-                <input
-                    id="tr-cancel-reason"
-                    type="text"
-                    class="ui-input"
-                    placeholder="Erreur de sélection de dépôt"
-                    data-testid="tr-cancel-reason"
-                    prop:value=form.reason
-                    on:input=move |ev| {
-                        let val = event_target_value(&ev);
-                        signals.modal.update(|m| {
-                            if let Some(StockModal::CancelTransfer(f)) = m {
-                                f.reason = val;
-                            }
-                        });
-                    }
-                />
-            </div>
+            {render_labeled_text_input(LabeledInputProps {
+                id: "tr-cancel-reason",
+                label: "Motif d'annulation (min. 5 caractères) *",
+                test_id: "tr-cancel-reason",
+                inputmode: None,
+                placeholder: Some("Erreur de sélection de dépôt"),
+                numeric_class: false,
+                value: Signal::stored(form.reason),
+                on_input: Callback::new(move |val| {
+                    signals.modal.update(|m| {
+                        if let Some(StockModal::CancelTransfer(f)) = m {
+                            f.reason = val;
+                        }
+                    });
+                }),
+            })}
             {error.map(|msg| view! { <p class="ui-field-error" role="alert">{msg}</p> })}
-            <footer class="ui-dialog-footer">
-                <Button
-                    variant=ButtonVariant::Secondary
-                    disabled=submitting
-                    on_click=Callback::new(move |_| signals.modal.set(None))
-                >
-                    "Fermer"
-                </Button>
-                <Button
-                    variant=ButtonVariant::Danger
-                    button_type="submit"
-                    loading=submitting
-                    test_id="btn-submit-cancel-transfer"
-                >
-                    "Confirmer l'annulation"
-                </Button>
-            </footer>
+            {render_modal_form_footer(
+                submitting,
+                "Fermer",
+                "Confirmer l'annulation",
+                ButtonVariant::Danger,
+                "btn-submit-cancel-transfer",
+                Callback::new(move |()| signals.modal.set(None)),
+            )}
         </form>
     }
     .into_any()

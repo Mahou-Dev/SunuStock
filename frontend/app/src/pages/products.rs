@@ -9,6 +9,10 @@
 use crate::api::client::UploadFile;
 use crate::api::client::{ProductsListFilters, create_blob_object_url, revoke_blob_object_url};
 use crate::api::error::ApiClientError;
+use crate::pages::alerts::{
+    LabeledDynSelectProps, build_cursor_pagination, render_dyn_filter_select, render_filter_select,
+    render_labeled_dyn_select, render_labeled_static_select,
+};
 use crate::pages::dashboard::filter_warehouse_param;
 use crate::pages::pos::unit_label_fr;
 use crate::routes::UserRole;
@@ -873,68 +877,57 @@ fn ProductsFilterBar(
                 />
             </div>
 
-            <select
-                class="ui-select products-filter-select"
-                aria-label="Filtrer par catégorie"
-                data-testid="products-filter-category"
-                prop:value=move || signals.list.get().category_id
-                on:change=move |ev| {
-                    let v = event_target_value(&ev);
+            {render_dyn_filter_select(
+                "Filtrer par catégorie",
+                "products-filter-category",
+                Signal::derive(move || signals.list.get().category_id),
+                "Toutes catégories",
+                Signal::derive(move || signals.categories.get()),
+                Callback::new(move |v| {
                     signals.list.update(|s| {
                         s.category_id = v;
                         s.current_cursor = None;
                         s.history.clear();
                     });
                     on_reload.run(());
-                }
-            >
-                <option value="">"Toutes catégories"</option>
-                {move || signals.categories.get().into_iter().map(|(id, name)| {
-                    view! { <option value=id>{name}</option> }
-                }).collect_view()}
-            </select>
+                }),
+            )}
 
-            <select
-                class="ui-select products-filter-select"
-                aria-label="Filtrer par statut de stock"
-                data-testid="products-filter-status"
-                prop:value=move || signals.list.get().stock_status
-                on:change=move |ev| {
-                    let v = event_target_value(&ev);
+            {render_filter_select(
+                "Filtrer par statut de stock",
+                "products-filter-status",
+                Signal::derive(move || signals.list.get().stock_status),
+                &[
+                    ("", "Tous statuts"),
+                    ("ok", "En stock"),
+                    ("low", "Stock bas"),
+                    ("out_of_stock", "Rupture"),
+                ],
+                Callback::new(move |v| {
                     signals.list.update(|s| {
                         s.stock_status = v;
                         s.current_cursor = None;
                         s.history.clear();
                     });
                     on_reload.run(());
-                }
-            >
-                <option value="">"Tous statuts"</option>
-                <option value="ok">"En stock"</option>
-                <option value="low">"Stock bas"</option>
-                <option value="out_of_stock">"Rupture"</option>
-            </select>
+                }),
+            )}
 
-            {can_write.then(|| view! {
-                <select
-                    class="ui-select products-filter-select"
-                    aria-label="Filtrer les articles archivés"
-                    data-testid="products-filter-archived"
-                    prop:value=move || signals.list.get().archived
-                    on:change=move |ev| {
-                        let v = event_target_value(&ev);
+            {can_write.then(|| {
+                render_filter_select(
+                    "Filtrer les articles archivés",
+                    "products-filter-archived",
+                    Signal::derive(move || signals.list.get().archived),
+                    &[("false", "Actifs"), ("true", "Archivés"), ("all", "Tous")],
+                    Callback::new(move |v| {
                         signals.list.update(|s| {
                             s.archived = v;
                             s.current_cursor = None;
                             s.history.clear();
                         });
                         on_reload.run(());
-                    }
-                >
-                    <option value="false">"Actifs"</option>
-                    <option value="true">"Archivés"</option>
-                    <option value="all">"Tous"</option>
-                </select>
+                    }),
+                )
             })}
         </div>
     }
@@ -1231,22 +1224,17 @@ fn render_product_form_identity(signals: ProductsSignals, form: &ProductFormStat
             </div>
 
             <div class="products-form-row">
-                <label class="products-field">
-                    <span class="ui-label">"Catégorie *"</span>
-                    <select
-                        class="ui-select"
-                        data-testid="product-form-category"
-                        prop:value=form.category_id.clone()
-                        on:change=move |ev| {
-                            let v = event_target_value(&ev);
-                            signals.form.update(|f| if let Some(s) = f { s.category_id = v; });
-                        }
-                    >
-                        {move || signals.categories.get().into_iter().map(|(id, name)| {
-                            view! { <option value=id>{name}</option> }
-                        }).collect_view()}
-                    </select>
-                </label>
+                {render_labeled_dyn_select(LabeledDynSelectProps {
+                    id: "prod-form-cat",
+                    label: "Catégorie *",
+                    test_id: "product-form-category",
+                    empty_option: None,
+                    value: Signal::stored(form.category_id.clone()),
+                    options: Signal::derive(move || signals.categories.get()),
+                    on_change: Callback::new(move |v| {
+                        signals.form.update(|f| if let Some(s) = f { s.category_id = v; });
+                    }),
+                })}
                 <label class="products-field">
                     <span class="ui-label">"Code-barres EAN-13"</span>
                     <input
@@ -1306,37 +1294,26 @@ fn render_product_form_pricing_and_stock(
             </div>
 
             <div class="products-form-row products-form-row--3">
-                <label class="products-field">
-                    <span class="ui-label">"Unité"</span>
-                    <select
-                        class="ui-select"
-                        data-testid="product-form-unit"
-                        prop:value=form.unit.clone()
-                        on:change=move |ev| {
-                            let v = event_target_value(&ev);
-                            signals.form.update(|f| if let Some(s) = f { s.unit = v; });
-                        }
-                    >
-                        {PRODUCT_UNITS.iter().map(|(k, lbl)| {
-                            view! { <option value=*k>{*lbl}</option> }
-                        }).collect_view()}
-                    </select>
-                </label>
-                <label class="products-field">
-                    <span class="ui-label">"TVA"</span>
-                    <select
-                        class="ui-select"
-                        data-testid="product-form-vat"
-                        prop:value=form.vat_rate_bps.clone()
-                        on:change=move |ev| {
-                            let v = event_target_value(&ev);
-                            signals.form.update(|f| if let Some(s) = f { s.vat_rate_bps = v; });
-                        }
-                    >
-                        <option value="1800">"18 % (standard)"</option>
-                        <option value="0">"0 % (exonéré)"</option>
-                    </select>
-                </label>
+                {render_labeled_static_select(
+                    "prod-form-unit",
+                    "Unité",
+                    "product-form-unit",
+                    form.unit.clone(),
+                    PRODUCT_UNITS,
+                    Callback::new(move |v| {
+                        signals.form.update(|f| if let Some(s) = f { s.unit = v; });
+                    }),
+                )}
+                {render_labeled_static_select(
+                    "prod-form-vat",
+                    "TVA",
+                    "product-form-vat",
+                    form.vat_rate_bps.clone(),
+                    &[("1800", "18 % (standard)"), ("0", "0 % (exonéré)")],
+                    Callback::new(move |v| {
+                        signals.form.update(|f| if let Some(s) = f { s.vat_rate_bps = v; });
+                    }),
+                )}
                 <label class="products-field">
                     <span class="ui-label">"Seuil d'alerte"</span>
                     <input
@@ -1595,16 +1572,12 @@ fn derive_table_state(st: ProductsListState, on_reload: Callback<()>) -> TableSt
 }
 
 fn derive_pagination(st: &ProductsListState) -> Option<CursorPagination> {
-    if st.history.is_empty() && !st.has_more {
-        return None;
-    }
-    Some(CursorPagination {
-        has_prev: !st.history.is_empty(),
-        has_next: st.has_more && st.next_cursor.is_some(),
-        prev_cursor: (!st.history.is_empty()).then(|| String::from(PREV_PAGE_SENTINEL)),
-        next_cursor: st.next_cursor.clone(),
-        page_summary: Some(format!("Page {}", st.history.len() + 1)),
-    })
+    build_cursor_pagination(
+        !st.has_more,
+        st.history.len(),
+        st.has_more,
+        st.next_cursor.clone(),
+    )
 }
 
 fn render_products_header(

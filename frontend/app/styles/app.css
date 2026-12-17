@@ -1753,3 +1753,9 @@ body {
 .stock-transfer-qty {
   text-align: right;
 }
+
+@media (min-width: 640px) {
+  .alerts-filters {
+    grid-template-columns: repeat(2, minmax(180px, 240px));
+  }
+}
