@@ -5,6 +5,7 @@
 //! d'encaissement (`Espèces`, `Wave`, `Orange Money` enregistrés sans passerelle — Option a)
 //! et création de vente idempotente (`POST /api/v1/stock/sales` + `Idempotency-Key`).
 
+use crate::api::client::ProductsListFilters;
 use crate::api::error::ApiClientError;
 use crate::api::idempotency::generate_idempotency_key;
 use crate::api::time::{dakar_today_ymd, days_between_ymd};
@@ -495,16 +496,15 @@ fn load_products_page(
 
     spawn_client_task(async move {
         let q_opt = (!snap.search_query.trim().is_empty()).then_some(snap.search_query.as_str());
-        let res = client
-            .list_products(
-                q_opt,
-                snap.selected_category_id.as_deref(),
-                Some(warehouse_id.as_str()),
-                24,
-                cursor.as_deref(),
-                sig,
-            )
-            .await;
+        let filters = ProductsListFilters {
+            query: q_opt,
+            category_id: snap.selected_category_id.as_deref(),
+            warehouse_id: Some(warehouse_id.as_str()),
+            limit: 24,
+            cursor: cursor.as_deref(),
+            ..ProductsListFilters::default()
+        };
+        let res = client.list_products(&filters, sig).await;
 
         let _ = signals.catalog.try_update(|c| {
             c.loading = false;

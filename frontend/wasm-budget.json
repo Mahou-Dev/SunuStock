@@ -2,7 +2,7 @@
   "target_gzip_bytes": 358400,
   "max_gzip_bytes": 512000,
   "max_regression_pct": 10.0,
-  "baseline_raw_bytes": 1097956,
-  "baseline_gzip_bytes": 445877,
-  "baseline_brotli_bytes": 348742
+  "baseline_raw_bytes": 1233366,
+  "baseline_gzip_bytes": 499575,
+  "baseline_brotli_bytes": 387686
 }

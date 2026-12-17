@@ -16,8 +16,9 @@ use sunustock_app::api::storage::{
 };
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
 use sunustock_app::pages::pos::{PosPaymentMethod, discount_presets_for_role};
+use sunustock_app::pages::products::{catalog_can_write, is_valid_ean13};
 use sunustock_app::pages::{
-    DashboardPage, ForbiddenPage, LoginPage, NotFoundPage, PosPage, ServerErrorPage,
+    DashboardPage, ForbiddenPage, LoginPage, NotFoundPage, PosPage, ProductsPage, ServerErrorPage,
 };
 use sunustock_app::routes::{UserRole, nav_entries_for_role};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
@@ -1437,6 +1438,66 @@ async fn p16b_pos_renders_workspace_payment_options_and_seller_discount_cap()
         discount_presets_for_role(UserRole::Seller)
             .iter()
             .all(|(bps, _)| *bps <= 1_000)
+    );
+
+    drop(handle);
+    flush_effects().await;
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn p16c_products_renders_role_columns_and_blocks_seller_write_actions()
+-> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (role, set_role) = signal(UserRole::Admin);
+    let mgr_sv = StoredValue::new_local(SessionManager::new());
+
+    let handle = mount_to(host.0.clone(), move || {
+        view! {
+            <ToastProvider>
+                {move || {
+                    let cur_role = role.get();
+                    view! {
+                        <ProductsPage
+                            session_sv=mgr_sv
+                            role=cur_role
+                            warehouses=Vec::new()
+                            active_warehouse=String::from("all")
+                        />
+                    }
+                }}
+            </ToastProvider>
+        }
+    });
+    flush_effects().await;
+
+    let _page = query_one(&host.0, "[data-testid='products-page']")?;
+    let _search = query_one(&host.0, "#products-search")?;
+    let _new_btn = query_one(&host.0, "[data-testid='btn-new-product']")?;
+    let _archived_filter = query_one(&host.0, "[data-testid='products-filter-archived']")?;
+
+    assert!(catalog_can_write(UserRole::Admin));
+    assert!(catalog_can_write(UserRole::StockManager));
+    assert!(!catalog_can_write(UserRole::Seller));
+    assert!(is_valid_ean13("4006381333931"));
+    assert!(!is_valid_ean13("4006381333932"));
+
+    set_role.set(UserRole::Seller);
+    flush_effects().await;
+
+    let _seller_page = query_one(&host.0, "[data-testid='products-page']")?;
+    let _seller_search = query_one(&host.0, "#products-search")?;
+    assert!(
+        host.0
+            .query_selector("[data-testid='btn-new-product']")
+            .map_err(|_| "query new btn")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("[data-testid='products-filter-archived']")
+            .map_err(|_| "query archived filter")?
+            .is_none()
     );
 
     drop(handle);
