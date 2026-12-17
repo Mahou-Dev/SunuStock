@@ -261,25 +261,48 @@ fn render_table_header(
     }
 }
 
-fn render_table_rows<T, KeyFn, RowFn>(
-    rows: Vec<T>,
+struct RenderedTableRow {
+    key: String,
+    cells: Vec<AnyView>,
+    on_activate: Option<Callback<()>>,
+}
+
+enum RenderedTableState {
+    Loading {
+        expected_rows: usize,
+    },
+    Empty {
+        title: String,
+        description: String,
+        illustration: EmptyIllustration,
+    },
+    Error {
+        title: String,
+        message: String,
+        on_retry: Option<Callback<()>>,
+    },
+    Ready(Vec<RenderedTableRow>),
+}
+
+struct DataTableRenderConfig {
+    caption: String,
+    columns: StoredValue<Vec<TableColumn>>,
+    sort: Signal<Option<SortState>>,
+    on_sort: Option<Callback<SortState>>,
+    pagination: Signal<Option<CursorPagination>>,
+    on_page: Option<Callback<String>>,
+    sticky_header: bool,
+    density: TableDensity,
+}
+
+fn render_table_rows(
+    rows: Vec<RenderedTableRow>,
     col_labels: &[(String, &'static str, bool)],
-    key_fn: &KeyFn,
-    row_cells: &RowFn,
-    row_action: Option<Callback<T>>,
-) -> impl IntoView
-where
-    T: Clone + Send + Sync + 'static,
-    KeyFn: Fn(&T) -> String,
-    RowFn: Fn(&T) -> Vec<AnyView>,
-{
+) -> impl IntoView {
     rows.into_iter()
         .map(|row| {
-            let row_key = key_fn(&row);
-            let cells = row_cells(&row);
-            let row_for_click = row.clone();
-            let row_for_key = row;
-            let interactive = row_action.is_some();
+            let interactive = row.on_activate.is_some();
+            let on_activate = row.on_activate;
             let tr_cls = if interactive {
                 "ui-table-row ui-table-row--interactive"
             } else {
@@ -289,23 +312,23 @@ where
             view! {
                 <tr
                     class=tr_cls
-                    data-row-key=row_key
+                    data-row-key=row.key
                     tabindex=interactive.then_some("0")
                     on:click=move |_| {
-                        if let Some(cb) = row_action {
-                            cb.run(row_for_click.clone());
+                        if let Some(cb) = on_activate {
+                            cb.run(());
                         }
                     }
                     on:keydown=move |ev: ev::KeyboardEvent| {
                         if ev.key() == "Enter"
-                            && let Some(cb) = row_action
+                            && let Some(cb) = on_activate
                         {
                             ev.prevent_default();
-                            cb.run(row_for_key.clone());
+                            cb.run(());
                         }
                     }
                 >
-                    {cells.into_iter().enumerate().map(|(idx, cell_view)| {
+                    {row.cells.into_iter().enumerate().map(|(idx, cell_view)| {
                         let (lbl, align_cls, prio) = col_labels
                             .get(idx)
                             .cloned()
@@ -373,50 +396,29 @@ fn render_table_pagination(
     }
 }
 
-/// Tableau sémantique `<table>` avec tri/pagination délégués à l'API et cartes mobiles `< 768 px`.
-#[component]
-pub fn DataTable<T, RowFn, KeyFn>(
-    #[prop(into)] caption: String,
-    columns: Vec<TableColumn>,
-    #[prop(into)] state: Signal<TableState<T>>,
-    key_fn: KeyFn,
-    row_cells: RowFn,
-    #[prop(optional, into)] sort: Signal<Option<SortState>>,
-    #[prop(optional)] on_sort: Option<Callback<SortState>>,
-    #[prop(optional, into)] pagination: Signal<Option<CursorPagination>>,
-    #[prop(optional)] on_page: Option<Callback<String>>,
-    #[prop(optional)] sticky_header: bool,
-    #[prop(default = TableDensity::Comfortable)] density: TableDensity,
-    #[prop(optional)] row_action: Option<Callback<T>>,
-) -> impl IntoView
-where
-    T: Clone + Send + Sync + 'static,
-    KeyFn: Fn(&T) -> String + Send + Sync + 'static,
-    RowFn: Fn(&T) -> Vec<AnyView> + Send + Sync + 'static,
-{
-    let key_fn = Arc::new(key_fn);
-    let row_cells = Arc::new(row_cells);
-    let columns = StoredValue::new(columns);
-
-    let scroll_class = if sticky_header {
+fn render_data_table_inner(
+    cfg: DataTableRenderConfig,
+    read_state: Arc<dyn Fn() -> RenderedTableState + Send + Sync>,
+) -> AnyView {
+    let scroll_class = if cfg.sticky_header {
         "ui-table-scroll ui-table-scroll--sticky"
     } else {
         "ui-table-scroll"
     };
-    let table_class = format!("ui-table {}", density.css_class());
+    let table_class = format!("ui-table {}", cfg.density.css_class());
 
     view! {
         <div class="ui-table-wrap">
             {move || {
-                match state.get() {
-                    TableState::Loading { expected_rows } => view! {
+                match read_state() {
+                    RenderedTableState::Loading { expected_rows } => view! {
                         <Skeleton
                             kind=SkeletonKind::TableRows(expected_rows)
                             aria_label="Chargement des lignes du tableau"
                         />
                     }
                     .into_any(),
-                    TableState::Error { title, message, on_retry } => view! {
+                    RenderedTableState::Error { title, message, on_retry } => view! {
                         <div class="ui-table-error">
                             <AlertBanner
                                 tone=Tone::Danger
@@ -438,7 +440,7 @@ where
                         </div>
                     }
                     .into_any(),
-                    TableState::Empty { title, description, illustration } => view! {
+                    RenderedTableState::Empty { title, description, illustration } => view! {
                         <EmptyState
                             illustration=illustration
                             title=title
@@ -447,7 +449,7 @@ where
                         />
                     }
                     .into_any(),
-                    TableState::Ready(rows) if rows.is_empty() => view! {
+                    RenderedTableState::Ready(rows) if rows.is_empty() => view! {
                         <EmptyState
                             illustration=EmptyIllustration::SearchEmpty
                             title="Aucune donnée"
@@ -456,28 +458,20 @@ where
                         />
                     }
                     .into_any(),
-                    TableState::Ready(rows) => {
-                        let cols = columns.get_value();
+                    RenderedTableState::Ready(rows) => {
+                        let cols = cfg.columns.get_value();
                         let col_labels: Vec<(String, &'static str, bool)> = cols
                             .iter()
                             .map(|c| (c.label.clone(), c.align.cell_class(), c.mobile_priority))
                             .collect();
-                        let key_fn_ref = Arc::clone(&key_fn);
-                        let row_cells_ref = Arc::clone(&row_cells);
 
                         view! {
                             <div class=scroll_class>
                                 <table class=table_class.clone()>
-                                    <caption class="ui-sr-only">{caption.clone()}</caption>
-                                    {render_table_header(cols, sort, on_sort)}
+                                    <caption class="ui-sr-only">{cfg.caption.clone()}</caption>
+                                    {render_table_header(cols, cfg.sort, cfg.on_sort)}
                                     <tbody>
-                                        {render_table_rows(
-                                            rows,
-                                            &col_labels,
-                                            key_fn_ref.as_ref(),
-                                            row_cells_ref.as_ref(),
-                                            row_action,
-                                        )}
+                                        {render_table_rows(rows, &col_labels)}
                                     </tbody>
                                 </table>
                             </div>
@@ -487,9 +481,77 @@ where
                 }
             }}
 
-            {move || pagination.get().map(|pag| render_table_pagination(pag, on_page))}
+            {move || cfg.pagination.get().map(|pag| render_table_pagination(pag, cfg.on_page))}
         </div>
     }
+    .into_any()
+}
+
+/// Tableau sémantique `<table>` avec tri/pagination délégués à l'API et cartes mobiles `< 768 px`.
+#[component]
+pub fn DataTable<T, RowFn, KeyFn>(
+    #[prop(into)] caption: String,
+    columns: Vec<TableColumn>,
+    #[prop(into)] state: Signal<TableState<T>>,
+    key_fn: KeyFn,
+    row_cells: RowFn,
+    #[prop(optional, into)] sort: Signal<Option<SortState>>,
+    #[prop(optional)] on_sort: Option<Callback<SortState>>,
+    #[prop(optional, into)] pagination: Signal<Option<CursorPagination>>,
+    #[prop(optional)] on_page: Option<Callback<String>>,
+    #[prop(optional)] sticky_header: bool,
+    #[prop(default = TableDensity::Comfortable)] density: TableDensity,
+    #[prop(optional)] row_action: Option<Callback<T>>,
+) -> impl IntoView
+where
+    T: Clone + Send + Sync + 'static,
+    KeyFn: Fn(&T) -> String + Send + Sync + 'static,
+    RowFn: Fn(&T) -> Vec<AnyView> + Send + Sync + 'static,
+{
+    let cfg = DataTableRenderConfig {
+        caption,
+        columns: StoredValue::new(columns),
+        sort,
+        on_sort,
+        pagination,
+        on_page,
+        sticky_header,
+        density,
+    };
+    let read_state: Arc<dyn Fn() -> RenderedTableState + Send + Sync> =
+        Arc::new(move || match state.get() {
+            TableState::Loading { expected_rows } => RenderedTableState::Loading { expected_rows },
+            TableState::Empty {
+                title,
+                description,
+                illustration,
+            } => RenderedTableState::Empty {
+                title,
+                description,
+                illustration,
+            },
+            TableState::Error {
+                title,
+                message,
+                on_retry,
+            } => RenderedTableState::Error {
+                title,
+                message,
+                on_retry,
+            },
+            TableState::Ready(rows) => RenderedTableState::Ready(
+                rows.into_iter()
+                    .map(|row| RenderedTableRow {
+                        key: key_fn(&row),
+                        cells: row_cells(&row),
+                        on_activate: row_action
+                            .map(|cb| Callback::new(move |()| cb.run(row.clone()))),
+                    })
+                    .collect(),
+            ),
+        });
+
+    render_data_table_inner(cfg, read_state)
 }
 
 #[cfg(test)]

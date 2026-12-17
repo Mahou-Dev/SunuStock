@@ -15,10 +15,12 @@ use sunustock_app::api::storage::{
     set_preference,
 };
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
+use sunustock_app::pages::movements::stock_can_manage;
 use sunustock_app::pages::pos::{PosPaymentMethod, discount_presets_for_role};
 use sunustock_app::pages::products::{catalog_can_write, is_valid_ean13};
 use sunustock_app::pages::{
-    DashboardPage, ForbiddenPage, LoginPage, NotFoundPage, PosPage, ProductsPage, ServerErrorPage,
+    DashboardPage, ForbiddenPage, LoginPage, MovementsPage, NotFoundPage, PosPage, ProductsPage,
+    ServerErrorPage,
 };
 use sunustock_app::routes::{UserRole, nav_entries_for_role};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
@@ -1497,6 +1499,77 @@ async fn p16c_products_renders_role_columns_and_blocks_seller_write_actions()
         host.0
             .query_selector("[data-testid='products-filter-archived']")
             .map_err(|_| "query archived filter")?
+            .is_none()
+    );
+
+    drop(handle);
+    flush_effects().await;
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn p16d_movements_enforces_role_tabs_and_hides_cump_and_mutations_for_seller()
+-> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (role, set_role) = signal(UserRole::Admin);
+    let mgr_sv = StoredValue::new_local(SessionManager::new());
+
+    let handle = mount_to(host.0.clone(), move || {
+        view! {
+            <ToastProvider>
+                {move || {
+                    let cur_role = role.get();
+                    view! {
+                        <MovementsPage
+                            session_sv=mgr_sv
+                            role=cur_role
+                            warehouses=Vec::new()
+                            warehouses_loading=false
+                            active_warehouse=String::from("all")
+                        />
+                    }
+                }}
+            </ToastProvider>
+        }
+    });
+    flush_effects().await;
+
+    let _page = query_one(&host.0, "[data-testid='movements-page']")?;
+    let _adj_btn = query_one(&host.0, "[data-testid='btn-open-adjustment']")?;
+    let _out_btn = query_one(&host.0, "[data-testid='btn-open-output']")?;
+    let _tabs = query_one(&host.0, "#stock-mov-tab-movements")?;
+    let _tr_tab = query_one(&host.0, "#stock-mov-tab-transfers")?;
+
+    assert!(stock_can_manage(UserRole::Admin));
+    assert!(stock_can_manage(UserRole::StockManager));
+    assert!(!stock_can_manage(UserRole::Seller));
+
+    set_role.set(UserRole::Seller);
+    flush_effects().await;
+
+    let _seller_page = query_one(&host.0, "[data-testid='movements-page']")?;
+    assert!(
+        host.0
+            .query_selector("[data-testid='btn-open-adjustment']")
+            .map_err(|_| "query adj btn")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("[data-testid='btn-open-output']")
+            .map_err(|_| "query out btn")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("#stock-mov-tab-movements")
+            .map_err(|_| "query mov tab")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("#stock-mov-tab-transfers")
+            .map_err(|_| "query tr tab")?
             .is_none()
     );
 

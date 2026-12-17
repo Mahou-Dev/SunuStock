@@ -14,10 +14,12 @@ use std::rc::Rc;
 use sunustock_shared::ProblemDetails;
 use sunustock_shared::{
     AlertDto, AlertListResponse, AnalyticsSummaryResponse, AuthTokensResponse,
-    CategoryTreeResponse, CreateProductRequest, CreateSaleRequest, HealthResponse, LoginRequest,
-    MeResponse, ProductDto, ProductListResponse, ProductPhotoResponse, PurchaseOrderListResponse,
-    SaleDto, SalesAnalyticsResponse, StockMovementListResponse, UpdateProductRequest,
-    WarehouseListResponse,
+    CancelTransferRequest, CategoryTreeResponse, CreateProductRequest, CreateSaleRequest,
+    CreateTransferRequest, HealthResponse, LoginRequest, MeResponse, ProductDto,
+    ProductListResponse, ProductPhotoResponse, PurchaseOrderListResponse, ReceiveTransferRequest,
+    RecordStockOutputRequest, SaleDto, SalesAnalyticsResponse, StockLevelListResponse,
+    StockMovementListResponse, StockMutationResponse, TransferDto, TransferListResponse,
+    UpdateProductRequest, WarehouseListResponse,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -66,6 +68,24 @@ pub struct ProductsListFilters<'a> {
     pub archived: Option<&'a str>,
     pub sort: Option<&'a str>,
     pub order: Option<&'a str>,
+    pub limit: u32,
+    pub cursor: Option<&'a str>,
+}
+
+/// Filtres de recherche pour `GET /api/v1/stock/levels`.
+#[derive(Debug, Clone, Default)]
+pub struct StockLevelsFilters<'a> {
+    pub warehouse_id: Option<&'a str>,
+    pub category_id: Option<&'a str>,
+    pub status: Option<&'a str>,
+}
+
+/// Filtres et pagination curseur pour `GET /api/v1/stock/movements`.
+#[derive(Debug, Clone, Default)]
+pub struct StockMovementsFilters<'a> {
+    pub movement_type: Option<&'a str>,
+    pub warehouse_id: Option<&'a str>,
+    pub product_id: Option<&'a str>,
     pub limit: u32,
     pub cursor: Option<&'a str>,
 }
@@ -663,6 +683,163 @@ impl ApiClient {
         }
         let full_path = self.url(&route);
         self.send_binary_with_401_retry(&full_path, ext, opts).await
+    }
+
+    /// Consulte les niveaux de stock par produit, dépôt et lot (`GET /api/v1/stock/levels`).
+    pub async fn list_stock_levels(
+        &self,
+        filters: &StockLevelsFilters<'_>,
+        signal: Option<CancelSignal>,
+    ) -> Result<StockLevelListResponse, ApiClientError> {
+        let mut params = Vec::new();
+        if let Some(wh) = filters.warehouse_id {
+            params.push(format!("warehouse_id={}", percent_encode_component(wh)));
+        }
+        if let Some(cat) = filters.category_id {
+            params.push(format!("category_id={}", percent_encode_component(cat)));
+        }
+        if let Some(st) = filters.status {
+            params.push(format!("status={}", percent_encode_component(st)));
+        }
+        let route = if params.is_empty() {
+            String::from("/stock/levels")
+        } else {
+            format!("/stock/levels?{}", params.join("&"))
+        };
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Consulte le grand livre des mouvements paginé par curseur (`GET /api/v1/stock/movements`).
+    pub async fn list_stock_movements_page(
+        &self,
+        filters: &StockMovementsFilters<'_>,
+        signal: Option<CancelSignal>,
+    ) -> Result<StockMovementListResponse, ApiClientError> {
+        let limit = filters.limit.clamp(1, 100);
+        let mut route = format!("/stock/movements?limit={limit}");
+        if let Some(mt) = filters.movement_type {
+            route.push_str("&movement_type=");
+            route.push_str(&percent_encode_component(mt));
+        }
+        if let Some(wh) = filters.warehouse_id {
+            route.push_str("&warehouse_id=");
+            route.push_str(&percent_encode_component(wh));
+        }
+        if let Some(pid) = filters.product_id {
+            route.push_str("&product_id=");
+            route.push_str(&percent_encode_component(pid));
+        }
+        if let Some(cur) = filters.cursor {
+            route.push_str("&cursor=");
+            route.push_str(&percent_encode_component(cur));
+        }
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Enregistre une sortie casse ou vol (`POST /api/v1/stock/outputs`) avec `Idempotency-Key`.
+    pub async fn record_stock_output(
+        &self,
+        payload: &RecordStockOutputRequest,
+        idempotency_key: &str,
+    ) -> Result<StockMutationResponse, ApiClientError> {
+        let mut opts = RequestOptions::authenticated();
+        opts.idempotency_key = Some(idempotency_key.to_owned());
+        self.post_json("/stock/outputs", payload, opts).await
+    }
+
+    /// Enregistre un ajustement manuel (`POST /api/v1/stock/adjustments`).
+    pub async fn record_stock_adjustment<P: Serialize>(
+        &self,
+        payload: &P,
+    ) -> Result<StockMutationResponse, ApiClientError> {
+        self.post_json(
+            "/stock/adjustments",
+            payload,
+            RequestOptions::authenticated(),
+        )
+        .await
+    }
+
+    /// Liste les transferts inter-dépôts (`GET /api/v1/transfers`).
+    pub async fn list_transfers(
+        &self,
+        status: Option<&str>,
+        warehouse_id: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<TransferListResponse, ApiClientError> {
+        let mut params = Vec::new();
+        if let Some(st) = status {
+            params.push(format!("status={}", percent_encode_component(st)));
+        }
+        if let Some(wh) = warehouse_id {
+            params.push(format!("warehouse_id={}", percent_encode_component(wh)));
+        }
+        let route = if params.is_empty() {
+            String::from("/transfers")
+        } else {
+            format!("/transfers?{}", params.join("&"))
+        };
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Crée un transfert inter-dépôts en transit (`POST /api/v1/transfers`).
+    pub async fn create_transfer(
+        &self,
+        payload: &CreateTransferRequest,
+    ) -> Result<TransferDto, ApiClientError> {
+        self.post_json("/transfers", payload, RequestOptions::authenticated())
+            .await
+    }
+
+    /// Réceptionne un transfert en transit (`POST /api/v1/transfers/{id}/receive`).
+    pub async fn receive_transfer(
+        &self,
+        id: &str,
+        payload: &ReceiveTransferRequest,
+    ) -> Result<TransferDto, ApiClientError> {
+        self.post_json(
+            &format!("/transfers/{id}/receive"),
+            payload,
+            RequestOptions::authenticated(),
+        )
+        .await
+    }
+
+    /// Annule un transfert en transit (`POST /api/v1/transfers/{id}/cancel`).
+    pub async fn cancel_transfer(
+        &self,
+        id: &str,
+        payload: &CancelTransferRequest,
+    ) -> Result<TransferDto, ApiClientError> {
+        self.post_json(
+            &format!("/transfers/{id}/cancel"),
+            payload,
+            RequestOptions::authenticated(),
+        )
+        .await
+    }
+
+    /// Télécharge l'export Excel des mouvements (`GET /api/v1/reports/stock-movements.xlsx`).
+    pub async fn download_stock_movements_xlsx(
+        &self,
+        from_ymd: &str,
+        to_ymd: &str,
+        warehouse_id: Option<&str>,
+        movement_type: Option<&str>,
+    ) -> Result<DownloadedFile, ApiClientError> {
+        let mut params = vec![
+            format!("from={}", percent_encode_component(from_ymd)),
+            format!("to={}", percent_encode_component(to_ymd)),
+        ];
+        if let Some(wh) = warehouse_id {
+            params.push(format!("warehouse_id={}", percent_encode_component(wh)));
+        }
+        if let Some(mt) = movement_type {
+            params.push(format!("movement_type={}", percent_encode_component(mt)));
+        }
+        let route = format!("/reports/stock-movements.xlsx?{}", params.join("&"));
+        self.send_binary_with_401_retry(&self.url(&route), "xlsx", RequestOptions::authenticated())
+            .await
     }
 
     async fn get_authenticated<R: DeserializeOwned>(

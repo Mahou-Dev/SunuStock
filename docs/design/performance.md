@@ -1,4 +1,4 @@
-# Performance & Budget Frontend WASM (`Lots A, B, C, P16A, P16B & P16C`)
+# Performance & Budget Frontend WASM (`Lots A, B, C, P16A, P16B, P16C & P16D`)
 
 Ce document consigne les mesures réelles du bundle client `SunuStock` (`frontend/app`, cible `wasm32-unknown-unknown`, profil `release`).
 
@@ -30,7 +30,13 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 | **P16B initial (avant regroupement des signaux `PosPage`)** | `1 119 027 o` (`1 092.8 KiB`) | `453 333 o` (`442.7 KiB`) | `354 031 o` (`345.7 KiB`) | `126.5 %` (`88.5 %` du plafond `500 KiB`) | Mesure intermédiaire |
 | **P16B Production (`PosPage` connecté : recherche/scan EAN-13, `CategoryTree`, `ProductDto`, `SaleDto` + idempotence, signaux regroupés sans `Memo`/`HashMap`)** | `1 097 956 o` (`1 072.2 KiB`) | `445 877 o` (`435.4 KiB`) | `348 742 o` (`340.6 KiB`) | `124.4 %` (`87.1 %` du plafond `500 KiB`) | Historique |
 | **P16C Production (`ProductsPage` connecté : CRUD, `DataTable` tri/pagination curseur, tiroir fiche + `Drawer`, modale `Dialog` + `ConfirmDialog`, photo `Blob`/`FormData`)** | `1 233 366 o` (`1 204.5 KiB`) | `499 575 o` (`487.9 KiB`) | `387 686 o` (`378.6 KiB`) | `139.4 %` (`97.6 %` du plafond `500 KiB`) | **Baseline `wasm-budget.json`** |
-| **Passe Refactorisation UX/UI (`refactor/frontend-ux-ui` : regroupement FCFA visible, `BrandMark` unifié, densité utilisateur, correction pic `LineAreaChart`, suppression CSS mort `.lot-a-*`, microcopie)** | **`1 248 326 o` (`1 219.1 KiB`)** | **`506 131 o` (`494.3 KiB`)** | **`392 740 o` (`383.5 KiB`)** | **`141.2 %`** (`98.9 %` du plafond `500 KiB`, `+1.31 %` vs baseline) | **Vert en CI (`check-wasm-budget.py`)** |
+| **Passe Refactorisation UX/UI (`refactor/frontend-ux-ui` : regroupement FCFA visible, `BrandMark` unifié, densité utilisateur, correction pic `LineAreaChart`, suppression CSS mort `.lot-a-*`, microcopie)** | `1 248 326 o` (`1 219.1 KiB`) | `506 131 o` (`494.3 KiB`) | `392 740 o` (`383.5 KiB`) | `141.2 %` (`98.9 %` du plafond `500 KiB`) | Historique |
+| **P16D initial (avant démonomorphisation `DataTable`, avec `MovementsPage` sans `erase_components`)** | `1 458 364 o` (`1 424.2 KiB`) | `586 048 o` (`572.3 KiB`) | `448 287 o` (`437.8 KiB`) | `163.5 %` (`114.5 %` du plafond `500 KiB`) | Mesure intermédiaire |
+| **P16D Production (`MovementsPage` complet + démonomorphisation `DataTable` + `--cfg=erase_components`)** | **`1 230 931 o` (`1 202.1 KiB`)** | **`471 491 o` (`460.4 KiB`)** | **`362 612 o` (`354.1 KiB`)** | **`131.6 %`** (`92.1 %` du plafond `500 KiB`, `-5.6 %` vs baseline P16C) | **Nouvelle baseline `wasm-budget.json`** |
+
+> **Décision & optimisation au Lot P16D :** l'ajout complet de l'écran Stock & Mouvements (`MovementsPage` : 3 onglets, 3 `DataTable`, tiroir lots `Drawer`, 4 modales unifiées dans `Dialog`, `ConfirmDialog`, pagination curseur et export XLSX) a initialement porté le binaire à `586 048 o` (`572.3 KiB`) `gzip-9`, dépassant le plafond dur CI de `512 000 o`. Deux optimisations structurelles ont résolu ce dépassement sans toucher au plafond CI :
+> 1. **Démonomorphisation de `DataTable`** (`frontend/ui/src/table.rs`) via `render_data_table_inner` (`-2 149 o` `gzip-9` avant même `MovementsPage`).
+> 2. **Activation de `--cfg=erase_components`** dans `frontend/.cargo/config.toml` (support officiel Leptos 0.8 réduisant l'explosion de types de vues génériques `Tachys`), ramenant l'ensemble du bundle à **`471 491 o` (`460.4 KiB`) `gzip-9`** (`-114 557 o` vs P16D initial, soit `-27.5 KiB` sous la baseline P16C) et **`362 612 o` (`354.1 KiB`) `brotli-11`**. Parallèlement, `strip = true` a été retiré de `[profile.release]` au profit de `wasm-opt --strip-debug --strip-producers` pour préserver la section `target_features` attendue par `wasm-bindgen`. La baseline de `frontend/wasm-budget.json` est mise à jour pour `P16D`.
 
 > **Décision & vigilance au Lot P16C :** l'ajout du module Catalogue (`ProductsPage`, formulaires `CreateProductRequest`/`UpdateProductRequest`, `Drawer` de fiche détaillée, `Dialog`/`ConfirmDialog`, prévisualisation photo par `Blob` URL et upload `FormData`) augmente le binaire de `+53 698 o` `gzip-9` (`+12.04 %` vs `P16B`) tout en restant sous le plafond dur CI de `512 000 o` (`500 KiB`) à **`499 575 o` `gzip-9` (`487.9 KiB`)** et **`387 686 o` `brotli-11` (`378.6 KiB`)**. Avant d'ajouter `P16D` (`/movements`), une passe de factorisation/splitting (`wasm` ou mutualisation des modales/tableaux) sera nécessaire pour conserver de la marge sous `512 000 o` (`500 KiB`). La baseline de `frontend/wasm-budget.json` est mise à jour pour `P16C`.
 
@@ -73,7 +79,7 @@ Suite à l'audit P01 (D8), `JetBrains Mono` (qui n'était utilisée que sur le `
 
 ## 3. Optimisations de poids retenues
 
-1. **Profil `release` (`frontend/Cargo.toml`)** : `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` + passe `wasm-opt -z` via `trunk`.
+1. **Profil `release` (`frontend/Cargo.toml` + `frontend/.cargo/config.toml`)** : `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `rustflags = ["--cfg=erase_components"]` + passe `wasm-opt -z --strip-debug --strip-producers` via `trunk`.
 2. **Dépendances `sunustock-shared` sans `openapi`** : `default-features = false` exclut `utoipa` du binaire WASM tout en partageant la règle `RG-01` pure (`crates/shared/src/money.rs`).
 3. **Formatage Dakar sans dépendance horaire lourde (`Amendement 9`)** : `sunustock-app` n'a aucune dépendance directe sur `chrono` ni `chrono-tz` et utilise `js_sys::Date` (`UTC+0`) ; `chrono` (`0.4.46`) n'est tiré transitivement que pour les types `DateTime<Utc>` des DTO `sunustock-shared`.
 4. **Features `web-sys` minimales** : limitées au strict nécessaire en production (les features DOM de test restent isolées dans `[dev-dependencies]` de `frontend/app/Cargo.toml`).
