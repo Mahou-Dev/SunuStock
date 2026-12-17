@@ -22,6 +22,13 @@ pub fn round_centimes_to_fcfa(centimes: i64) -> i64 {
     })
 }
 
+/// Formate un montant `i64` en FCFA (`RG-01`) avec espace insécable standard `\u{00A0}`
+/// pour garantir un séparateur de milliers lisible dans les polices dépourvues de chasse sur `U+202F`.
+#[must_use]
+pub fn format_fcfa_readable(centimes: i64) -> String {
+    format_fcfa(centimes).replace(NARROW_NO_BREAK_SPACE, "\u{00A0}")
+}
+
 /// Affiche un montant « Grand-Livre FCFA » en chiffres tabulaires sans jamais exposer `0 FCFA`
 /// si la donnée financière est masquée côté serveur (`None`, ex. coût CUMP masqué au Vendeur).
 #[component]
@@ -38,10 +45,10 @@ pub fn MoneyDisplay(
 
     view! {
         {move || centimes.get().map(|raw| {
-            let formatted = format_fcfa_amount(raw);
+            let formatted = format_fcfa_amount(raw).replace(NARROW_NO_BREAK_SPACE, "\u{00A0}");
             view! {
                 <span class=root_class.clone()>
-                    <span>{formatted}</span>
+                    <span class="ui-ledger-number">{formatted}</span>
                     {(!hide_currency).then(|| view! {
                         <span class="ui-currency-unit">{FCFA_UNIT}</span>
                     })}
@@ -91,6 +98,15 @@ mod tests {
         assert_eq!(format_fcfa(1_000), format!("10{s}FCFA"));
         assert_eq!(format_fcfa(128_475_000), format!("1{s}284{s}750{s}FCFA"));
         assert_eq!(format_fcfa(-5_580_000), format!("-55{s}800{s}FCFA"));
+    }
+
+    #[test]
+    fn formats_readable_fcfa_with_visible_nbsp_grouping() {
+        assert_eq!(
+            format_fcfa_readable(128_475_000),
+            "1\u{00A0}284\u{00A0}750\u{00A0}FCFA"
+        );
+        assert_eq!(format_fcfa_readable(0), "0\u{00A0}FCFA");
     }
 
     #[test]

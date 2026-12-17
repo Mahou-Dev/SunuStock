@@ -7,7 +7,7 @@ use crate::i18n::login as txt;
 use leptos::ev;
 use leptos::prelude::*;
 use sunustock_ui::{
-    AlertBanner, Button, ButtonVariant, Icon, IconKind, MAIN_CONTENT_ID, OfflineBanner,
+    AlertBanner, BrandMark, Button, ButtonVariant, Icon, IconKind, MAIN_CONTENT_ID, OfflineBanner,
     OfflineState, PasswordField, PasswordPurpose, Size, SkipLink, SurfacePanel, TextField,
     ThemeMode, Tone,
 };
@@ -18,24 +18,7 @@ fn LoginBrandPanel() -> impl IntoView {
         <section class="login-brand" aria-label="Présentation SunuStock">
             <div class="login-brand-top">
                 <div class="login-brand-mark">
-                    <svg
-                        class="ui-brand-logo"
-                        width="32"
-                        height="32"
-                        viewBox="0 0 32 32"
-                        fill="none"
-                        aria-hidden="true"
-                    >
-                        <rect width="32" height="32" rx="8" class="ui-brand-logo-bg" />
-                        <path
-                            d="M9 21V13L16 8L23 13V21"
-                            class="ui-brand-logo-roof"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                        />
-                        <rect x="13" y="15" width="6" height="6" rx="1" class="ui-brand-logo-core" />
-                    </svg>
+                    <BrandMark size=32 />
                     <span>"SunuStock"</span>
                 </div>
                 <span class="login-brand-city">"Ziguinchor · Casamance"</span>

@@ -12,7 +12,7 @@ use crate::button::{Button, ButtonVariant};
 use crate::feedback::{AlertBanner, OfflineBanner, OfflineState};
 use crate::icons::{Icon, IconKind};
 use crate::overlay::{Drawer, DrawerPlacement};
-use crate::tokens::{Size, ThemeMode, Tone};
+use crate::tokens::{DensityMode, Size, ThemeMode, Tone};
 use leptos::ev;
 use leptos::prelude::*;
 
@@ -172,13 +172,14 @@ fn focus_main_content() {
     }
 }
 
+/// Emblème vectoriel géométrique unique `SunuStock` (Vert Mangrove + Ocre Latérite).
 #[component]
-fn BrandLogoMark() -> impl IntoView {
+pub fn BrandMark(#[prop(default = 28)] size: u32) -> impl IntoView {
     view! {
         <svg
             class="ui-brand-logo"
-            width="28"
-            height="28"
+            width=size
+            height=size
             viewBox="0 0 32 32"
             fill="none"
             aria-hidden="true"
@@ -194,6 +195,11 @@ fn BrandLogoMark() -> impl IntoView {
             <rect x="13" y="15" width="6" height="6" rx="1" class="ui-brand-logo-core" />
         </svg>
     }
+}
+
+#[component]
+fn BrandLogoMark() -> impl IntoView {
+    view! { <BrandMark size=28 /> }
 }
 
 #[component]
@@ -299,6 +305,8 @@ fn ShellTopbar(
     user_role_label: Signal<String>,
     theme: Signal<ThemeMode>,
     on_toggle_theme: Callback<()>,
+    density: Signal<Option<DensityMode>>,
+    on_toggle_density: Option<Callback<()>>,
     on_logout: Callback<()>,
     on_change_password: Option<Callback<()>>,
     drawer_open: ReadSignal<bool>,
@@ -442,6 +450,23 @@ fn ShellTopbar(
                                 <strong>{move || user_display_name.get()}</strong>
                                 <span>{move || user_role_label.get()}</span>
                             </div>
+                            {on_toggle_density.map(|cb| {
+                                let label = move || match density.get() {
+                                    Some(DensityMode::Compact) => "Densité : Compact",
+                                    _ => "Densité : Confort",
+                                };
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="ui-user-dropdown-item ui-user-dropdown-desktop-only"
+                                        data-testid="btn-toggle-density"
+                                        role="menuitem"
+                                        on:click=move |_| cb.run(())
+                                    >
+                                        <span>{label}</span>
+                                    </button>
+                                }
+                            })}
                             {on_change_password.map(|cb| view! {
                                 <button
                                     type="button"
@@ -614,6 +639,8 @@ pub fn AppShell(
     #[prop(into)] user_role_label: Signal<String>,
     #[prop(into)] theme: Signal<ThemeMode>,
     on_toggle_theme: Callback<()>,
+    #[prop(optional, into)] density: Signal<Option<DensityMode>>,
+    #[prop(optional)] on_toggle_density: Option<Callback<()>>,
     #[prop(into)] offline_state: Signal<OfflineState>,
     on_logout: Callback<()>,
     #[prop(optional)] on_change_password: Option<Callback<()>>,
@@ -657,6 +684,8 @@ pub fn AppShell(
                     user_role_label=user_role_label
                     theme=theme
                     on_toggle_theme=on_toggle_theme
+                    density=density
+                    on_toggle_density=on_toggle_density
                     on_logout=on_logout
                     on_change_password=on_change_password
                     drawer_open=drawer_open

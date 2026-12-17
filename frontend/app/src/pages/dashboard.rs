@@ -19,13 +19,14 @@ use std::collections::HashMap;
 use sunustock_shared::{
     AlertDto, AnalyticsSummaryResponse, PurchaseOrderSummaryDto, SalesAnalyticsResponse,
     StockMovementDto, UserDto, WarehouseDto,
-    money::{NARROW_NO_BREAK_SPACE, format_fcfa, format_quantity_millis_fr},
+    money::{NARROW_NO_BREAK_SPACE, format_quantity_millis_fr},
 };
 use sunustock_ui::{
     AlertBanner, Button, ButtonVariant, ChartPoint, ChartSeries, ColumnAlign, DataTable,
     DeltaTrend, Dialog, DialogSize, EmptyIllustration, KpiCard, KpiDelta, KpiHierarchy, KpiValue,
     LineAreaChart, MoneyDisplay, Size, Skeleton, SkeletonKind, StatusPill, SurfacePanel, TabItem,
-    TableColumn, TableDensity, TableState, Tabs, TabsStyle, Tone, UrgencyEmptyLine, use_toast,
+    TableColumn, TableDensity, TableState, Tabs, TabsStyle, Tone, UrgencyEmptyLine,
+    format_fcfa_readable, use_toast,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -165,7 +166,7 @@ fn format_stock_subtitle(summary: &AnalyticsSummaryResponse) -> String {
     if expired_val > 0 {
         format!(
             "Hors {expired} périmé(s) · {out_cnt} rupture(s), {low_cnt} bas",
-            expired = format_fcfa(expired_val)
+            expired = format_fcfa_readable(expired_val)
         )
     } else {
         format!("Hors lots périmés (AN6) · {out_cnt} rupture(s), {low_cnt} bas")
@@ -672,7 +673,7 @@ fn DashboardHeader(
             <div>
                 <h1 class="workspace-title">"Activité du jour"</h1>
                 <p class="workspace-subtitle tnum">
-                    {format!("{user_name} · {role_label} · Dakar : {dakar_now}")}
+                    {format!("{user_name} ({role_label}) — Mis à jour {dakar_now} UTC")}
                 </p>
             </div>
             <div class="workspace-actions">
@@ -898,7 +899,7 @@ fn DashboardUrgenciesRail(
                                             <StatusPill tone=Tone::Info label="BC à recevoir" dot=true />
                                             <strong class="tnum">{po.order_number}</strong>
                                             <span class="workspace-meta">
-                                                {format!("{} · {}", po.supplier_name, format_fcfa(po.total_centimes))}
+                                                {format!("{} · {}", po.supplier_name, format_fcfa_readable(po.total_centimes))}
                                             </span>
                                         </div>
                                         <Button

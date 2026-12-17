@@ -20,12 +20,12 @@ use std::fmt::Write as _;
 const VIEWBOX_WIDTH: f64 = 780.0;
 const VIEWBOX_HEIGHT: f64 = 176.0;
 const GRID_LEFT: f64 = 12.0;
-const GRID_RIGHT: f64 = 716.0;
+const GRID_RIGHT: f64 = 720.0;
 const PLOT_LEFT: f64 = 24.0;
-const PLOT_RIGHT: f64 = 496.0;
+const PLOT_RIGHT: f64 = 556.0;
 const PLOT_TOP: f64 = 28.0;
 const PLOT_BOTTOM: f64 = 138.0;
-const DIRECT_LABEL_X: f64 = 508.0;
+const DIRECT_LABEL_X: f64 = 568.0;
 const Y_AXIS_LABEL_X: f64 = 774.0;
 const X_AXIS_LABEL_Y: f64 = 164.0;
 const MIN_DIRECT_LABEL_GAP: f64 = 22.0;
@@ -434,6 +434,13 @@ pub fn build_chart_geometry(
         max_fcfa = max_fcfa.max(fcfa);
     }
 
+    let max_primary_fcfa = primary
+        .points
+        .iter()
+        .map(|pt| round_centimes_to_fcfa(pt.value_centimes))
+        .max()
+        .unwrap_or(0);
+
     let (y_min, y_max, raw_ticks) = compute_nice_ticks(min_fcfa, max_fcfa);
     let y_ticks = raw_ticks
         .into_iter()
@@ -453,7 +460,7 @@ pub fn build_chart_geometry(
 
     let primary_polyline = build_polyline(&primary_points);
     let comparison_polyline = build_polyline(&comp_points);
-    let (peak, peak_anchor, peak_label_y) = compute_peak_info(&primary_points, max_fcfa);
+    let (peak, peak_anchor, peak_label_y) = compute_peak_info(&primary_points, max_primary_fcfa);
     let (primary_direct_label, comparison_direct_label) =
         compute_direct_labels(&primary.name, &primary_points, comparison, &comp_points);
 
@@ -580,6 +587,11 @@ fn render_chart_svg(
 ) -> impl IntoView {
     let viewbox = format!("0 0 {VIEWBOX_WIDTH} {VIEWBOX_HEIGHT}");
     let x_label_y = format!("{X_AXIS_LABEL_Y:.1}");
+    let point_x_coords: Vec<String> = geom
+        .primary_points
+        .iter()
+        .map(|pt| format!("{:.1}", pt.x))
+        .collect();
 
     view! {
         <svg
@@ -594,13 +606,22 @@ fn render_chart_svg(
                 let x1 = format!("{GRID_LEFT:.1}");
                 let x2 = format!("{GRID_RIGHT:.1}");
                 let lx = format!("{Y_AXIS_LABEL_X:.1}");
+                let tick_lbl = tick.label.replace(NARROW_NO_BREAK_SPACE, "\u{00A0}");
                 view! {
                     <line class="ui-chart-grid-line" x1=x1 y1=y.clone() x2=x2 y2=y />
                     <text class="ui-chart-axis-text ui-chart-y-tick" x=lx y=ly text-anchor="end">
-                        {tick.label}
+                        {tick_lbl}
                     </text>
                 }
             }).collect_view()}
+
+            {move || active_index.get().and_then(|idx| point_x_coords.get(idx).cloned()).map(|gx| {
+                let y1 = format!("{PLOT_TOP:.1}");
+                let y2 = format!("{PLOT_BOTTOM:.1}");
+                view! {
+                    <line class="ui-chart-hover-guide" x1=gx.clone() y1=y1 x2=gx y2=y2 />
+                }
+            })}
 
             {geom.zero_line_y.map(|zy| {
                 let y = format!("{zy:.1}");
@@ -627,7 +648,7 @@ fn render_chart_svg(
                 let cx = format!("{:.1}", pk.x);
                 let cy = format!("{:.1}", pk.y);
                 let py = format!("{:.1}", geom.peak_label_y);
-                let label = format!("Pic {}", pk.compact_fcfa);
+                let label = format!("Pic {}", pk.compact_fcfa.replace(NARROW_NO_BREAK_SPACE, "\u{00A0}"));
                 view! {
                     <circle class="ui-chart-dot-peak" cx=cx.clone() cy=cy r="4.5" />
                     <text class="ui-chart-peak-label" x=cx y=py text-anchor=geom.peak_anchor>
@@ -639,9 +660,10 @@ fn render_chart_svg(
             {geom.primary_direct_label.map(|lbl| {
                 let lx = format!("{:.1}", lbl.x);
                 let ly = format!("{:.1}", lbl.y);
+                let txt = lbl.text.replace(NARROW_NO_BREAK_SPACE, "\u{00A0}");
                 view! {
                     <text class="ui-chart-direct-label ui-chart-direct-label--primary" x=lx y=ly>
-                        {lbl.text}
+                        {txt}
                     </text>
                 }
             })}
@@ -649,9 +671,10 @@ fn render_chart_svg(
             {geom.comparison_direct_label.map(|lbl| {
                 let lx = format!("{:.1}", lbl.x);
                 let ly = format!("{:.1}", lbl.y);
+                let txt = lbl.text.replace(NARROW_NO_BREAK_SPACE, "\u{00A0}");
                 view! {
                     <text class="ui-chart-direct-label ui-chart-direct-label--comparison" x=lx y=ly>
-                        {lbl.text}
+                        {txt}
                     </text>
                 }
             })}
@@ -810,6 +833,24 @@ mod tests {
         assert!(geom.is_empty);
         assert_eq!(geom.primary_points, Vec::<PlottedPoint>::new());
         assert_eq!(geom.primary_polyline, "");
+    }
+
+    #[test]
+    fn zero_primary_with_positive_comparison_suppresses_peak_zero_label() {
+        let primary = ChartSeries::new(
+            "Cette sem.",
+            vec![pt("Mar 8", 0), pt("Mer 9", 0), pt("Lun 14", 0)],
+        );
+        let comparison = ChartSeries::new(
+            "Sem. préc.",
+            vec![
+                pt("Mar 8", 5_000_000),
+                pt("Mer 9", 15_000_000),
+                pt("Lun 14", 0),
+            ],
+        );
+        let geom = build_chart_geometry(&primary, Some(&comparison));
+        assert!(geom.peak.is_none());
     }
 
     #[test]

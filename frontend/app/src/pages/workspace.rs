@@ -23,23 +23,23 @@ const fn route_section_meta(route: AppRoute) -> (&'static str, &'static str) {
         ),
         AppRoute::Movements => (
             "Stock & Mouvements",
-            "Niveaux en temps réel, entrées/sorties, transferts et inventaires.",
+            "Consultez les quantités par dépôt, les transferts et les ajustements d'inventaire.",
         ),
         AppRoute::Alerts => (
             "Alertes",
-            "Suivi des ruptures, seuils bas et échéances de lots.",
+            "Suivez les ruptures, seuils bas et lots proches de la péremption.",
         ),
         AppRoute::PurchaseOrders => (
             "Approvisionnements",
-            "Bons de commande, réceptions et règlements fournisseurs.",
+            "Préparez vos bons de commande, enregistrez les réceptions et suivez les règlements.",
         ),
         AppRoute::Reports => (
             "Exports & Rapports",
-            "Génération PDF, XLSX et séries analytiques.",
+            "Téléchargez vos inventaires valorisés et relevés comptables en PDF ou Excel.",
         ),
         AppRoute::Admin => (
             "Audit & Administration",
-            "Utilisateurs, règles d'alertes, notifications et journal d'audit.",
+            "Gérez les comptes vendeurs, les règles d'alerte et le journal d'audit.",
         ),
     }
 }
@@ -104,6 +104,12 @@ pub fn WorkspaceRouteView(
     }
 
     let (title, description) = route_section_meta(route);
+    let can_open_catalog = matches!(
+        role,
+        UserRole::Admin | UserRole::StockManager | UserRole::Seller
+    );
+    let nav_to_catalog = on_navigate;
+    let nav_to_pos = on_navigate;
     view! {
         <div class="workspace-stack" data-testid="workspace-route-panel">
             <header class="workspace-header">
@@ -123,9 +129,28 @@ pub fn WorkspaceRouteView(
                 <EmptyState
                     illustration=EmptyIllustration::Catalogue
                     title=title
-                    description="Socle prêt : les écrans métier de ce module seront branchés à partir de P16."
+                    description="Cet écran détaillé arrive dans le prochain lot. Utilisez dès maintenant la caisse comptoir, le catalogue produits et l'activité du jour."
                     compact=true
-                />
+                >
+                    <div class="workspace-module-actions">
+                        <Button
+                            variant=ButtonVariant::Primary
+                            size=Size::Sm
+                            on_click=Callback::new(move |_| nav_to_pos.run(String::from("/pos")))
+                        >
+                            "Ouvrir la caisse"
+                        </Button>
+                        {can_open_catalog.then(|| view! {
+                            <Button
+                                variant=ButtonVariant::Secondary
+                                size=Size::Sm
+                                on_click=Callback::new(move |_| nav_to_catalog.run(String::from("/products")))
+                            >
+                                "Voir le catalogue"
+                            </Button>
+                        })}
+                    </div>
+                </EmptyState>
             </SurfacePanel>
         </div>
     }
