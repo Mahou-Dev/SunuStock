@@ -104,9 +104,9 @@ impl MobileDockContext {
         }
     }
 
-    /// Masque ou réaffiche la barre d'onglets mobile.
+    /// Masque ou réaffiche la barre d'onglets mobile (sans paniquer si démontée).
     pub fn set_hidden(&self, hidden: bool) {
-        self.hidden.set(hidden);
+        let _ = self.hidden.try_update(|val| *val = hidden);
     }
 
     /// Indique si la barre mobile est actuellement masquée.

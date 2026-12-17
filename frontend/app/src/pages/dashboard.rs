@@ -346,7 +346,7 @@ fn load_urgencies_block(
     });
     spawn_client_task(async move {
         let alerts_res = client
-            .list_alerts(Some("open"), wh.as_deref(), 10, sig.clone())
+            .list_alerts(Some("open"), None, wh.as_deref(), 10, sig.clone())
             .await;
         let po_res = if show_manager {
             Some(client.list_purchase_orders(Some("validated"), 5, sig).await)

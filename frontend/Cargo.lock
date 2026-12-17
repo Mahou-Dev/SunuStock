@@ -1512,6 +1512,7 @@ dependencies = [
  "sunustock-shared",
  "sunustock-ui",
  "thiserror 2.0.21",
+ "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",

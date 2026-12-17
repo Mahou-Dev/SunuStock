@@ -13,9 +13,11 @@ use std::rc::Rc;
 #[cfg(target_arch = "wasm32")]
 use sunustock_shared::ProblemDetails;
 use sunustock_shared::{
-    AlertDto, AlertListResponse, AnalyticsSummaryResponse, AuthTokensResponse, HealthResponse,
-    LoginRequest, MeResponse, PurchaseOrderListResponse, SalesAnalyticsResponse,
-    StockMovementListResponse, WarehouseListResponse,
+    AlertDto, AlertListResponse, AnalyticsSummaryResponse, AuthTokensResponse,
+    CategoryTreeResponse, CreateProductRequest, CreateSaleRequest, HealthResponse, LoginRequest,
+    MeResponse, ProductDto, ProductListResponse, ProductPhotoResponse, PurchaseOrderListResponse,
+    SaleDto, SalesAnalyticsResponse, StockMovementListResponse, UpdateProductRequest,
+    WarehouseListResponse,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -46,6 +48,27 @@ pub type CancelSignal = AbortSignal;
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Default)]
 pub struct CancelSignal;
+
+/// Fichier local sélectionné pour upload multipart (`web_sys::File`) ou substitut sur hôte.
+#[cfg(target_arch = "wasm32")]
+pub type UploadFile = web_sys::File;
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Default)]
+pub struct UploadFile;
+
+/// Filtres de recherche et pagination keyset pour `GET /api/v1/products`.
+#[derive(Debug, Clone, Default)]
+pub struct ProductsListFilters<'a> {
+    pub query: Option<&'a str>,
+    pub category_id: Option<&'a str>,
+    pub warehouse_id: Option<&'a str>,
+    pub stock_status: Option<&'a str>,
+    pub archived: Option<&'a str>,
+    pub sort: Option<&'a str>,
+    pub order: Option<&'a str>,
+    pub limit: u32,
+    pub cursor: Option<&'a str>,
+}
 
 /// Pont abstrait vers le gestionnaire de session en mémoire (implémenté en A4).
 pub trait AuthBridge {
@@ -279,6 +302,7 @@ impl ApiClient {
     pub async fn list_alerts(
         &self,
         status: Option<&str>,
+        alert_type: Option<&str>,
         warehouse_id: Option<&str>,
         limit: u32,
         signal: Option<CancelSignal>,
@@ -288,11 +312,288 @@ impl ApiClient {
             route.push_str("&status=");
             route.push_str(st);
         }
+        if let Some(at) = alert_type {
+            route.push_str("&alert_type=");
+            route.push_str(at);
+        }
         if let Some(wh) = warehouse_id {
             route.push_str("&warehouse_id=");
             route.push_str(wh);
         }
         self.get_authenticated(&route, signal).await
+    }
+
+    /// Arbre des catégories du catalogue (`GET /api/v1/categories`).
+    pub async fn list_categories(
+        &self,
+        signal: Option<CancelSignal>,
+    ) -> Result<CategoryTreeResponse, ApiClientError> {
+        self.get_authenticated("/categories", signal).await
+    }
+
+    /// Recherche paginée des produits (`GET /api/v1/products`).
+    pub async fn list_products(
+        &self,
+        filters: &ProductsListFilters<'_>,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductListResponse, ApiClientError> {
+        let limit = filters.limit.clamp(1, 100);
+        let archived = filters.archived.unwrap_or("false");
+        let mut route = format!("/products?limit={limit}&archived={archived}");
+        if let Some(q) = filters.query.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&q=");
+            route.push_str(&percent_encode_component(q));
+        }
+        if let Some(cat) = filters.category_id.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&category_id=");
+            route.push_str(cat);
+        }
+        if let Some(st) = filters
+            .stock_status
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            route.push_str("&stock_status=");
+            route.push_str(st);
+        }
+        if let Some(sort) = filters.sort.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&sort=");
+            route.push_str(sort);
+        }
+        if let Some(order) = filters.order.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&order=");
+            route.push_str(order);
+        }
+        if let Some(cur) = filters.cursor.map(str::trim).filter(|s| !s.is_empty()) {
+            route.push_str("&cursor=");
+            route.push_str(&percent_encode_component(cur));
+        }
+        let route = append_warehouse_query(&route, filters.warehouse_id);
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Détail d'un produit (`GET /api/v1/products/{id}`).
+    pub async fn get_product(
+        &self,
+        id: &str,
+        warehouse_id: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductDto, ApiClientError> {
+        let route = append_warehouse_query(&format!("/products/{id}"), warehouse_id);
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Crée un produit dans le catalogue (`POST /api/v1/products`).
+    pub async fn create_product(
+        &self,
+        req: &CreateProductRequest,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductDto, ApiClientError> {
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        self.post_json("/products", req, opts).await
+    }
+
+    /// Met à jour un produit (`PATCH /api/v1/products/{id}`).
+    pub async fn update_product(
+        &self,
+        id: &str,
+        req: &UpdateProductRequest,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductDto, ApiClientError> {
+        let full_path = self.url(&format!("/products/{id}"));
+        let serialized = serde_json::to_string(req)
+            .map_err(|err| ApiClientError::Deserialization(err.to_string()))?;
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        let text = self
+            .send_text_with_401_retry(HttpAction::PatchJson(serialized), &full_path, opts)
+            .await?;
+        parse_json_response(&text)
+    }
+
+    /// Archive logiquement un produit (`POST /api/v1/products/{id}/archive`).
+    pub async fn archive_product(
+        &self,
+        id: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductDto, ApiClientError> {
+        self.post_no_body(&format!("/products/{id}/archive"), signal)
+            .await
+    }
+
+    /// Restaure un produit archivé (`POST /api/v1/products/{id}/restore`).
+    pub async fn restore_product(
+        &self,
+        id: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductDto, ApiClientError> {
+        self.post_no_body(&format!("/products/{id}/restore"), signal)
+            .await
+    }
+
+    async fn post_no_body<R: DeserializeOwned>(
+        &self,
+        route: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<R, ApiClientError> {
+        let full_path = self.url(route);
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        let text = self
+            .send_text_with_401_retry(HttpAction::PostNoBody, &full_path, opts)
+            .await?;
+        parse_json_response(&text)
+    }
+
+    /// Télécharge la photo binaire protégée d'un produit (`GET /api/v1/products/{id}/photo`).
+    pub async fn download_product_photo(
+        &self,
+        id: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<DownloadedFile, ApiClientError> {
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        let full_path = self.url(&format!("/products/{id}/photo"));
+        self.send_binary_with_401_retry(&full_path, "jpg", opts)
+            .await
+    }
+
+    /// Supprime la photo d'un produit (`DELETE /api/v1/products/{id}/photo`).
+    pub async fn delete_product_photo(
+        &self,
+        id: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<(), ApiClientError> {
+        let full_path = self.url(&format!("/products/{id}/photo"));
+        let mut opts = RequestOptions::authenticated();
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        self.send_text_with_401_retry(HttpAction::DeleteNoBody, &full_path, opts)
+            .await?;
+        Ok(())
+    }
+
+    /// Téléverse ou remplace la photo d'un produit en multipart (`PUT /api/v1/products/{id}/photo`).
+    pub async fn upload_product_photo(
+        &self,
+        id: &str,
+        file: &UploadFile,
+    ) -> Result<ProductPhotoResponse, ApiClientError> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let full_path = self.url(&format!("/products/{id}/photo"));
+            let initial = self.auth.as_ref().and_then(|a| a.current_access_token());
+            let first = self
+                .send_photo_once(&full_path, file, initial.as_deref())
+                .await;
+            match first {
+                Err(ApiClientError::Unauthorized(reason)) => {
+                    let Some(ref bridge) = self.auth else {
+                        return Err(ApiClientError::Unauthorized(reason));
+                    };
+                    match bridge.refresh_access_token(initial).await {
+                        Ok(fresh) => {
+                            let replay = self
+                                .send_photo_once(&full_path, file, Some(fresh.as_str()))
+                                .await;
+                            if matches!(replay, Err(ApiClientError::Unauthorized(_))) {
+                                bridge.notify_unauthenticated(Some(
+                                    "Session expirée. Veuillez vous reconnecter.".to_owned(),
+                                ));
+                            }
+                            replay
+                        }
+                        Err(err) => {
+                            if matches!(
+                                err,
+                                ApiClientError::Unauthorized(_) | ApiClientError::CsrfRejected(_)
+                            ) {
+                                bridge.notify_unauthenticated(Some(err.user_message()));
+                            }
+                            Err(err)
+                        }
+                    }
+                }
+                other => other,
+            }
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (id, file);
+            Err(ApiClientError::Network(
+                "Upload multipart indisponible hors navigateur.".to_owned(),
+            ))
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    async fn send_photo_once(
+        &self,
+        full_path: &str,
+        file: &UploadFile,
+        bearer: Option<&str>,
+    ) -> Result<ProductPhotoResponse, ApiClientError> {
+        let form = web_sys::FormData::new()
+            .map_err(|_| ApiClientError::Network("FormData indisponible".to_owned()))?;
+        form.append_with_blob("file", file)
+            .map_err(|_| ApiClientError::Network("Ajout du fichier multipart échoué".to_owned()))?;
+
+        let mut builder = RequestBuilder::new(full_path)
+            .method(Method::PUT)
+            .credentials(RequestCredentials::SameOrigin)
+            .header(CSRF_HEADER_NAME, CSRF_HEADER_VALUE)
+            .header("Accept", "application/json");
+        if let Some(tok) = bearer {
+            builder = builder.header("Authorization", &format!("Bearer {tok}"));
+        }
+        let req = builder
+            .body(wasm_bindgen::JsValue::from(form))
+            .map_err(map_gloo_error)?;
+        let resp = req.send().await.map_err(map_gloo_error)?;
+        if resp.ok() {
+            let text = resp.text().await.map_err(map_gloo_error)?;
+            return parse_json_response(&text);
+        }
+        Err(extract_error_response(resp).await)
+    }
+
+    /// Recherche instantanée par code-barres EAN-13 (`GET /api/v1/products/by-barcode/{code}`).
+    pub async fn get_product_by_barcode(
+        &self,
+        code: &str,
+        warehouse_id: Option<&str>,
+        signal: Option<CancelSignal>,
+    ) -> Result<ProductDto, ApiClientError> {
+        let encoded = percent_encode_component(code.trim());
+        let route =
+            append_warehouse_query(&format!("/products/by-barcode/{encoded}"), warehouse_id);
+        self.get_authenticated(&route, signal).await
+    }
+
+    /// Enregistre une vente comptoir FEFO avec `Idempotency-Key` explicite (`POST /api/v1/stock/sales`).
+    pub async fn create_sale(
+        &self,
+        payload: &CreateSaleRequest,
+        idempotency_key: &str,
+        signal: Option<CancelSignal>,
+    ) -> Result<SaleDto, ApiClientError> {
+        let mut opts = RequestOptions::authenticated();
+        opts.idempotency_key = Some(idempotency_key.to_owned());
+        if let Some(sig) = signal {
+            opts = opts.with_signal(sig);
+        }
+        self.post_json("/stock/sales", payload, opts).await
     }
 
     /// Acquitte une alerte ouverte (`POST /api/v1/alerts/{id}/acknowledge`).
@@ -614,6 +915,8 @@ impl ApiClient {
             let method = match action {
                 HttpAction::Get => Method::GET,
                 HttpAction::PostNoBody | HttpAction::PostJson(_) => Method::POST,
+                HttpAction::PatchJson(_) => Method::PATCH,
+                HttpAction::DeleteNoBody => Method::DELETE,
             };
             let mut builder = RequestBuilder::new(full_path)
                 .method(method)
@@ -629,11 +932,11 @@ impl ApiClient {
                 builder = builder.header(IDEMPOTENCY_HEADER_NAME, idem);
             }
             let req = match action {
-                HttpAction::PostJson(payload) => builder
+                HttpAction::PostJson(payload) | HttpAction::PatchJson(payload) => builder
                     .header("Content-Type", "application/json")
                     .body(payload.clone())
                     .map_err(map_gloo_error)?,
-                HttpAction::Get | HttpAction::PostNoBody => {
+                HttpAction::Get | HttpAction::PostNoBody | HttpAction::DeleteNoBody => {
                     builder.build().map_err(map_gloo_error)?
                 }
             };
@@ -659,11 +962,29 @@ fn parse_json_response<R: DeserializeOwned>(text: &str) -> Result<R, ApiClientEr
     serde_json::from_str::<R>(text).map_err(|err| ApiClientError::Deserialization(err.to_string()))
 }
 
+/// Encode un segment d'URL ou paramètre de requête selon RFC 3986 (sans dépendance externe).
+#[must_use]
+pub fn percent_encode_component(raw: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
 enum HttpAction {
     Get,
     PostNoBody,
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     PostJson(String),
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    PatchJson(String),
+    DeleteNoBody,
 }
 
 fn append_warehouse_query(base_route: &str, warehouse_id: Option<&str>) -> String {
@@ -695,6 +1016,39 @@ pub fn parse_content_disposition_filename(header: &str) -> Option<String> {
         None
     } else {
         Some(clean.to_owned())
+    }
+}
+
+/// Crée une `blob:` URL temporaire pour afficher un média protégé par `Bearer` dans `<img src=...>`.
+#[must_use]
+pub fn create_blob_object_url(file: &DownloadedFile) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let arr = js_sys::Uint8Array::from(file.bytes.as_slice());
+        let parts = js_sys::Array::of1(&arr.into());
+        let bag = web_sys::BlobPropertyBag::new();
+        bag.set_type(&file.content_type);
+        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &bag).ok()?;
+        web_sys::Url::create_object_url_with_blob(&blob).ok()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = file;
+        None
+    }
+}
+
+/// Libère une `blob:` URL précédemment allouée via `create_blob_object_url`.
+pub fn revoke_blob_object_url(url: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = web_sys::Url::revoke_object_url(url);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = url;
     }
 }
 
@@ -893,5 +1247,18 @@ mod tests {
         assert!(matches!(res_auth, Ok(Err(ApiClientError::Unauthorized(_)))));
         assert_eq!(exec_calls.get(), 1);
         assert_eq!(refresh_calls.get(), 0);
+    }
+
+    #[test]
+    fn percent_encodes_spaces_accents_and_reserved_chars() {
+        assert_eq!(
+            percent_encode_component("ciment 32,5+fer&co"),
+            "ciment%2032%2C5%2Bfer%26co"
+        );
+        assert_eq!(
+            percent_encode_component("béton/4006381333931"),
+            "b%C3%A9ton%2F4006381333931"
+        );
+        assert_eq!(percent_encode_component("ABC-123_z.~"), "ABC-123_z.~");
     }
 }

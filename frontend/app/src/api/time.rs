@@ -214,6 +214,25 @@ pub fn format_short_fr_date(ymd: &str) -> String {
     format!("{day} {abbr}")
 }
 
+/// Convertit une date civile (algorithme de Howard Hinnant) en nombre de jours depuis Epoch.
+fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
+    let y = i64::from(year) - i64::from(month <= 2);
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m = i64::from(month);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Calcule le nombre entier de jours entre `from_ymd` et `to_ymd` (`to - from`), sans dépendance `chrono`.
+#[must_use]
+pub fn days_between_ymd(from_ymd: &str, to_ymd: &str) -> Option<i64> {
+    let (fy, fm, fd) = parse_ymd(from_ymd)?;
+    let (ty, tm, td) = parse_ymd(to_ymd)?;
+    Some(days_from_civil(ty, tm, td) - days_from_civil(fy, fm, fd))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +267,15 @@ mod tests {
             })
         );
         assert_eq!(format_short_fr_date("2026-12-14"), "14 déc.");
+    }
+
+    #[test]
+    fn computes_days_between_ymd_across_year_and_leap_day() {
+        assert_eq!(days_between_ymd("2026-12-16", "2026-12-16"), Some(0));
+        assert_eq!(days_between_ymd("2026-12-29", "2027-01-03"), Some(5));
+        assert_eq!(days_between_ymd("2024-02-28", "2024-03-01"), Some(2));
+        assert_eq!(days_between_ymd("2025-02-28", "2025-03-01"), Some(1));
+        assert_eq!(days_between_ymd("2026-12-20", "2026-12-16"), Some(-4));
+        assert_eq!(days_between_ymd("invalid", "2026-12-16"), None);
     }
 }
