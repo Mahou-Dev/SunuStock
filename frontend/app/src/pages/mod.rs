@@ -1,5 +1,6 @@
 //! Écrans applicatifs `SunuStock`.
 
+pub mod alerts;
 pub mod change_password;
 pub mod dashboard;
 pub mod errors;
@@ -9,6 +10,7 @@ pub mod pos;
 pub mod products;
 pub mod workspace;
 
+pub use alerts::AlertsPage;
 pub use change_password::ChangePasswordDialog;
 pub use dashboard::DashboardPage;
 pub use errors::{ForbiddenPage, NotFoundPage, ServerErrorPage};

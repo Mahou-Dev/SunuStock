@@ -1,6 +1,6 @@
 //! Écrans des routes authentifiées (`AppShell`).
 
-use crate::pages::{DashboardPage, MovementsPage, PosPage, ProductsPage};
+use crate::pages::{AlertsPage, DashboardPage, MovementsPage, PosPage, ProductsPage};
 use crate::routes::{AppRoute, UserRole};
 use crate::session::SessionManager;
 use leptos::prelude::*;
@@ -111,6 +111,20 @@ pub fn WorkspaceRouteView(
                 warehouses=warehouses
                 warehouses_loading=warehouses_loading
                 active_warehouse=active_warehouse
+            />
+        }
+        .into_any();
+    }
+
+    if route == AppRoute::Alerts {
+        return view! {
+            <AlertsPage
+                session_sv=session_sv
+                role=role
+                warehouses=warehouses
+                warehouses_loading=warehouses_loading
+                active_warehouse=active_warehouse
+                on_alerts_count_change=on_alerts_count_change
             />
         }
         .into_any();

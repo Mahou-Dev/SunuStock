@@ -15,12 +15,13 @@ use sunustock_app::api::storage::{
     set_preference,
 };
 use sunustock_app::api::time::{current_dakar_timestamp, format_iso_utc_dakar};
+use sunustock_app::pages::alerts::{alerts_can_manage, alerts_can_view_notifications};
 use sunustock_app::pages::movements::stock_can_manage;
 use sunustock_app::pages::pos::{PosPaymentMethod, discount_presets_for_role};
 use sunustock_app::pages::products::{catalog_can_write, is_valid_ean13};
 use sunustock_app::pages::{
-    DashboardPage, ForbiddenPage, LoginPage, MovementsPage, NotFoundPage, PosPage, ProductsPage,
-    ServerErrorPage,
+    AlertsPage, DashboardPage, ForbiddenPage, LoginPage, MovementsPage, NotFoundPage, PosPage,
+    ProductsPage, ServerErrorPage,
 };
 use sunustock_app::routes::{UserRole, nav_entries_for_role};
 use sunustock_app::session::{CrossTabMessage, SessionManager};
@@ -1572,6 +1573,97 @@ async fn p16d_movements_enforces_role_tabs_and_hides_cump_and_mutations_for_sell
             .map_err(|_| "query tr tab")?
             .is_none()
     );
+
+    drop(handle);
+    flush_effects().await;
+    Ok(())
+}
+
+#[wasm_bindgen_test]
+async fn p16e_alerts_enforces_three_tier_rbac_for_admin_manager_and_seller()
+-> Result<(), &'static str> {
+    let (_doc, host) = mount_test_host()?;
+    let (role, set_role) = signal(UserRole::Admin);
+    let sample_wh: sunustock_shared::WarehouseDto = serde_json::from_str(
+        r#"{"id":"01930000-0000-7000-8100-000000000001","code":"MAG-BOUCOTTE","name":"Boucotte","warehouse_type":"main_store","is_active":true}"#,
+    )
+    .map_err(|_| "parse wh json")?;
+    let (wh_sig, set_wh_sig) = signal(vec![sample_wh]);
+    let mgr_sv = StoredValue::new_local(SessionManager::new());
+
+    let handle = mount_to(host.0.clone(), move || {
+        view! {
+            <ToastProvider>
+                {move || {
+                    let cur_role = role.get();
+                    view! {
+                        <AlertsPage
+                            session_sv=mgr_sv
+                            role=cur_role
+                            warehouses=wh_sig
+                            warehouses_loading=false
+                            active_warehouse=String::from("all")
+                            on_alerts_count_change=Callback::new(|_| {})
+                        />
+                    }
+                }}
+            </ToastProvider>
+        }
+    });
+    flush_effects().await;
+
+    let _page = query_one(&host.0, "[data-testid='alerts-page']")?;
+    let _rules_tab = query_one(&host.0, "#alerts-tab-rules")?;
+    let _notif_tab = query_one(&host.0, "#alerts-tab-notifications")?;
+    assert!(alerts_can_manage(UserRole::Admin));
+    assert!(alerts_can_view_notifications(UserRole::Admin));
+
+    set_role.set(UserRole::StockManager);
+    flush_effects().await;
+    assert!(alerts_can_manage(UserRole::StockManager));
+    assert!(!alerts_can_view_notifications(UserRole::StockManager));
+    let _mgr_rules = query_one(&host.0, "#alerts-tab-rules")?;
+    assert!(
+        host.0
+            .query_selector("#alerts-tab-notifications")
+            .map_err(|_| "query notif tab manager")?
+            .is_none()
+    );
+
+    set_role.set(UserRole::Seller);
+    flush_effects().await;
+    assert!(!alerts_can_manage(UserRole::Seller));
+    assert!(!alerts_can_view_notifications(UserRole::Seller));
+    assert!(
+        host.0
+            .query_selector("#alerts-tab-rules")
+            .map_err(|_| "query rules tab seller")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("#alerts-tab-notifications")
+            .map_err(|_| "query notif tab seller")?
+            .is_none()
+    );
+    assert!(
+        host.0
+            .query_selector("[data-testid='btn-ack-alert']")
+            .map_err(|_| "query ack seller")?
+            .is_none()
+    );
+
+    set_role.set(UserRole::StockManager);
+    set_wh_sig.set(Vec::new());
+    flush_effects().await;
+    assert!(
+        host.0
+            .query_selector("#alerts-tab-rules")
+            .map_err(|_| "query rules tab fail-closed")?
+            .is_none()
+    );
+    let txt = host.0.text_content().unwrap_or_default();
+    assert!(txt.contains("Aucun dépôt affecté"));
 
     drop(handle);
     flush_effects().await;
