@@ -48,16 +48,16 @@ pub mod password_change {
 pub mod errors {
     pub const FORBIDDEN_CODE: &str = "403";
     pub const FORBIDDEN_TITLE: &str = "Accès réservé";
-    pub const FORBIDDEN_DESC: &str = "Votre rôle actuel ne permet pas d'ouvrir cet écran. La sécurité réelle reste vérifiée par le serveur.";
+    pub const FORBIDDEN_DESC: &str = "Votre profil actuel ne donne pas accès à cette section. Demandez à votre gérant si vous en avez besoin.";
 
     pub const NOT_FOUND_CODE: &str = "404";
     pub const NOT_FOUND_TITLE: &str = "Page introuvable";
-    pub const NOT_FOUND_DESC: &str =
-        "Cette adresse ne correspond à aucun écran SunuStock ou a été déplacée.";
+    pub const NOT_FOUND_DESC: &str = "Cette page n'existe pas ou a été déplacée.";
 
     pub const SERVER_CODE: &str = "500";
     pub const SERVER_TITLE: &str = "Service momentanément indisponible";
-    pub const SERVER_DESC: &str = "Le serveur n'a pas pu répondre à votre demande. Vérifiez la connexion et réessayez dans un instant.";
+    pub const SERVER_DESC: &str =
+        "Le serveur ne répond pas pour le moment. Vérifiez votre connexion puis réessayez.";
 
     pub const BACK_HOME_LABEL: &str = "Retour à l'accueil";
     pub const RETRY_LABEL: &str = "Réessayer";

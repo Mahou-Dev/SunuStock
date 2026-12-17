@@ -4,6 +4,11 @@
    de `docs/design/prototype/tokens.css` (vérifié WCAG 2.1 AA 48/48).
    ========================================================================== */
 
+html {
+  scroll-padding-top: 76px;
+  scroll-padding-bottom: 88px;
+}
+
 .ui-sr-only {
   position: absolute;
   width: 1px;
@@ -34,6 +39,10 @@
   letter-spacing: -0.01em;
   white-space: nowrap;
   line-height: 1.08;
+}
+
+.ui-ledger-number {
+  word-spacing: -0.05em;
 }
 
 .ui-currency-unit {
@@ -215,6 +224,11 @@
   color: var(--color-danger-ink);
 }
 
+.ui-btn:active:not(:disabled),
+.ui-icon-btn:active:not(:disabled) {
+  box-shadow: inset 0 1px 2px rgba(23, 33, 30, 0.16);
+}
+
 .ui-btn:disabled,
 .ui-icon-btn:disabled {
   opacity: 0.45;
@@ -252,6 +266,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
   border-radius: var(--radius-full);
   font-weight: 600;
   white-space: nowrap;
@@ -1451,6 +1466,13 @@ a:focus-visible,
   stroke-dasharray: 2 2;
 }
 
+.ui-chart-hover-guide {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
 .ui-chart-line-primary {
   fill: none;
   stroke: var(--color-primary-text);
@@ -1970,6 +1992,8 @@ a:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
@@ -2018,7 +2042,8 @@ a:focus-visible,
   z-index: var(--z-topbar);
   height: 56px;
   padding: 0 var(--space-3);
-  background-color: var(--bg-surface);
+  background-color: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -2359,6 +2384,12 @@ a:focus-visible,
 
 .ui-user-dropdown-item--danger {
   color: var(--color-danger-text);
+}
+
+@media (max-width: 767px) {
+  .ui-user-dropdown-desktop-only {
+    display: none;
+  }
 }
 
 .ui-shell-rg23 {

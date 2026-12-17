@@ -13,15 +13,21 @@ use crate::routes::UserRole;
 use crate::session::SessionManager;
 use crate::spawn_client_task;
 use leptos::prelude::*;
+#[cfg(test)]
+use sunustock_shared::money::format_fcfa;
 use sunustock_shared::{
     AlertDto, CreateSaleRequest, ProductDto, SaleDto, SaleLineInput, WarehouseDto,
-    money::{NARROW_NO_BREAK_SPACE, format_fcfa, format_fcfa_amount, format_quantity_millis_fr},
+    money::{NARROW_NO_BREAK_SPACE, format_fcfa_amount, format_quantity_millis_fr},
 };
 use sunustock_ui::{
     AlertBanner, Button, ButtonVariant, Dialog, DialogSize, EmptyIllustration, EmptyState, Icon,
-    IconKind, Size, Skeleton, SkeletonKind, StatusPill, SurfacePanel, Tone, round_centimes_to_fcfa,
-    use_mobile_dock, use_toast,
+    IconKind, Size, Skeleton, SkeletonKind, StatusPill, SurfacePanel, Tone, format_fcfa_readable,
+    round_centimes_to_fcfa, use_mobile_dock, use_toast,
 };
+
+fn readable_amount(centimes: i64) -> String {
+    format_fcfa_amount(centimes).replace(NARROW_NO_BREAK_SPACE, "\u{00A0}")
+}
 use uuid::Uuid;
 
 /// Moyens de règlement enregistrés en caisse (`Option (a)` validée, jamais `Carte` ni `#client-phone`).
@@ -863,7 +869,7 @@ fn render_product_tile(
     let prod_id = product.id;
     let is_oos = product.stock_status == "out_of_stock" || product.stock_quantity_millis <= 0;
     let stock_label = format_stock_badge_label(&product);
-    let price_txt = format_fcfa_amount(product.sale_price_centimes);
+    let price_txt = readable_amount(product.sale_price_centimes);
     let is_low = product.stock_status == "low";
     let prod_for_click = product.clone();
     let cls = if qty_in_cart.is_some() {
@@ -931,10 +937,10 @@ fn render_cart_line_row(line: &PosCartLine, role: UserRole, signals: PosSignals)
                 <div class="pos-cart-line-meta">
                     <span class="pos-cart-line-name">{line.name.clone()}</span>
                     <span class="pos-cart-line-unit tnum">
-                        {format!("{} / {unit_fr}", format_fcfa(line.unit_price_centimes))}
+                        {format!("{} / {unit_fr}", format_fcfa_readable(line.unit_price_centimes))}
                     </span>
                 </div>
-                <strong class="pos-cart-line-total tnum">{format_fcfa(amounts.net_centimes)}</strong>
+                <strong class="pos-cart-line-total tnum">{format_fcfa_readable(amounts.net_centimes)}</strong>
             </div>
 
             <div class="pos-cart-line-controls">
@@ -1048,7 +1054,7 @@ fn PosCartPanel(signals: PosSignals, role: UserRole) -> impl IntoView {
                         .into_any();
                     }
                     let totals = compute_cart_totals(&lines);
-                    let total_label = format!("Encaisser {}", format_fcfa(totals.net_centimes));
+                    let total_label = format!("Encaisser {}", format_fcfa_readable(totals.net_centimes));
                     view! {
                         <div>
                             <ul class="pos-cart-items" id="cart-items">
@@ -1058,13 +1064,13 @@ fn PosCartPanel(signals: PosSignals, role: UserRole) -> impl IntoView {
                                 {(totals.discount_centimes > 0).then(|| view! {
                                     <div class="pos-cart-discount-row tnum" data-testid="pos-cart-discount">
                                         <span>"Remises appliquées"</span>
-                                        <span>{format!("-{}", format_fcfa(totals.discount_centimes))}</span>
+                                        <span>{format!("-{}", format_fcfa_readable(totals.discount_centimes))}</span>
                                     </div>
                                 })}
                                 <div class="pos-cart-total-row">
                                     <span class="pos-cart-total-label">"Total à encaisser"</span>
                                     <div class="ui-ledger-amount pos-cart-total-value" data-testid="pos-cart-total">
-                                        <span>{format_fcfa_amount(totals.net_centimes)}</span>
+                                        <span class="ui-ledger-number">{readable_amount(totals.net_centimes)}</span>
                                         <span class="ui-currency-unit">"FCFA"</span>
                                     </div>
                                 </div>
@@ -1100,7 +1106,7 @@ fn render_checkout_confirm(
             .lines
             .iter()
             .any(|l| l.below_cump_warning == Some(true));
-    let total_str = format_fcfa_amount(sale.total_centimes);
+    let total_str = readable_amount(sale.total_centimes);
     let receipt_line = format!("{wh_display} · {}", sale.receipt_number);
 
     view! {
@@ -1113,7 +1119,7 @@ fn render_checkout_confirm(
                     {pay.confirmation_title()}
                 </h3>
                 <div class="ui-ledger-amount pos-sheet-amount-value" data-testid="pos-confirm-total">
-                    <span>{total_str}</span>
+                    <span class="ui-ledger-number">{total_str}</span>
                     <span class="ui-currency-unit">"FCFA"</span>
                 </div>
             </div>
@@ -1125,7 +1131,7 @@ fn render_checkout_confirm(
                 {change.filter(|c| *c > 0).map(|ch| view! {
                     <div class="pos-confirm-line">
                         <span>"Monnaie rendue"</span>
-                        <strong data-testid="pos-confirm-change">{format_fcfa(ch.saturating_mul(100))}</strong>
+                        <strong data-testid="pos-confirm-change">{format_fcfa_readable(ch.saturating_mul(100))}</strong>
                     </div>
                 })}
                 <div class="pos-confirm-line">
@@ -1200,7 +1206,7 @@ fn render_cash_tender_box(
                                 });
                             }
                         >
-                            {format_fcfa_amount(amt.saturating_mul(100))}
+                            {readable_amount(amt.saturating_mul(100))}
                         </button>
                     }
                 }).collect_view()}
@@ -1227,7 +1233,7 @@ fn render_cash_tender_box(
                     {if cash_insufficient {
                         String::from("Montant insuffisant")
                     } else {
-                        format_fcfa(change_now.saturating_mul(100))
+                        format_fcfa_readable(change_now.saturating_mul(100))
                     }}
                 </strong>
             </div>
@@ -1259,7 +1265,7 @@ fn render_checkout_form(
             <div class="pos-sheet-amount-box">
                 <div class="pos-sheet-amount-label">"Montant à régler"</div>
                 <div class="ui-ledger-amount pos-sheet-amount-value" data-testid="pos-sheet-total">
-                    <span>{format_fcfa_amount(totals.net_centimes)}</span>
+                    <span class="ui-ledger-number">{readable_amount(totals.net_centimes)}</span>
                     <span class="ui-currency-unit">"FCFA"</span>
                 </div>
             </div>
@@ -1321,7 +1327,7 @@ fn render_checkout_form(
                     }
                 })
             >
-                {format!("Enregistrer {}", format_fcfa(totals.net_centimes))}
+                {format!("Enregistrer {}", format_fcfa_readable(totals.net_centimes))}
             </Button>
         </div>
     }
@@ -1422,7 +1428,7 @@ fn PosMobileTabs(signals: PosSignals) -> impl IntoView {
                 {move || {
                     let lines = signals.cart.get();
                     let tot = compute_cart_totals(&lines);
-                    format!("Ticket ({}) · {}", lines.len(), format_fcfa_amount(tot.net_centimes))
+                    format!("Ticket ({}) · {}", lines.len(), readable_amount(tot.net_centimes))
                 }}
             </button>
         </div>
@@ -1571,7 +1577,7 @@ fn PosMobileDock(signals: PosSignals) -> impl IntoView {
                         <div class="pos-dock-summary">
                             <span class="pos-dock-count tnum">{format_cart_summary_count(&lines)}</span>
                             <div class="ui-ledger-amount pos-dock-amount">
-                                <span>{format_fcfa_amount(totals.net_centimes)}</span>
+                                <span class="ui-ledger-number">{readable_amount(totals.net_centimes)}</span>
                                 <span class="ui-currency-unit">"FCFA"</span>
                             </div>
                         </div>
@@ -1581,7 +1587,7 @@ fn PosMobileDock(signals: PosSignals) -> impl IntoView {
                             test_id="pos-dock-checkout-btn"
                             on_click=Callback::new(move |_| initialize_checkout_modal(signals))
                         >
-                            "Encaisser →"
+                            "Encaisser"
                         </Button>
                     </div>
                 }

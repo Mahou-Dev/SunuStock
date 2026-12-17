@@ -29,7 +29,8 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 | **P16A Production (`DashboardPage` connecté : `KpiCard`, `LineAreaChart`, `DataTable`, `Tabs`, `Dialog` export PDF/XLSX, `ApiClient` non-générique)** | `922 051 o` (`900.4 KiB`) | `374 261 o` (`365.5 KiB`) | `295 464 o` (`288.5 KiB`) | `104.4 %` (`73.1 %` du plafond `500 KiB`) | Historique |
 | **P16B initial (avant regroupement des signaux `PosPage`)** | `1 119 027 o` (`1 092.8 KiB`) | `453 333 o` (`442.7 KiB`) | `354 031 o` (`345.7 KiB`) | `126.5 %` (`88.5 %` du plafond `500 KiB`) | Mesure intermédiaire |
 | **P16B Production (`PosPage` connecté : recherche/scan EAN-13, `CategoryTree`, `ProductDto`, `SaleDto` + idempotence, signaux regroupés sans `Memo`/`HashMap`)** | `1 097 956 o` (`1 072.2 KiB`) | `445 877 o` (`435.4 KiB`) | `348 742 o` (`340.6 KiB`) | `124.4 %` (`87.1 %` du plafond `500 KiB`) | Historique |
-| **P16C Production (`ProductsPage` connecté : CRUD, `DataTable` tri/pagination curseur, tiroir fiche + `Drawer`, modale `Dialog` + `ConfirmDialog`, photo `Blob`/`FormData`)** | **`1 233 366 o` (`1 204.5 KiB`)** | **`499 575 o` (`487.9 KiB`)** | **`387 686 o` (`378.6 KiB`)** | **`139.4 %`** (`97.6 %` du plafond `500 KiB`) | **Baseline `wasm-budget.json`** |
+| **P16C Production (`ProductsPage` connecté : CRUD, `DataTable` tri/pagination curseur, tiroir fiche + `Drawer`, modale `Dialog` + `ConfirmDialog`, photo `Blob`/`FormData`)** | `1 233 366 o` (`1 204.5 KiB`) | `499 575 o` (`487.9 KiB`) | `387 686 o` (`378.6 KiB`) | `139.4 %` (`97.6 %` du plafond `500 KiB`) | **Baseline `wasm-budget.json`** |
+| **Passe Refactorisation UX/UI (`refactor/frontend-ux-ui` : regroupement FCFA visible, `BrandMark` unifié, densité utilisateur, correction pic `LineAreaChart`, suppression CSS mort `.lot-a-*`, microcopie)** | **`1 248 326 o` (`1 219.1 KiB`)** | **`506 131 o` (`494.3 KiB`)** | **`392 740 o` (`383.5 KiB`)** | **`141.2 %`** (`98.9 %` du plafond `500 KiB`, `+1.31 %` vs baseline) | **Vert en CI (`check-wasm-budget.py`)** |
 
 > **Décision & vigilance au Lot P16C :** l'ajout du module Catalogue (`ProductsPage`, formulaires `CreateProductRequest`/`UpdateProductRequest`, `Drawer` de fiche détaillée, `Dialog`/`ConfirmDialog`, prévisualisation photo par `Blob` URL et upload `FormData`) augmente le binaire de `+53 698 o` `gzip-9` (`+12.04 %` vs `P16B`) tout en restant sous le plafond dur CI de `512 000 o` (`500 KiB`) à **`499 575 o` `gzip-9` (`487.9 KiB`)** et **`387 686 o` `brotli-11` (`378.6 KiB`)**. Avant d'ajouter `P16D` (`/movements`), une passe de factorisation/splitting (`wasm` ou mutualisation des modales/tableaux) sera nécessaire pour conserver de la marge sous `512 000 o` (`500 KiB`). La baseline de `frontend/wasm-budget.json` est mise à jour pour `P16C`.
 
@@ -37,16 +38,16 @@ Ce document consigne les mesures réelles du bundle client `SunuStock` (`fronten
 >
 > **Décision & optimisation au Lot P16B :** l'ajout de la caisse comptoir (`PosPage`, `EmptyState`, `CategoryTreeResponse`, `ProductListResponse`, `SaleDto`, `CreateSaleRequest`) a initialement porté le `.wasm` à `1 119 027 o` (`453 333 o` `gzip-9`). Le regroupement des 24 `RwSignal` en `7` signaux (`PosCatalogState`, `PosCheckoutState`), la suppression de `HashMap` et des `Memo::new` par tuile, et la séparation des deux écrans d'encaissement en fonctions `AnyView` ont réduit le binaire de **`21 071 o` bruts** (`-7 456 o` `gzip-9`, `-5 289 o` `brotli-11`), amenant la livraison à **`340.6 KiB` en `brotli-11`** (sous la cible `350 KiB` sur le réseau via `CompressionLayer`) et **`435.4 KiB` en `gzip-9`** (sous le plafond dur CI `512 000 o` / `500 KiB` défini par `FE6`). La baseline de `frontend/wasm-budget.json` est mise à jour en conséquence pour surveiller la suite (`P16C`+).
 
-### Détail des artefacts de production (`frontend/dist/` — P16C)
+### Détail des artefacts de production (`frontend/dist/` — `refactor/frontend-ux-ui`)
 
 | Artefact | Rôle / Cache (`ADR-0007`) | Brut | `gzip -9` | `brotli q=11` |
 |---|---|---:|---:|---:|
-| `sunustock-app-201d6f40c9cc45d0_bg.wasm` | Logique applicative WASM (`immutable`) | `1 233 366 o` | `499 575 o` | `387 686 o` |
-| `sunustock-app-9145d4b46aced92f.js` | Glue JS générée par `wasm-bindgen 0.2.130` (`immutable`) | `29 450 o` | `7 517 o` | `6 450 o` |
-| `app-a3127d4f48867960.css` | `tokens.css` + Tailwind CSS v4 + `ui.css` + `app.css` minifiés (`immutable`) | `77 650 o` | `13 343 o` | `11 735 o` |
-| `index.html` | Document d'entrée (`no-cache, must-revalidate`) | `1 090 o` | `713 o` | `594 o` |
+| `sunustock-app-522e3d39f40e9ac8_bg.wasm` | Logique applicative WASM (`immutable`) | `1 248 326 o` | `506 131 o` | `392 740 o` |
+| `sunustock-app-7ca86f50985e6fba.js` | Glue JS générée par `wasm-bindgen 0.2.130` (`immutable`) | `29 450 o` | `7 513 o` | `6 440 o` |
+| `app-d8216af6a881f2ab.css` | `tokens.css` + Tailwind CSS v4 + `ui.css` + `app.css` minifiés (`immutable`) | `76 974 o` | `13 305 o` | `11 710 o` |
+| `index.html` | Document d'entrée (`no-cache, must-revalidate`) | `1 090 o` | `713 o` | `593 o` |
 | `theme-init.js` | Pré-application thème sans `'unsafe-inline'` (`max-age=86400`) | `827 o` | `433 o` | `342 o` |
-| `boot-3727cd72a2530860.js` | Amorçage externalisé SHA-384 (`immutable`) | `252 o` | `211 o` | `191 o` |
+| `boot-ace862dbe06bc8df.js` | Amorçage externalisé SHA-384 (`immutable`) | `252 o` | `212 o` | `179 o` |
 
 ### Mesures réseau 3G simulé (`/login` — Lot C)
 

@@ -31,107 +31,13 @@
   --font-mono: var(--font-mono);
 }
 
-/* Styles minimaux du harnais technique Lot A (le design system complet arrive au Lot B) */
+/* Base de page applicative */
 body {
   margin: 0;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: var(--text-body);
-}
-
-.lot-a-shell {
-  max-width: 680px;
-  margin: var(--space-8) auto;
-  padding: var(--space-6);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-}
-
-.lot-a-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin-bottom: var(--space-6);
-}
-
-.lot-a-subtitle {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-}
-
-.lot-a-form {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.lot-a-field {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.lot-a-input {
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font: inherit;
-}
-
-.lot-a-input:focus-visible,
-.lot-a-btn:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.lot-a-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin: var(--space-4) 0;
-}
-
-.lot-a-btn {
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.lot-a-btn-primary {
-  background-color: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-primary-ink);
-}
-
-.lot-a-alert {
-  margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-danger);
-  border-radius: var(--radius-md);
-  color: var(--color-danger);
-}
-
-.lot-a-diag {
-  margin: var(--space-4) 0 0;
-  padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background-color: var(--bg-canvas);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
 }
 
 /* ==========================================================================
@@ -590,6 +496,14 @@ body {
   gap: var(--space-2);
 }
 
+.workspace-module-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 .workspace-panel-head {
   display: flex;
   flex-wrap: wrap;
@@ -715,6 +629,11 @@ body {
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.dashboard-urgency-row:hover {
+  border-color: var(--border-strong);
 }
 
 .dashboard-urgency-main {
@@ -1037,6 +956,10 @@ body {
 }
 
 .pos-sku-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-size: var(--text-h3);
   font-weight: 600;
   line-height: 1.3;
@@ -1566,6 +1489,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  min-height: 148px;
   gap: var(--space-3);
   padding: var(--space-3);
   border-radius: var(--radius-md);

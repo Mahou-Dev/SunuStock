@@ -46,12 +46,12 @@ pub use kpi::{
 };
 pub use money::{
     FCFA_UNIT, MoneyDisplay, NARROW_NO_BREAK_SPACE, format_fcfa, format_fcfa_amount,
-    format_fcfa_amount_i128, format_fcfa_i128, format_quantity_millis, round_centimes_to_fcfa,
-    round_centimes_to_fcfa_i128,
+    format_fcfa_amount_i128, format_fcfa_i128, format_fcfa_readable, format_quantity_millis,
+    round_centimes_to_fcfa, round_centimes_to_fcfa_i128,
 };
 pub use overlay::{ConfirmDialog, Dialog, DialogSize, Drawer, DrawerPlacement};
 pub use shell::{
-    AppShell, MobileDockContext, NavEntry, WarehouseChoice, compute_user_initials,
+    AppShell, BrandMark, MobileDockContext, NavEntry, WarehouseChoice, compute_user_initials,
     select_mobile_primary_entries, use_mobile_dock,
 };
 pub use surface::{

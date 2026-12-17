@@ -11,7 +11,7 @@ pub mod routes;
 pub mod session;
 
 use crate::api::error::ApiClientError;
-use crate::api::storage::{STORAGE_KEY_THEME, get_preference, set_preference};
+use crate::api::storage::{STORAGE_KEY_DENSITY, STORAGE_KEY_THEME, get_preference, set_preference};
 use crate::layouts::use_browser_offline_state;
 use crate::pages::{
     ChangePasswordDialog, ForbiddenPage, LoginPage, NotFoundPage, ServerErrorPage,
@@ -24,8 +24,8 @@ use leptos::prelude::*;
 use std::rc::Rc;
 use sunustock_shared::{HealthResponse, UserDto, WarehouseDto};
 use sunustock_ui::{
-    AppShell, MAIN_CONTENT_ID, Skeleton, SkeletonKind, SkipLink, SurfacePanel, ThemeMode,
-    ToastProvider, UI_CRATE_VERSION, WarehouseChoice, use_toast,
+    AppShell, DensityMode, MAIN_CONTENT_ID, Skeleton, SkeletonKind, SkipLink, SurfacePanel,
+    ThemeMode, ToastProvider, UI_CRATE_VERSION, WarehouseChoice, use_toast,
 };
 
 /// Vérifie la disponibilité du DTO `HealthResponse` de `sunustock-shared` sans feature `openapi`.
@@ -66,6 +66,13 @@ fn initial_theme() -> ThemeMode {
         return ThemeMode::Dark;
     }
     ThemeMode::Light
+}
+
+fn initial_density() -> DensityMode {
+    match get_preference(STORAGE_KEY_DENSITY).as_deref() {
+        Some("compact") => DensityMode::Compact,
+        _ => DensityMode::Comfortable,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -153,6 +160,8 @@ fn AuthenticatedAppShell(
     navigate: Callback<String>,
     theme: ReadSignal<ThemeMode>,
     on_toggle_theme: Callback<()>,
+    density: ReadSignal<DensityMode>,
+    on_toggle_density: Callback<()>,
     offline_state: ReadSignal<sunustock_ui::OfflineState>,
 ) -> impl IntoView {
     let role_opt = UserRole::parse(&user.role);
@@ -211,6 +220,8 @@ fn AuthenticatedAppShell(
             user_role_label=Signal::stored(role_label)
             theme=theme
             on_toggle_theme=on_toggle_theme
+            density=Signal::derive(move || Some(density.get()))
+            on_toggle_density=on_toggle_density
             offline_state=offline_state
             on_logout=on_logout
             on_change_password=Callback::new(move |()| signals.pwd_dialog_open.set(true))
@@ -303,6 +314,7 @@ fn RootAppShell() -> impl IntoView {
     let (current_path, navigate) = use_spa_path();
     let (offline_state, _set_offline_state) = use_browser_offline_state();
     let (theme, set_theme) = signal(initial_theme());
+    let (density, set_density) = signal(initial_density());
 
     let (login_submitting, set_login_submitting) = signal(false);
     let (login_error, set_login_error) = signal(Option::<String>::None);
@@ -323,6 +335,15 @@ fn RootAppShell() -> impl IntoView {
         let next = theme.get_untracked().toggled();
         if set_preference(STORAGE_KEY_THEME, next.as_data_attr()).is_ok() {
             set_theme.set(next);
+        }
+    });
+    let on_toggle_density = Callback::new(move |()| {
+        let next = match density.get_untracked() {
+            DensityMode::Comfortable => DensityMode::Compact,
+            DensityMode::Compact => DensityMode::Comfortable,
+        };
+        if set_preference(STORAGE_KEY_DENSITY, next.as_data_attr()).is_ok() {
+            set_density.set(next);
         }
     });
 
@@ -394,6 +415,8 @@ fn RootAppShell() -> impl IntoView {
                     navigate=navigate
                     theme=theme
                     on_toggle_theme=on_toggle_theme
+                    density=density
+                    on_toggle_density=on_toggle_density
                     offline_state=offline_state
                 />
             }
