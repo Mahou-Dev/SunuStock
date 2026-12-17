@@ -1613,3 +1613,143 @@ body {
   padding-bottom: var(--space-2);
   resize: vertical;
 }
+
+/* ==========================================================================
+   P16D — Stock, Mouvements, Lots & Transferts
+   ========================================================================== */
+
+.stock-tabs-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.stock-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.stock-toolbar .products-filters {
+  margin-bottom: 0;
+  flex: 1 1 260px;
+}
+
+@media (min-width: 640px) {
+  .stock-filters--compact {
+    grid-template-columns: minmax(220px, 280px);
+  }
+}
+
+.stock-toolbar-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.products-cell-title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.stock-align-end {
+  align-items: flex-end;
+}
+
+.stock-warn-sub {
+  font-size: var(--text-xs);
+  color: var(--color-danger-text);
+  font-weight: 500;
+}
+
+.stock-delta--pos {
+  color: var(--color-success-text);
+  font-weight: 600;
+}
+
+.stock-delta--neg {
+  color: var(--color-danger-text);
+  font-weight: 600;
+}
+
+.stock-row-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.stock-batches-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stock-drawer-subtitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.stock-batches-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stock-batch-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.stock-batch-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.stock-transfer-lines-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.stock-lines-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.stock-transfer-line {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+@media (min-width: 640px) {
+  .stock-transfer-line {
+    grid-template-columns: minmax(0, 1fr) 110px auto;
+  }
+}
+
+.stock-transfer-qty {
+  text-align: right;
+}

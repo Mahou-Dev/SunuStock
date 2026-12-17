@@ -174,8 +174,14 @@ fn format_stock_subtitle(summary: &AnalyticsSummaryResponse) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn abort_and_replace_controller(
-    slot: StoredValue<Option<web_sys::AbortController>, LocalStorage>,
+pub(crate) type AbortSlot = StoredValue<Option<web_sys::AbortController>, LocalStorage>;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type AbortSlot = StoredValue<Option<()>, LocalStorage>;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn abort_and_replace_controller(
+    slot: AbortSlot,
 ) -> Option<crate::api::client::CancelSignal> {
     if let Some(prev) = slot.try_with_value(Clone::clone).flatten() {
         prev.abort();
@@ -189,8 +195,8 @@ fn abort_and_replace_controller(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn abort_and_replace_controller(
-    _slot: StoredValue<Option<()>, LocalStorage>,
+pub(crate) fn abort_and_replace_controller(
+    _slot: AbortSlot,
 ) -> Option<crate::api::client::CancelSignal> {
     None
 }

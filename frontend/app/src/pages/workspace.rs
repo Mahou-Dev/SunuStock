@@ -1,6 +1,6 @@
 //! Écrans des routes authentifiées (`AppShell`).
 
-use crate::pages::{DashboardPage, PosPage, ProductsPage};
+use crate::pages::{DashboardPage, MovementsPage, PosPage, ProductsPage};
 use crate::routes::{AppRoute, UserRole};
 use crate::session::SessionManager;
 use leptos::prelude::*;
@@ -103,6 +103,27 @@ pub fn WorkspaceRouteView(
         .into_any();
     }
 
+    if route == AppRoute::Movements {
+        return view! {
+            <MovementsPage
+                session_sv=session_sv
+                role=role
+                warehouses=warehouses
+                warehouses_loading=warehouses_loading
+                active_warehouse=active_warehouse
+            />
+        }
+        .into_any();
+    }
+
+    render_placeholder_route_view(route, role, on_navigate)
+}
+
+fn render_placeholder_route_view(
+    route: AppRoute,
+    role: UserRole,
+    on_navigate: Callback<String>,
+) -> AnyView {
     let (title, description) = route_section_meta(route);
     let can_open_catalog = matches!(
         role,
